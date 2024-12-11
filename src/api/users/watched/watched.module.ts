@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
-import { WatchedController } from './watched.controller';
-import { WatchedService } from './watched.service';
+import { WatchedUsersController } from './watched.controller';
+import { WatchedUsersService } from './watched.service';
+import { DatabaseModule } from 'src/database/database.module';
 
 @Module({
-  controllers: [WatchedController],
-  providers: [WatchedService]
+  imports: [DatabaseModule],
+  controllers: [WatchedUsersController],
+  providers: [WatchedUsersService],
 })
 export class WatchedModule {}

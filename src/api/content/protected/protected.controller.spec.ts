@@ -1,15 +1,17 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ProtectedController } from './protected.controller';
+import { ProtectedContentController } from './protected.controller';
 
 describe('ProtectedController', () => {
-  let controller: ProtectedController;
+  let controller: ProtectedContentController;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      controllers: [ProtectedController],
+      controllers: [ProtectedContentController],
     }).compile();
 
-    controller = module.get<ProtectedController>(ProtectedController);
+    controller = module.get<ProtectedContentController>(
+      ProtectedContentController,
+    );
   });
 
   it('should be defined', () => {

@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
-import { MatchedController } from './matched.controller';
-import { MatchedService } from './matched.service';
+import { MatchedContentController } from './matched.controller';
+import { MatchedContentService } from './matched.service';
+import { DatabaseModule } from 'src/database/database.module';
 
 @Module({
-  controllers: [MatchedController],
-  providers: [MatchedService]
+  imports: [DatabaseModule],
+  controllers: [MatchedContentController],
+  providers: [MatchedContentService],
 })
 export class MatchedModule {}

@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
-import { ProtectedController } from './protected.controller';
-import { ProtectedService } from './protected.service';
+import { ProtectedUsersController } from './protected.controller';
+import { ProtectedUsersService } from './protected.service';
+import { DatabaseModule } from 'src/database/database.module';
 
 @Module({
-  controllers: [ProtectedController],
-  providers: [ProtectedService]
+  imports: [DatabaseModule],
+  controllers: [ProtectedUsersController],
+  providers: [ProtectedUsersService],
 })
 export class ProtectedModule {}

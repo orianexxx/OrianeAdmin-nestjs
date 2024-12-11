@@ -1,15 +1,15 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { WatchedService } from './watched.service';
+import { WatchedUsersService } from './watched.service';
 
 describe('WatchedService', () => {
-  let service: WatchedService;
+  let service: WatchedUsersService;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [WatchedService],
+      providers: [WatchedUsersService],
     }).compile();
 
-    service = module.get<WatchedService>(WatchedService);
+    service = module.get<WatchedUsersService>(WatchedUsersService);
   });
 
   it('should be defined', () => {
