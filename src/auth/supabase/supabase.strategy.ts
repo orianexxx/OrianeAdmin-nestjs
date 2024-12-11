@@ -22,7 +22,7 @@ export class SupabaseStrategy extends PassportStrategy(
     super.validate(payload);
   }
 
-  authenticate(req) {
+  authenticate(req: any) {
     super.authenticate(req);
   }
 }
