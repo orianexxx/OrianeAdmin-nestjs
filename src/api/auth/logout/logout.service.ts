@@ -9,6 +9,8 @@ export class LogoutService {
     const supabase = this.supabaseService.getClient();
     const { error } = await supabase.auth.signOut();
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error('Error while logging out: ' + error.message);
+    }
   }
 }

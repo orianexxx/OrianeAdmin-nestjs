@@ -12,7 +12,10 @@ export class LoginService {
       password,
     });
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error('Invalid email or password');
+    }
+
     return data;
   }
 }

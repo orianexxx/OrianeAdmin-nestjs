@@ -7,6 +7,16 @@ export class LogoutController {
 
   @Post()
   async logout() {
-    return await this.logoutService.logout();
+    try {
+      await this.logoutService.logout();
+      return {
+        message: 'Logout successful',
+      };
+    } catch (error) {
+      return {
+        message: 'Logout failed',
+        error: error.message,
+      };
+    }
   }
 }
