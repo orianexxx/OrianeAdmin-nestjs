@@ -1,4 +1,12 @@
-import { Controller } from '@nestjs/common';
+import { Controller, Get } from '@nestjs/common';
+import { MatchedContentService } from './matched.service';
 
-@Controller('matched')
-export class MatchedController {}
+@Controller('api/content/matched')
+export class MatchedContentController {
+  constructor(private readonly contentService: MatchedContentService) {}
+
+  @Get()
+  async getMatches() {
+    return await this.contentService.getMatches();
+  }
+}

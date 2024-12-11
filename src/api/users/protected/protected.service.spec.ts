@@ -1,15 +1,15 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ProtectedService } from './protected.service';
+import { ProtectedUsersService } from './protected.service';
 
 describe('ProtectedService', () => {
-  let service: ProtectedService;
+  let service: ProtectedUsersService;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [ProtectedService],
+      providers: [ProtectedUsersService],
     }).compile();
 
-    service = module.get<ProtectedService>(ProtectedService);
+    service = module.get<ProtectedUsersService>(ProtectedUsersService);
   });
 
   it('should be defined', () => {

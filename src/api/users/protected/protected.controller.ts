@@ -1,4 +1,12 @@
-import { Controller } from '@nestjs/common';
+import { Controller, Get } from '@nestjs/common';
+import { ProtectedUsersService } from './protected.service';
 
-@Controller('protected')
-export class ProtectedController {}
+@Controller('api/users/protected')
+export class ProtectedUsersController {
+  constructor(private readonly usersService: ProtectedUsersService) {}
+
+  @Get()
+  async getAllUsers() {
+    return await this.usersService.getAllUsers();
+  }
+}
