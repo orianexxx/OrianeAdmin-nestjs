@@ -5,14 +5,22 @@ import { SupabaseService } from '../../../database/supabase.service';
 export class ProtectedContentService {
   constructor(private readonly db: SupabaseService) {}
 
-  async getAllProtectedContent(): Promise<any[]> {
+  async getAllProtectedContent(
+    searchTerm: string = '',
+    offset: number = 0,
+    limit: number = 10,
+  ): Promise<{ contents: any[]; total: number }> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase
+
+    const { data, error, count } = await supabase
       .from('protected_content')
-      .select('*');
+      .select('*', { count: 'exact' })
+      .ilike('user_id', `%${searchTerm}%`)
+      .range(offset, offset + limit - 1);
 
     if (error) throw new Error(error.message);
-    return data;
+
+    return { contents: data || [], total: count || 0 };
   }
 
   async getProtectedContentById(id: string): Promise<any> {

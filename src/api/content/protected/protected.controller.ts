@@ -6,6 +6,7 @@ import {
   Delete,
   Body,
   Param,
+  Query,
 } from '@nestjs/common';
 import { ProtectedContentService } from './protected.service';
 
@@ -14,8 +15,16 @@ export class ProtectedContentController {
   constructor(private readonly contentService: ProtectedContentService) {}
 
   @Get()
-  async getAllProtectedContent() {
-    return await this.contentService.getAllProtectedContent();
+  async getProtectedContent(
+    @Query('searchTerm') searchTerm: string,
+    @Query('offset') offset: number,
+    @Query('limit') limit: number,
+  ) {
+    return await this.contentService.getAllProtectedContent(
+      searchTerm,
+      offset,
+      limit,
+    );
   }
 
   @Get(':id')
