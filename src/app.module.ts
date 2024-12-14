@@ -1,6 +1,4 @@
 import { Module } from '@nestjs/common';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { LoginModule } from './api/auth/login/login.module';
 import { LogoutModule } from './api/auth/logout/logout.module';
@@ -21,7 +19,5 @@ import { MatchedModule } from './api/content/matched/matched.module';
     WatchedContentModule,
     MatchedModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
 })
 export class AppModule {}
