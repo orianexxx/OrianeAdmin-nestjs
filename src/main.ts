@@ -9,7 +9,7 @@ async function bootstrap() {
   app.enableCors({
     origin: (origin, callback) => {
       const allowedOrigins = [
-        'https://oriane.netlify.app',
+        'https://oriane.netlify.app/',
         'http://localhost:5173',
       ];
       if (!origin || allowedOrigins.includes(origin)) {
