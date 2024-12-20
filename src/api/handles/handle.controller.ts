@@ -7,7 +7,7 @@ import {
   Delete,
   Query,
 } from '@nestjs/common';
-import { HandleService } from './handle.service';
+import { HandleService } from 'src/api/handles/handle.service';
 
 @Controller('handles')
 export class HandleController {
