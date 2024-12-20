@@ -4,7 +4,7 @@ import { SupabaseService } from 'src/database/supabase.service';
 import { retry } from 'src/utils';
 import { EngagementService } from '../engagement/engagement.service';
 import { MetricsService } from '../metrics/metrics.service';
-import { JobManagerService } from '../jobs/job-manager.service';
+import { JobManagerService } from '../logs/log-manager.service';
 import { CircuitBreaker, CircuitBreakerError } from 'src/utils/circuitBreaker';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -42,7 +42,7 @@ export class ProfileCollectorService {
   ): Promise<void> {
     this.logger.log(`Starting profile collection for ${username}`);
 
-    const jobId = await this.jobManager.createJob(
+    const logId = await this.jobManager.createLog(
       'PROFILE_COLLECTION',
       username,
       environment,
@@ -59,7 +59,10 @@ export class ProfileCollectorService {
         throw new HttpException('User profile not found', HttpStatus.NOT_FOUND);
       }
 
-      await this.jobManager.addJobLog(jobId, `Fetched profile for ${username}`);
+      await this.jobManager.addInfoLog(
+        logId,
+        `Fetched profile for ${username}`,
+      );
 
       const profilePicUrl =
         userProfile.profile_pic_url_hd || userProfile.profile_pic_url;
@@ -101,6 +104,7 @@ export class ProfileCollectorService {
           engagement_rate: engagementRate,
           average_likes: averageLikes,
           average_comments: averageComments,
+          platform: 'Instagram',
         });
 
       if (error) {
@@ -113,11 +117,11 @@ export class ProfileCollectorService {
         );
       }
 
-      await this.jobManager.addJobLog(
-        jobId,
+      await this.jobManager.addInfoLog(
+        logId,
         `Profile for ${username} saved successfully in ${targetTable}`,
       );
-      await this.jobManager.updateJobStatus(jobId, 'COMPLETED');
+      await this.jobManager.updateLogStatus(logId, 'COMPLETED');
 
       this.metricsService.emitMetric('HikerApiGetUserProfileSuccess', 1);
       this.metricsService.emitMetric('ProfileCollectionCompleted', 1);
@@ -128,8 +132,8 @@ export class ProfileCollectorService {
     } catch (error) {
       if (error instanceof CircuitBreakerError) {
         this.logger.error(`Circuit breaker opened for ${username}`);
-        await this.jobManager.updateJobStatus(
-          jobId,
+        await this.jobManager.updateLogStatus(
+          logId,
           'FAILED',
           `Circuit breaker opened for ${username}`,
         );
@@ -137,8 +141,8 @@ export class ProfileCollectorService {
       }
 
       this.logger.error(`Error processing ${username}: ${error.message}`);
-      await this.jobManager.updateJobStatus(
-        jobId,
+      await this.jobManager.updateLogStatus(
+        logId,
         'FAILED',
         `Failed to collect profile for ${username}: ${error.message}`,
       );

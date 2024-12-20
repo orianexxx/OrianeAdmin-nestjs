@@ -5,7 +5,7 @@ import { ProfileCollectorService } from 'src/tasks/profile/profileCollector.serv
 import { MetricsService } from './metrics/metrics.service';
 import { EngagementService } from './engagement/engagement.service';
 import { OnboardingUtilsService } from 'src/utils/onboarding-utils.service';
-import { JobManagerService } from './jobs/job-manager.service';
+import { JobManagerService } from './logs/log-manager.service';
 import { HandleSchedulerController } from './handles/handle-scheduler.controller';
 import { HandleSchedulerService } from './handles/handle-scheduler.service';
 import { ProfileCollectorController } from './profile/profileCollector.controller';
