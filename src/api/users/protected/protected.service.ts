@@ -5,7 +5,6 @@ import { SupabaseService } from '../../../database/supabase.service';
 export class ProtectedUsersService {
   constructor(private readonly db: SupabaseService) {}
 
-  // Obtener todos los usuarios protegidos
   async getAllUsers(): Promise<any[]> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase.from('protected_users').select('*');
@@ -14,7 +13,6 @@ export class ProtectedUsersService {
     return data;
   }
 
-  // Obtener un usuario protegido por ID
   async getUserById(id: string): Promise<any> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
@@ -27,7 +25,6 @@ export class ProtectedUsersService {
     return data;
   }
 
-  // Crear un nuevo usuario protegido
   async createUser(user: any): Promise<any> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
@@ -39,7 +36,6 @@ export class ProtectedUsersService {
     return data;
   }
 
-  // Actualizar un usuario protegido por ID
   async updateUser(id: string, user: any): Promise<any> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
@@ -52,7 +48,6 @@ export class ProtectedUsersService {
     return data;
   }
 
-  // Eliminar un usuario protegido por ID
   async deleteUser(id: string): Promise<void> {
     const supabase = this.db.getClient();
     const { error } = await supabase

@@ -7,9 +7,16 @@ import { WatchedUserModule } from './api/users/watched/watched.module';
 import { ProtectedContentModule } from './api/content/protected/protected.module';
 import { WatchedContentModule } from './api/content/watched/watched.module';
 import { MatchedModule } from './api/content/matched/matched.module';
+import { TasksModule } from './tasks/tasks.module';
+import { ScheduleModule } from '@nestjs/schedule';
+import { ConfigModule } from '@nestjs/config';
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
+    ConfigModule.forRoot({
+      isGlobal: true,
+    }),
     AuthModule,
     LoginModule,
     LogoutModule,
@@ -18,6 +25,7 @@ import { MatchedModule } from './api/content/matched/matched.module';
     ProtectedContentModule,
     WatchedContentModule,
     MatchedModule,
+    TasksModule,
   ],
 })
 export class AppModule {}
