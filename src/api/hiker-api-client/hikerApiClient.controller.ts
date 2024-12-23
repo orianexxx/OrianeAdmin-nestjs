@@ -1,5 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import { HikerApiClientService } from 'src/tasks/hiker-api-client/hikerApiClient.service';
+import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.service';
 
 @Controller('tasks/hiker-api-client')
 export class HikerController {
