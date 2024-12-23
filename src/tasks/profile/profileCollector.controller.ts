@@ -10,8 +10,8 @@ export class ProfileCollectorController {
   @Post('collect')
   async collectProfile(
     @Query('username') username: string,
-    @Body('is_protected') isProtected: boolean,
+    @Body('is_creator') isCreator: boolean,
   ) {
-    return this.profileCollectorService.collectProfile(username, isProtected);
+    return this.profileCollectorService.collectProfile(username, isCreator);
   }
 }

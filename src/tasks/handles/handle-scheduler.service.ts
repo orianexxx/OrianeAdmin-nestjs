@@ -13,9 +13,31 @@ export class HandleSchedulerService {
     private readonly profileCollectorService: ProfileCollectorService,
   ) {}
 
-  @Cron('0 * * * *')
+  private getNextMonthStart(): string {
+    const now = new Date();
+    const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return nextMonth.toISOString();
+  }
+
+  @Cron('0 0 1 * *')
   async scheduleHandles(): Promise<void> {
-    await this.processHandles();
+    const nextCheckAt = this.getNextMonthStart();
+
+    const { error } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .update({ next_check_at: nextCheckAt })
+      .neq('is_deactivated', true);
+
+    if (error) {
+      this.logger.error(
+        `Error updating next_check_at for all users: ${error.message}`,
+      );
+    } else {
+      this.logger.log(
+        `Updated next_check_at to ${nextCheckAt} for all active users.`,
+      );
+    }
   }
 
   async run(): Promise<void> {
@@ -28,9 +50,10 @@ export class HandleSchedulerService {
 
     const { data: handlesDueForCheck, error } = await this.supabase
       .getClient()
-      .from('handles')
+      .from('oriane_users')
       .select('*')
       .lte('next_check_at', now.toISOString())
+      .eq('is_deactivated', false)
       .order('priority', { ascending: false })
       .order('next_check_at', { ascending: true })
       .limit(100);
@@ -40,35 +63,98 @@ export class HandleSchedulerService {
       return;
     }
 
+    if (!handlesDueForCheck || handlesDueForCheck.length === 0) {
+      this.logger.log('No handles due for processing at this time.');
+      return;
+    }
+
     for (const handle of handlesDueForCheck) {
-      await retry(() =>
-        this.profileCollectorService.collectProfile(
-          handle.username,
-          handle.is_protected,
-          handle.environment,
-        ),
-      );
+      if (handle.is_creator === undefined || handle.is_creator === null) {
+        this.logger.warn(
+          `Skipping handle ${handle.username} due to missing is_creator flag.`,
+        );
+        continue;
+      }
 
-      const { error: updateError } = await this.supabase
-        .getClient()
-        .from('handles')
-        .update({
-          last_checked: now.toISOString(),
-          next_check_at: new Date(
-            now.getTime() + handle.check_frequency * 60 * 60 * 1000,
-          ).toISOString(),
-        })
-        .eq('id', handle.id);
+      try {
+        await retry(() =>
+          this.profileCollectorService.collectProfile(
+            handle.username,
+            handle.is_creator,
+            handle.environment,
+          ),
+        );
 
-      if (updateError) {
+        const nextCheckAt = this.getNextMonthStart();
+
+        const { error: updateError } = await this.supabase
+          .getClient()
+          .from('oriane_users')
+          .update({
+            last_checked: now.toISOString(),
+            next_check_at: nextCheckAt,
+          })
+          .eq('id', handle.id);
+
+        if (updateError) {
+          this.logger.error(
+            `Failed to update handle ${handle.username}: ${updateError.message}`,
+          );
+        }
+      } catch (err) {
         this.logger.error(
-          `Failed to update handle ${handle.username}: ${updateError.message}`,
+          `Error processing handle ${handle.username}: ${err.message}`,
         );
       }
     }
 
     this.logger.log(
-      `Processed ${handlesDueForCheck.length} handles successfully`,
+      `Processed ${handlesDueForCheck.length} handles successfully.`,
     );
+  }
+
+  async processSingleUser(username: string): Promise<void> {
+    const { data: user, error } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('*')
+      .eq('username', username)
+      .single();
+
+    if (error || !user) {
+      throw new Error(
+        `User with username ${username} not found: ${error?.message}`,
+      );
+    }
+
+    try {
+      await retry(() =>
+        this.profileCollectorService.collectProfile(
+          user.username,
+          user.is_creator,
+          user.environment,
+        ),
+      );
+
+      const nextCheckAt = this.getNextMonthStart();
+
+      const { error: updateError } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .update({
+          last_checked: new Date().toISOString(),
+          next_check_at: nextCheckAt,
+        })
+        .eq('id', user.id);
+
+      if (updateError) {
+        this.logger.error(
+          `Failed to update user ${username}: ${updateError.message}`,
+        );
+      }
+    } catch (err) {
+      this.logger.error(`Error scrapping user ${username}: ${err.message}`);
+      throw err;
+    }
   }
 }

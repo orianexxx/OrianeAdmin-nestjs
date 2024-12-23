@@ -33,7 +33,7 @@ export class EngagementService {
     averageComments: number,
     followerCount: number,
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    environment: string,
+    _environment: string,
   ): Promise<number> {
     const totalEngagements = mediaCount * (averageLikes + averageComments);
     const rate = (totalEngagements / followerCount) * 100;
@@ -59,7 +59,7 @@ export class EngagementService {
     );
 
     return {
-      engagementRate, // Now returns a numeric value
+      engagementRate,
       averageLikes: profile.average_likes || 0,
       averageComments: profile.average_comments || 0,
     };

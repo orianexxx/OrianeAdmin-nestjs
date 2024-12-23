@@ -12,11 +12,6 @@ import { v4 as uuidv4 } from 'uuid';
 export class ProfileCollectorService {
   private readonly logger = new Logger(ProfileCollectorService.name);
   private readonly circuitBreaker: CircuitBreaker;
-  private isValidUUID(uuid: string): boolean {
-    const uuidRegex =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    return uuidRegex.test(uuid);
-  }
 
   constructor(
     private readonly engagementService: EngagementService,
@@ -35,11 +30,12 @@ export class ProfileCollectorService {
       this.metricsService,
     );
   }
+
   async collectProfile(
     username: string,
-    isProtected: boolean,
+    isCreator: boolean,
     environment: string = 'production',
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.logger.log(`Starting profile collection for ${username}`);
 
     const logId = await this.jobManager.createLog(
@@ -78,18 +74,11 @@ export class ProfileCollectorService {
           environment,
         );
 
-      const targetTable = isProtected ? 'protected_users' : 'watched_users';
-
-      const userId =
-        typeof userProfile.pk === 'string' && this.isValidUUID(userProfile.pk)
-          ? userProfile.pk
-          : uuidv4();
-
       const { error } = await this.supabase
         .getClient()
-        .from(targetTable)
+        .from('insta_profiles')
         .upsert({
-          id: userId,
+          id: uuidv4(),
           username: userProfile.username,
           full_name: userProfile.full_name,
           biography: userProfile.biography,
@@ -100,7 +89,6 @@ export class ProfileCollectorService {
           is_private: userProfile.is_private,
           profile_pic: profilePicUrl,
           external_url: userProfile.external_url,
-          created_at: new Date().toISOString(),
           engagement_rate: engagementRate,
           average_likes: averageLikes,
           average_comments: averageComments,
@@ -119,7 +107,7 @@ export class ProfileCollectorService {
 
       await this.jobManager.addInfoLog(
         logId,
-        `Profile for ${username} saved successfully in ${targetTable}`,
+        `Profile for ${username} saved successfully in insta_profiles`,
       );
       await this.jobManager.updateLogStatus(logId, 'COMPLETED');
 
@@ -127,8 +115,10 @@ export class ProfileCollectorService {
       this.metricsService.emitMetric('ProfileCollectionCompleted', 1);
 
       this.logger.log(
-        `Profile for ${username} saved successfully in ${targetTable}`,
+        `Profile for ${username} saved successfully in insta_profiles`,
       );
+
+      return true;
     } catch (error) {
       if (error instanceof CircuitBreakerError) {
         this.logger.error(`Circuit breaker opened for ${username}`);
@@ -137,7 +127,7 @@ export class ProfileCollectorService {
           'FAILED',
           `Circuit breaker opened for ${username}`,
         );
-        return;
+        return false;
       }
 
       this.logger.error(`Error processing ${username}: ${error.message}`);
@@ -146,7 +136,7 @@ export class ProfileCollectorService {
         'FAILED',
         `Failed to collect profile for ${username}: ${error.message}`,
       );
-      throw error;
+      return false;
     }
   }
 }
