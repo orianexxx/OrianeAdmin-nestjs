@@ -25,51 +25,89 @@ export class HandleService {
     environment: string,
     isCreator: boolean,
   ): Promise<any> {
-    const { data: existingHandles, error: fetchError } = await this.supabase
-      .getClient()
-      .from('oriane_users')
-      .select('username')
-      .eq('username', username);
+    try {
+      // Validación de datos básicos
+      if (!username) {
+        throw new HttpException(
+          'Username is required.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
 
-    if (fetchError) {
+      if (!['low', 'medium', 'high'].includes(priority)) {
+        throw new HttpException(
+          `Invalid priority value. Must be 'low', 'medium', or 'high'.`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      if (typeof isCreator !== 'boolean') {
+        throw new HttpException(
+          'isCreator must be a boolean value.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      const { data: existingHandles, error: fetchError } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .select('username')
+        .eq('username', username);
+
+      if (fetchError) {
+        throw new HttpException(
+          `Database error while checking existing handles: ${fetchError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      if (existingHandles && existingHandles.length > 0) {
+        throw new HttpException(
+          `The username '${username}' already exists in the database.`,
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      // Establecer la fecha de próximo chequeo
+      const nextCheckAt = this.getNextMonthStart();
+
+      const { data, error: saveError } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .insert({
+          username,
+          check_frequency: checkFrequency || 43200, // Default: 1 month
+          priority: priority || 'medium',
+          next_check_at: nextCheckAt,
+          is_creator: isCreator,
+          is_deactivated: false,
+          error_state: false,
+          account_status: 'not checked',
+          environment,
+        })
+        .single();
+
+      if (saveError) {
+        throw new HttpException(
+          `Failed to save handle: ${saveError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      return {
+        message: `User '${username}' has been successfully added.`,
+        data,
+      };
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+
       throw new HttpException(
-        `Database error: ${fetchError.message}`,
+        `Unexpected error: ${error.message || 'Unknown error occurred.'}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-
-    if (existingHandles && existingHandles.length > 0) {
-      throw new HttpException(
-        'Handle already exists in database',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    const nextCheckAt = this.getNextMonthStart();
-
-    const { data, error: saveError } = await this.supabase
-      .getClient()
-      .from('oriane_users')
-      .insert({
-        username,
-        check_frequency: checkFrequency || 43200,
-        priority: priority || 'medium',
-        next_check_at: nextCheckAt,
-        is_creator: isCreator,
-        is_deactivated: false,
-        error_state: false,
-        environment,
-      })
-      .single();
-
-    if (saveError) {
-      throw new HttpException(
-        `Failed to save handle: ${saveError.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    return data;
   }
 
   async updateHandle(
