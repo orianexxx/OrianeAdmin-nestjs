@@ -76,7 +76,7 @@ export class HandleService {
         .from('oriane_users')
         .insert({
           username,
-          check_frequency: checkFrequency || 43200, // Default: 1 month
+          check_frequency: checkFrequency || 60,
           priority: priority || 'medium',
           next_check_at: nextCheckAt,
           is_creator: isCreator,
@@ -117,6 +117,7 @@ export class HandleService {
       checkFrequency?: number;
       priority?: string;
       isCreator?: boolean;
+      account_status?: string;
     },
   ): Promise<any> {
     console.log('Iniciando actualización para:', currentUsername);
@@ -145,19 +146,19 @@ export class HandleService {
       );
     }
 
-    console.log('Usuario encontrado:', existingHandle);
+    const updatesWithDefaults = {
+      ...updates,
+      account_status: updates.account_status || 'not checked',
+    };
 
     const { data, error: updateError } = await this.supabase
       .getClient()
       .from('oriane_users')
-      .update({
-        ...updates,
-      })
+      .update(updatesWithDefaults)
       .eq('username', currentUsername)
       .single();
 
     if (updateError) {
-      console.error('Error al actualizar el usuario:', updateError);
       throw new HttpException(
         `Failed to update handle: ${updateError.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,

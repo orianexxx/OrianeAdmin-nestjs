@@ -35,6 +35,7 @@ export class HandleController {
       checkFrequency?: number;
       priority?: string;
       isCreator?: boolean;
+      account_status?: string;
     },
   ): Promise<any> {
     console.log('Username actual recibido:', currentUsername);
