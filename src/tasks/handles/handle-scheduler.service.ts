@@ -47,7 +47,6 @@ export class HandleSchedulerService {
 
   private async processHandles(): Promise<void> {
     const now = new Date();
-
     const { data: handlesDueForCheck, error } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -62,7 +61,6 @@ export class HandleSchedulerService {
       this.logger.error('Failed to fetch handles:', error.message);
       return;
     }
-
     if (!handlesDueForCheck || handlesDueForCheck.length === 0) {
       this.logger.log('No handles due for processing at this time.');
       return;
@@ -87,12 +85,14 @@ export class HandleSchedulerService {
 
         const nextCheckAt = this.getNextMonthStart();
 
+        // Actualiza el estado a "checked"
         const { error: updateError } = await this.supabase
           .getClient()
           .from('oriane_users')
           .update({
             last_checked: now.toISOString(),
             next_check_at: nextCheckAt,
+            account_status: 'checked',
           })
           .eq('id', handle.id);
 
@@ -102,6 +102,13 @@ export class HandleSchedulerService {
           );
         }
       } catch (err) {
+        // Actualiza el estado a "error" si falla
+        await this.supabase
+          .getClient()
+          .from('oriane_users')
+          .update({ account_status: 'error' })
+          .eq('id', handle.id);
+
         this.logger.error(
           `Error processing handle ${handle.username}: ${err.message}`,
         );
@@ -113,7 +120,9 @@ export class HandleSchedulerService {
     );
   }
 
-  async processSingleUser(username: string): Promise<void> {
+  async processSingleUser(
+    username: string,
+  ): Promise<{ success: boolean; message: string }> {
     const { data: user, error } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -122,9 +131,10 @@ export class HandleSchedulerService {
       .single();
 
     if (error || !user) {
-      throw new Error(
-        `User with username ${username} not found: ${error?.message}`,
-      );
+      return {
+        success: false,
+        message: `User with username ${username} not found: ${error?.message}`,
+      };
     }
 
     try {
@@ -144,17 +154,32 @@ export class HandleSchedulerService {
         .update({
           last_checked: new Date().toISOString(),
           next_check_at: nextCheckAt,
+          account_status: 'checked',
         })
         .eq('id', user.id);
 
       if (updateError) {
-        this.logger.error(
+        throw new Error(
           `Failed to update user ${username}: ${updateError.message}`,
         );
       }
+
+      return {
+        success: true,
+        message: `User ${username} processed successfully.`,
+      };
     } catch (err) {
-      this.logger.error(`Error scrapping user ${username}: ${err.message}`);
-      throw err;
+      // Actualiza el estado de error
+      await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .update({ account_status: 'error' })
+        .eq('id', user.id);
+
+      return {
+        success: false,
+        message: `Error processing user ${username}: ${err.message}`,
+      };
     }
   }
 }

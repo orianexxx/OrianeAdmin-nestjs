@@ -15,8 +15,7 @@ export class HandleSchedulerController {
   @Get('run-user')
   async runUserScraping(
     @Query('username') username: string,
-  ): Promise<{ message: string }> {
-    await this.handleSchedulerService.processSingleUser(username);
-    return { message: `Scraping for ${username} executed successfully` };
+  ): Promise<{ success: boolean; message: string }> {
+    return await this.handleSchedulerService.processSingleUser(username);
   }
 }

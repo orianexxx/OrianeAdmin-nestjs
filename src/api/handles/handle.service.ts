@@ -73,62 +73,60 @@ export class HandleService {
   }
 
   async updateHandle(
-    username: string,
+    currentUsername: string,
     updates: {
+      username?: string;
       checkFrequency?: number;
       priority?: string;
       isCreator?: boolean;
     },
   ): Promise<any> {
+    console.log('Iniciando actualización para:', currentUsername);
+    console.log('Datos a actualizar:', updates);
+
     const { data: existingHandle, error: fetchError } = await this.supabase
       .getClient()
       .from('oriane_users')
       .select('*')
-      .eq('username', username)
+      .eq('username', currentUsername)
       .single();
 
-    if (!existingHandle) {
-      throw new HttpException(
-        'Handle not found in database',
-        HttpStatus.NOT_FOUND,
-      );
-    }
-
     if (fetchError) {
+      console.error('Error al buscar el usuario:', fetchError);
       throw new HttpException(
         `Database error: ${fetchError.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
 
-    let profileExists = false;
-    try {
-      profileExists = await this.profileCollectorService.collectProfile(
-        username,
-        updates.isCreator ?? existingHandle.is_creator,
-        existingHandle.environment,
+    if (!existingHandle) {
+      console.error('Usuario no encontrado:', currentUsername);
+      throw new HttpException(
+        'Handle not found in database',
+        HttpStatus.NOT_FOUND,
       );
-    } catch (error) {
-      this.logger.warn(`Instagram profile not found for username: ${username}`);
     }
+
+    console.log('Usuario encontrado:', existingHandle);
 
     const { data, error: updateError } = await this.supabase
       .getClient()
       .from('oriane_users')
       .update({
         ...updates,
-        error_state: !profileExists,
       })
-      .eq('username', username)
+      .eq('username', currentUsername)
       .single();
 
     if (updateError) {
+      console.error('Error al actualizar el usuario:', updateError);
       throw new HttpException(
         `Failed to update handle: ${updateError.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
 
+    console.log('Usuario actualizado con éxito:', data);
     return data;
   }
 

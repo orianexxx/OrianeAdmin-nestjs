@@ -28,17 +28,18 @@ export class HandleController {
 
   @Patch('update')
   async updateHandle(
-    @Body('username') username: string,
+    @Body('currentUsername') currentUsername: string,
     @Body('updates')
     updates: {
+      username?: string;
       checkFrequency?: number;
       priority?: string;
       isCreator?: boolean;
     },
   ): Promise<any> {
-    console.log('Username recibido:', username);
-    console.log('Updates recibidos:', updates);
-    return this.handleService.updateHandle(username, updates);
+    console.log('Username actual recibido:', currentUsername);
+    console.log('Actualizaciones recibidas:', updates);
+    return this.handleService.updateHandle(currentUsername, updates);
   }
 
   @Patch('deactivate')
