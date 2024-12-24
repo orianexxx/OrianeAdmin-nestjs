@@ -154,8 +154,7 @@ export class HandleSchedulerService {
         .update({
           last_checked: new Date().toISOString(),
           next_check_at: nextCheckAt,
-          account_status: 'error',
-          state_error: true,
+          account_status: 'checked',
         })
         .eq('id', user.id);
 
@@ -170,6 +169,7 @@ export class HandleSchedulerService {
         message: `User ${username} processed successfully.`,
       };
     } catch (err) {
+      // Actualiza el estado de error
       await this.supabase
         .getClient()
         .from('oriane_users')
