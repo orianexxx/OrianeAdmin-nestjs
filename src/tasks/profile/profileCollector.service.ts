@@ -92,7 +92,6 @@ export class ProfileCollectorService {
           engagement_rate: engagementRate,
           average_likes: averageLikes,
           average_comments: averageComments,
-          account_status: 'checked',
           platform: 'Instagram',
         });
 
