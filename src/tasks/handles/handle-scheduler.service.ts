@@ -75,7 +75,7 @@ export class HandleSchedulerService {
       }
 
       try {
-        await retry(() =>
+        const profile = await retry(() =>
           this.profileCollectorService.collectProfile(
             handle.username,
             handle.is_creator,
@@ -83,16 +83,32 @@ export class HandleSchedulerService {
           ),
         );
 
+        if (!profile) {
+          await this.supabase
+            .getClient()
+            .from('oriane_users')
+            .update({
+              account_status: 'Error',
+              state_error: true,
+            })
+            .eq('id', handle.id);
+
+          this.logger.warn(
+            `Failed to scrape profile for handle ${handle.username}.`,
+          );
+          continue;
+        }
+
         const nextCheckAt = this.getNextMonthStart();
 
-        // Actualiza el estado a "checked"
         const { error: updateError } = await this.supabase
           .getClient()
           .from('oriane_users')
           .update({
             last_checked: now.toISOString(),
             next_check_at: nextCheckAt,
-            account_status: 'checked',
+            account_status: 'Checked',
+            state_error: false,
           })
           .eq('id', handle.id);
 
@@ -102,11 +118,13 @@ export class HandleSchedulerService {
           );
         }
       } catch (err) {
-        // Actualiza el estado a "error" si falla
         await this.supabase
           .getClient()
           .from('oriane_users')
-          .update({ account_status: 'error' })
+          .update({
+            account_status: 'Error',
+            state_error: true,
+          })
           .eq('id', handle.id);
 
         this.logger.error(
@@ -118,6 +136,12 @@ export class HandleSchedulerService {
     this.logger.log(
       `Processed ${handlesDueForCheck.length} handles successfully.`,
     );
+  }
+
+  private calculateNextCheckAt(checkFrequency: number): string {
+    const now = new Date();
+    const nextCheckDate = new Date(now.getTime() + checkFrequency * 60 * 1000);
+    return nextCheckDate.toISOString();
   }
 
   async processSingleUser(
@@ -133,52 +157,71 @@ export class HandleSchedulerService {
     if (error || !user) {
       return {
         success: false,
-        message: `User with username ${username} not found: ${error?.message}`,
+        message: `User with username ${username} not found.`,
       };
     }
 
     try {
-      await retry(() =>
-        this.profileCollectorService.collectProfile(
-          user.username,
-          user.is_creator,
-          user.environment,
-        ),
+      const profile = await this.profileCollectorService.collectProfile(
+        user.username,
+        user.is_creator,
+        user.environment,
       );
 
-      const nextCheckAt = this.getNextMonthStart();
+      if (!profile) {
+        await this.supabase
+          .getClient()
+          .from('oriane_users')
+          .update({
+            account_status: 'Error',
+            state_error: true,
+          })
+          .eq('id', user.id);
 
+        return {
+          success: false,
+          message: `Failed to scrape profile for ${username}.`,
+        };
+      }
+
+      const nextCheckAt = this.calculateNextCheckAt(user.check_frequency);
       const { error: updateError } = await this.supabase
         .getClient()
         .from('oriane_users')
         .update({
           last_checked: new Date().toISOString(),
+          account_status: 'Checked',
+          state_error: false,
           next_check_at: nextCheckAt,
-          account_status: 'checked',
         })
-        .eq('id', user.id);
+        .eq('id', user.id)
+        .select();
 
       if (updateError) {
-        throw new Error(
-          `Failed to update user ${username}: ${updateError.message}`,
-        );
+        return {
+          success: false,
+          message: `Failed to update user status for ${username}.`,
+        };
       }
 
       return {
         success: true,
-        message: `User ${username} processed successfully.`,
+        message: `Profile for ${username} successfully scraped and updated.`,
       };
     } catch (err) {
-      // Actualiza el estado de error
       await this.supabase
         .getClient()
         .from('oriane_users')
-        .update({ account_status: 'error' })
-        .eq('id', user.id);
+        .update({
+          account_status: 'Error',
+          state_error: true,
+        })
+        .eq('id', user.id)
+        .select();
 
       return {
         success: false,
-        message: `Error processing user ${username}: ${err.message}`,
+        message: `Error processing ${username}: ${err.message}`,
       };
     }
   }

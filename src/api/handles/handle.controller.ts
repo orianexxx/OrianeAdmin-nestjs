@@ -35,12 +35,17 @@ export class HandleController {
       checkFrequency?: number;
       priority?: string;
       isCreator?: boolean;
-      account_status?: string;
     },
   ): Promise<any> {
     console.log('Username actual recibido:', currentUsername);
     console.log('Actualizaciones recibidas:', updates);
-    return this.handleService.updateHandle(currentUsername, updates);
+    const updatedData = {
+      ...updates,
+      account_status: 'Unchecked',
+      state_error: false,
+    };
+
+    return this.handleService.updateHandle(currentUsername, updatedData);
   }
 
   @Patch('deactivate')

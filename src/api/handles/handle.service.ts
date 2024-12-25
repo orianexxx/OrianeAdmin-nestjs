@@ -26,7 +26,6 @@ export class HandleService {
     isCreator: boolean,
   ): Promise<any> {
     try {
-      // Validación de datos básicos
       if (!username) {
         throw new HttpException(
           'Username is required.',
@@ -68,7 +67,6 @@ export class HandleService {
         );
       }
 
-      // Establecer la fecha de próximo chequeo
       const nextCheckAt = this.getNextMonthStart();
 
       const { data, error: saveError } = await this.supabase
@@ -82,7 +80,7 @@ export class HandleService {
           is_creator: isCreator,
           is_deactivated: false,
           error_state: false,
-          account_status: 'not checked',
+          account_status: 'Unchecked',
           environment,
         })
         .single();
@@ -111,52 +109,39 @@ export class HandleService {
   }
 
   async updateHandle(
-    currentUsername: string,
+    username: string,
     updates: {
-      username?: string;
       checkFrequency?: number;
       priority?: string;
       isCreator?: boolean;
+      username?: string;
       account_status?: string;
+      state_error?: boolean;
     },
   ): Promise<any> {
-    console.log('Iniciando actualización para:', currentUsername);
-    console.log('Datos a actualizar:', updates);
-
     const { data: existingHandle, error: fetchError } = await this.supabase
       .getClient()
       .from('oriane_users')
       .select('*')
-      .eq('username', currentUsername)
+      .eq('username', username)
       .single();
 
-    if (fetchError) {
-      console.error('Error al buscar el usuario:', fetchError);
+    if (fetchError || !existingHandle) {
       throw new HttpException(
-        `Database error: ${fetchError.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    if (!existingHandle) {
-      console.error('Usuario no encontrado:', currentUsername);
-      throw new HttpException(
-        'Handle not found in database',
+        `User with username ${username} not found: ${fetchError?.message}`,
         HttpStatus.NOT_FOUND,
       );
     }
 
-    const updatesWithDefaults = {
-      ...updates,
-      account_status: updates.account_status || 'not checked',
-    };
-
-    const { data, error: updateError } = await this.supabase
+    const { error: updateError } = await this.supabase
       .getClient()
       .from('oriane_users')
-      .update(updatesWithDefaults)
-      .eq('username', currentUsername)
-      .single();
+      .update({
+        ...updates,
+        account_status: 'Unchecked',
+        state_error: false,
+      })
+      .eq('username', username);
 
     if (updateError) {
       throw new HttpException(
@@ -165,8 +150,13 @@ export class HandleService {
       );
     }
 
-    console.log('Usuario actualizado con éxito:', data);
-    return data;
+    await this.supabase
+      .getClient()
+      .from('insta_profiles')
+      .delete()
+      .eq('username', username);
+
+    return { message: 'User updated successfully.' };
   }
 
   async deactivateUserHandle(id: string, isDeactivated: boolean): Promise<any> {
