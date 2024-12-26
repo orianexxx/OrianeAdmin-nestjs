@@ -23,6 +23,7 @@ app.get('/proxy', async (req, res) => {
     const buffer = Buffer.from(arrayBuffer);
 
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST');
     res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'public, max-age=31536000');
     res.send(buffer);
