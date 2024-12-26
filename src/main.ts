@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
 import axios from 'axios';
+import { Request, Response } from 'express';
 import * as dotenv from 'dotenv';
 
 dotenv.config();
@@ -9,6 +10,7 @@ dotenv.config();
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const logger = new Logger('Bootstrap');
+
   app.enableCors({
     origin: (origin, callback) => {
       const allowedOrigins = [
@@ -24,17 +26,22 @@ async function bootstrap() {
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,
   });
+
   app.useGlobalPipes(new ValidationPipe());
 
   const expressApp = app.getHttpAdapter().getInstance();
-  expressApp.get('/proxy', async (req, res) => {
+
+  expressApp.get('/proxy', async (req: Request, res: Response) => {
     const url = decodeURIComponent(req.query.url as string);
     if (!url) {
       return res.status(400).send('No URL provided');
     }
 
     try {
-      const response = await axios.get(url, { responseType: 'arraybuffer' });
+      const response = await axios.get(url, {
+        responseType: 'arraybuffer',
+      });
+
       const contentType = response.headers['content-type'];
       if (!contentType) {
         throw new Error('Content-Type not found in response headers');
