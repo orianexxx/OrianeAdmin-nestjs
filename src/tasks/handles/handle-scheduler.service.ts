@@ -13,40 +13,16 @@ export class HandleSchedulerService {
     private readonly profileCollectorService: ProfileCollectorService,
   ) {}
 
-  private getNextMonthStart(): string {
+  private calculateNextCheckAt(checkFrequency: number): string {
     const now = new Date();
-    const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-    return nextMonth.toISOString();
+    const nextCheckDate = new Date(now.getTime() + checkFrequency * 60 * 1000);
+    return nextCheckDate.toISOString();
   }
 
-  @Cron('0 0 1 * *')
+  @Cron('0 * * * *')
   async scheduleHandles(): Promise<void> {
-    const nextCheckAt = this.getNextMonthStart();
-
-    const { error } = await this.supabase
-      .getClient()
-      .from('oriane_users')
-      .update({ next_check_at: nextCheckAt })
-      .neq('is_deactivated', true);
-
-    if (error) {
-      this.logger.error(
-        `Error updating next_check_at for all users: ${error.message}`,
-      );
-    } else {
-      this.logger.log(
-        `Updated next_check_at to ${nextCheckAt} for all active users.`,
-      );
-    }
-  }
-
-  async run(): Promise<void> {
-    this.logger.log('Running HandleScheduler manually...');
-    await this.processHandles();
-  }
-
-  private async processHandles(): Promise<void> {
     const now = new Date();
+
     const { data: handlesDueForCheck, error } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -61,6 +37,7 @@ export class HandleSchedulerService {
       this.logger.error('Failed to fetch handles:', error.message);
       return;
     }
+
     if (!handlesDueForCheck || handlesDueForCheck.length === 0) {
       this.logger.log('No handles due for processing at this time.');
       return;
@@ -90,16 +67,18 @@ export class HandleSchedulerService {
             .update({
               account_status: 'Error',
               state_error: true,
+              error_message: `Failed to scrape this profile. ${handle.username} does not exist in Instagram database.`,
             })
             .eq('id', handle.id);
 
           this.logger.warn(
-            `Failed to scrape profile for handle ${handle.username}.`,
+            `Failed to scrape profile for handle ${handle.username}
+            ${handle.username} does not exist in Instagram database.`,
           );
           continue;
         }
 
-        const nextCheckAt = this.getNextMonthStart();
+        const nextCheckAt = this.calculateNextCheckAt(handle.check_frequency);
 
         const { error: updateError } = await this.supabase
           .getClient()
@@ -109,6 +88,7 @@ export class HandleSchedulerService {
             next_check_at: nextCheckAt,
             account_status: 'Checked',
             state_error: false,
+            error_message: '',
           })
           .eq('id', handle.id);
 
@@ -124,6 +104,7 @@ export class HandleSchedulerService {
           .update({
             account_status: 'Error',
             state_error: true,
+            error_message: err.message || 'Unknown error occurred',
           })
           .eq('id', handle.id);
 
@@ -136,12 +117,6 @@ export class HandleSchedulerService {
     this.logger.log(
       `Processed ${handlesDueForCheck.length} handles successfully.`,
     );
-  }
-
-  private calculateNextCheckAt(checkFrequency: number): string {
-    const now = new Date();
-    const nextCheckDate = new Date(now.getTime() + checkFrequency * 60 * 1000);
-    return nextCheckDate.toISOString();
   }
 
   async processSingleUser(
@@ -175,12 +150,14 @@ export class HandleSchedulerService {
           .update({
             account_status: 'Error',
             state_error: true,
+            error_message: `Failed to scrape this profile. ${username} does not exist in Instagram database.`,
           })
           .eq('id', user.id);
 
         return {
           success: false,
-          message: `Failed to scrape profile for ${username}.`,
+          message: `Failed to scrape this profile.
+          ${username} does not exist in Instagram database.`,
         };
       }
 
@@ -190,12 +167,12 @@ export class HandleSchedulerService {
         .from('oriane_users')
         .update({
           last_checked: new Date().toISOString(),
+          next_check_at: nextCheckAt,
           account_status: 'Checked',
           state_error: false,
-          next_check_at: nextCheckAt,
+          error_message: '',
         })
-        .eq('id', user.id)
-        .select();
+        .eq('id', user.id);
 
       if (updateError) {
         return {
@@ -215,9 +192,9 @@ export class HandleSchedulerService {
         .update({
           account_status: 'Error',
           state_error: true,
+          error_message: err.message,
         })
-        .eq('id', user.id)
-        .select();
+        .eq('id', user.id);
 
       return {
         success: false,

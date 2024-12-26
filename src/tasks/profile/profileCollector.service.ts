@@ -77,23 +77,26 @@ export class ProfileCollectorService {
       const { error } = await this.supabase
         .getClient()
         .from('insta_profiles')
-        .upsert({
-          id: uuidv4(),
-          username: userProfile.username,
-          full_name: userProfile.full_name,
-          biography: userProfile.biography,
-          followers_count: userProfile.follower_count,
-          following_count: userProfile.following_count,
-          media_count: userProfile.media_count,
-          is_verified: userProfile.is_verified,
-          is_private: userProfile.is_private,
-          profile_pic: profilePicUrl,
-          external_url: userProfile.external_url,
-          engagement_rate: engagementRate,
-          average_likes: averageLikes,
-          average_comments: averageComments,
-          platform: 'Instagram',
-        });
+        .upsert(
+          {
+            id: uuidv4(),
+            username: userProfile.username,
+            full_name: userProfile.full_name,
+            biography: userProfile.biography,
+            followers_count: userProfile.follower_count,
+            following_count: userProfile.following_count,
+            media_count: userProfile.media_count,
+            is_verified: userProfile.is_verified,
+            is_private: userProfile.is_private,
+            profile_pic: profilePicUrl,
+            external_url: userProfile.external_url,
+            engagement_rate: engagementRate,
+            average_likes: averageLikes,
+            average_comments: averageComments,
+            platform: 'Instagram',
+          },
+          { onConflict: 'username' },
+        );
 
       if (error) {
         this.logger.error(

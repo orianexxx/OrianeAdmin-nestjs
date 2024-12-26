@@ -79,7 +79,7 @@ export class HandleService {
           next_check_at: nextCheckAt,
           is_creator: isCreator,
           is_deactivated: false,
-          error_state: false,
+          state_error: false,
           account_status: 'Unchecked',
           environment,
         })
@@ -133,6 +133,19 @@ export class HandleService {
       );
     }
 
+    const { error: deleteProfileError } = await this.supabase
+      .getClient()
+      .from('insta_profiles')
+      .delete()
+      .eq('username', username);
+
+    if (deleteProfileError) {
+      throw new HttpException(
+        `Failed to delete associated profile in insta_profiles: ${deleteProfileError.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
     const { error: updateError } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -150,13 +163,9 @@ export class HandleService {
       );
     }
 
-    await this.supabase
-      .getClient()
-      .from('insta_profiles')
-      .delete()
-      .eq('username', username);
-
-    return { message: 'User updated successfully.' };
+    return {
+      message: 'User updated successfully and associated profile deleted.',
+    };
   }
 
   async deactivateUserHandle(id: string, isDeactivated: boolean): Promise<any> {
