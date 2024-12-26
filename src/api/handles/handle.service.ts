@@ -119,6 +119,7 @@ export class HandleService {
       state_error?: boolean;
     },
   ): Promise<any> {
+    // Fetch the existing user
     const { data: existingHandle, error: fetchError } = await this.supabase
       .getClient()
       .from('oriane_users')

@@ -1,16 +1,14 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
-import fetch from 'node-fetch';
+import axios from 'axios';
 import * as dotenv from 'dotenv';
 
 dotenv.config();
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-
   const logger = new Logger('Bootstrap');
-
   app.enableCors({
     origin: (origin, callback) => {
       const allowedOrigins = [
@@ -26,11 +24,9 @@ async function bootstrap() {
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,
   });
-
   app.useGlobalPipes(new ValidationPipe());
 
   const expressApp = app.getHttpAdapter().getInstance();
-
   expressApp.get('/proxy', async (req, res) => {
     const url = decodeURIComponent(req.query.url as string);
     if (!url) {
@@ -38,23 +34,17 @@ async function bootstrap() {
     }
 
     try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`Failed to fetch image: ${response.statusText}`);
-      }
-      const contentType = response.headers.get('content-type');
+      const response = await axios.get(url, { responseType: 'arraybuffer' });
+      const contentType = response.headers['content-type'];
       if (!contentType) {
         throw new Error('Content-Type not found in response headers');
       }
-
-      const arrayBuffer = await response.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
 
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST');
       res.setHeader('Content-Type', contentType);
       res.setHeader('Cache-Control', 'public, max-age=31536000');
-      res.send(buffer);
+      res.send(response.data);
     } catch (error) {
       console.error('Error fetching image:', error.message);
       res.status(500).send('Error fetching image');
@@ -63,7 +53,6 @@ async function bootstrap() {
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port);
-
   logger.log(`Application is running on: http://localhost:${port}`);
 }
 
