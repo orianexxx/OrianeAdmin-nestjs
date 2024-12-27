@@ -67,7 +67,11 @@ export class HandleService {
         );
       }
 
-      const nextCheckAt = this.getNextMonthStart();
+      const currentTime = new Date();
+
+      const nextCheckAt = new Date(
+        currentTime.getTime() + (checkFrequency || 60) * 60000,
+      );
 
       const { data, error: saveError } = await this.supabase
         .getClient()
