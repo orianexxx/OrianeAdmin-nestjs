@@ -157,7 +157,7 @@ export class HandleService {
       .from('oriane_users')
       .update(updatedData)
       .eq('username', username)
-      .select('*'); // Devuelve los datos actualizados para verificar
+      .select('*');
 
     if (updateError) {
       console.error('Error al actualizar el usuario:', updateError);
