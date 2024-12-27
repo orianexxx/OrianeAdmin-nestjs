@@ -113,8 +113,7 @@ export class HandleService {
     username: string,
     updates: { username?: string; priority?: string; is_creator?: boolean },
   ): Promise<any> {
-    console.log('Actualizando usuario:', username);
-    console.log('Datos recibidos:', updates);
+    console.log('Username recibido para actualizar:', username);
 
     const { data: existingUser, error: fetchError } = await this.supabase
       .getClient()
@@ -124,38 +123,63 @@ export class HandleService {
       .single();
 
     if (fetchError || !existingUser) {
-      console.error('Error buscando usuario:', fetchError);
+      console.error('Usuario no encontrado o error al buscar:', fetchError);
       throw new HttpException(
         `User with username ${username} not found.`,
         HttpStatus.NOT_FOUND,
       );
     }
 
+    const { error: deleteProfileError } = await this.supabase
+      .getClient()
+      .from('insta_profiles')
+      .delete()
+      .eq('username', username);
+
+    if (deleteProfileError) {
+      throw new HttpException(
+        `Failed to delete associated profile in insta_profiles: ${deleteProfileError.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
     const updatedData = {
       ...updates,
-      account_status: 'Unchecked', // Restablece el estado
-      state_error: false, // Limpia el estado de error
-      error_message: '', // Limpia el mensaje de error
+      account_status: 'Unchecked',
+      state_error: false,
+      error_message: '',
     };
 
-    console.log('Datos a actualizar:', updatedData);
+    console.log('Datos para actualizar:', updatedData);
 
-    const { error: updateError } = await this.supabase
+    const { data: updateResult, error: updateError } = await this.supabase
       .getClient()
       .from('oriane_users')
       .update(updatedData)
-      .eq('username', username);
+      .eq('username', username)
+      .select('*'); // Devuelve los datos actualizados para verificar
 
     if (updateError) {
-      console.error('Error actualizando usuario:', updateError);
+      console.error('Error al actualizar el usuario:', updateError);
       throw new HttpException(
         `Failed to update user: ${updateError.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
 
-    console.log('Usuario actualizado correctamente.');
-    return { message: 'User updated successfully.' };
+    console.log('Resultado de la actualización:', updateResult);
+
+    if (!updateResult || updateResult.length === 0) {
+      throw new HttpException(
+        'Update was successful but no rows were modified.',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    return {
+      message: 'User updated successfully.',
+      updatedUser: updateResult[0],
+    };
   }
 
   async deactivateUserHandle(id: string, isDeactivated: boolean): Promise<any> {
