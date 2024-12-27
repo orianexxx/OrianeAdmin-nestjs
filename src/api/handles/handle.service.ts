@@ -111,87 +111,36 @@ export class HandleService {
 
   async updateHandle(
     username: string,
-    updates: {
-      checkFrequency?: number;
-      priority?: string;
-      isCreator?: boolean;
-      username?: string;
-      account_status?: string;
-      state_error?: boolean;
-    },
+    updates: { username?: string; priority?: string; is_creator?: boolean },
   ): Promise<any> {
-    const { data: existingHandle, error: fetchError } = await this.supabase
+    const { data: existingUser, error: fetchError } = await this.supabase
       .getClient()
       .from('oriane_users')
       .select('*')
       .eq('username', username)
       .single();
 
-    if (fetchError || !existingHandle) {
+    if (fetchError || !existingUser) {
       throw new HttpException(
-        `User with username ${username} not found: ${fetchError?.message}`,
+        `User with username ${username} not found.`,
         HttpStatus.NOT_FOUND,
-      );
-    }
-
-    if (updates.username && updates.username !== username) {
-      const { data: conflictingUser, error: conflictError } =
-        await this.supabase
-          .getClient()
-          .from('oriane_users')
-          .select('username')
-          .eq('username', updates.username)
-          .single();
-
-      if (conflictingUser) {
-        throw new HttpException(
-          `The username '${updates.username}' is already taken.`,
-          HttpStatus.CONFLICT,
-        );
-      }
-
-      if (conflictError) {
-        throw new HttpException(
-          `Failed to check for conflicting username: ${conflictError.message}`,
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-    }
-
-    const { error: deleteProfileError } = await this.supabase
-      .getClient()
-      .from('insta_profiles')
-      .delete()
-      .eq('username', username);
-
-    if (deleteProfileError) {
-      throw new HttpException(
-        `Failed to delete associated profile in insta_profiles: ${deleteProfileError.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
 
     const { error: updateError } = await this.supabase
       .getClient()
       .from('oriane_users')
-      .update({
-        ...updates,
-        account_status: 'Unchecked',
-        state_error: false,
-        error_message: '',
-      })
+      .update(updates)
       .eq('username', username);
 
     if (updateError) {
       throw new HttpException(
-        `Failed to update handle: ${updateError.message}`,
+        `Failed to update user: ${updateError.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
 
-    return {
-      message: 'User updated successfully and associated profile deleted.',
-    };
+    return { message: 'User updated successfully.' };
   }
 
   async deactivateUserHandle(id: string, isDeactivated: boolean): Promise<any> {
