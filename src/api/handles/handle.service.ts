@@ -113,6 +113,9 @@ export class HandleService {
     username: string,
     updates: { username?: string; priority?: string; is_creator?: boolean },
   ): Promise<any> {
+    console.log('Actualizando usuario:', username);
+    console.log('Datos recibidos:', updates);
+
     const { data: existingUser, error: fetchError } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -121,25 +124,37 @@ export class HandleService {
       .single();
 
     if (fetchError || !existingUser) {
+      console.error('Error buscando usuario:', fetchError);
       throw new HttpException(
         `User with username ${username} not found.`,
         HttpStatus.NOT_FOUND,
       );
     }
 
+    const updatedData = {
+      ...updates,
+      account_status: 'Unchecked', // Restablece el estado
+      state_error: false, // Limpia el estado de error
+      error_message: '', // Limpia el mensaje de error
+    };
+
+    console.log('Datos a actualizar:', updatedData);
+
     const { error: updateError } = await this.supabase
       .getClient()
       .from('oriane_users')
-      .update(updates)
+      .update(updatedData)
       .eq('username', username);
 
     if (updateError) {
+      console.error('Error actualizando usuario:', updateError);
       throw new HttpException(
         `Failed to update user: ${updateError.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
 
+    console.log('Usuario actualizado correctamente.');
     return { message: 'User updated successfully.' };
   }
 

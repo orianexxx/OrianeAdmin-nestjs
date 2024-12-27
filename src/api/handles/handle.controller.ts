@@ -1,4 +1,12 @@
-import { Controller, Post, Body, Get, Patch } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  Get,
+  Patch,
+  HttpException,
+  HttpStatus,
+} from '@nestjs/common';
 import { HandleService } from 'src/api/handles/handle.service';
 
 @Controller('api/handles')
@@ -36,16 +44,28 @@ export class HandleController {
       isCreator?: boolean;
     },
   ): Promise<any> {
-    console.log('Username actual recibido:', currentUsername);
-    console.log('Actualizaciones recibidas:', updates);
-    const updatedData = {
-      ...updates,
-      account_status: 'Unchecked',
-      state_error: false,
-      error_message: '',
-    };
+    try {
+      console.log('Username actual recibido:', currentUsername);
+      console.log('Actualizaciones recibidas:', updates);
 
-    return this.handleService.updateHandle(currentUsername, updatedData);
+      const updatedData = {
+        ...updates,
+        account_status: 'Unchecked',
+        state_error: false,
+        error_message: '',
+      };
+
+      return await this.handleService.updateHandle(
+        currentUsername,
+        updatedData,
+      );
+    } catch (error) {
+      console.error('Error durante la actualización:', error);
+      throw new HttpException(
+        'An unexpected error occurred on the server.',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
   @Patch('deactivate')
