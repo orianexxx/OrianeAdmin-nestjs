@@ -4,7 +4,6 @@ import { HandleService } from 'src/api/handles/handle.service';
 @Controller('api/handles')
 export class HandleController {
   constructor(private readonly handleService: HandleService) {}
-
   @Post('add')
   async addHandle(
     @Body('username') username: string,
@@ -43,6 +42,7 @@ export class HandleController {
       ...updates,
       account_status: 'Unchecked',
       state_error: false,
+      error_message: '',
     };
 
     return this.handleService.updateHandle(currentUsername, updatedData);

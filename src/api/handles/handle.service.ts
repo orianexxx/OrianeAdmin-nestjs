@@ -81,6 +81,7 @@ export class HandleService {
           is_deactivated: false,
           state_error: false,
           account_status: 'Unchecked',
+          error_message: '',
           environment,
         })
         .single();
@@ -119,7 +120,6 @@ export class HandleService {
       state_error?: boolean;
     },
   ): Promise<any> {
-    // Fetch the existing user
     const { data: existingHandle, error: fetchError } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -132,6 +132,30 @@ export class HandleService {
         `User with username ${username} not found: ${fetchError?.message}`,
         HttpStatus.NOT_FOUND,
       );
+    }
+
+    if (updates.username && updates.username !== username) {
+      const { data: conflictingUser, error: conflictError } =
+        await this.supabase
+          .getClient()
+          .from('oriane_users')
+          .select('username')
+          .eq('username', updates.username)
+          .single();
+
+      if (conflictingUser) {
+        throw new HttpException(
+          `The username '${updates.username}' is already taken.`,
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      if (conflictError) {
+        throw new HttpException(
+          `Failed to check for conflicting username: ${conflictError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
     }
 
     const { error: deleteProfileError } = await this.supabase
@@ -154,6 +178,7 @@ export class HandleService {
         ...updates,
         account_status: 'Unchecked',
         state_error: false,
+        error_message: '',
       })
       .eq('username', username);
 
