@@ -8,11 +8,36 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { HandleService } from 'src/api/handles/handle.service';
+import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
 
+@ApiTags('Handles') // Grupo de Swagger
 @Controller('api/handles')
 export class HandleController {
   constructor(private readonly handleService: HandleService) {}
+
   @Post('add')
+  @ApiOperation({ summary: 'Add a new handle' })
+  @ApiResponse({ status: 201, description: 'Handle successfully added.' })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        username: { type: 'string', example: 'john_doe' },
+        checkFrequency: { type: 'number', example: 43200 },
+        priority: { type: 'string', example: 'low' },
+        environment: { type: 'string', example: 'production' },
+        is_creator: { type: 'boolean', example: true },
+      },
+      required: [
+        'username',
+        'checkFrequency',
+        'priority',
+        'environment',
+        'is_creator',
+      ],
+    },
+  })
   async addHandle(
     @Body('username') username: string,
     @Body('checkFrequency') checkFrequency: number,
@@ -34,6 +59,27 @@ export class HandleController {
   }
 
   @Patch('update')
+  @ApiOperation({ summary: 'Update a handle' })
+  @ApiResponse({ status: 200, description: 'Handle successfully updated.' })
+  @ApiResponse({ status: 400, description: 'Invalid input or user not found.' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        currentUsername: { type: 'string', example: 'john_doe' },
+        updates: {
+          type: 'object',
+          properties: {
+            username: { type: 'string', example: 'new_username' },
+            checkFrequency: { type: 'number', example: 43200 },
+            priority: { type: 'string', example: 'medium' },
+            isCreator: { type: 'boolean', example: false },
+          },
+        },
+      },
+      required: ['currentUsername', 'updates'],
+    },
+  })
   async updateHandle(
     @Body('currentUsername') currentUsername: string,
     @Body('updates')
@@ -69,6 +115,22 @@ export class HandleController {
   }
 
   @Patch('deactivate')
+  @ApiOperation({ summary: 'Deactivate or activate a handle' })
+  @ApiResponse({
+    status: 200,
+    description: 'Handle status updated successfully.',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', example: '12345' },
+        is_deactivated: { type: 'boolean', example: true },
+      },
+      required: ['id', 'is_deactivated'],
+    },
+  })
   async deactivateHandle(
     @Body('id') id: string,
     @Body('is_deactivated') isDeactivated: boolean,
@@ -77,6 +139,23 @@ export class HandleController {
   }
 
   @Get('list')
+  @ApiOperation({ summary: 'List all handles' })
+  @ApiResponse({
+    status: 200,
+    description: 'Return a list of handles.',
+    schema: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          username: { type: 'string', example: 'john_doe' },
+          priority: { type: 'string', example: 'low' },
+          environment: { type: 'string', example: 'production' },
+          is_creator: { type: 'boolean', example: true },
+        },
+      },
+    },
+  })
   async listHandles(): Promise<any[]> {
     return this.handleService.listHandles();
   }
