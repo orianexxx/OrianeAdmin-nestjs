@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt } from 'passport-jwt';
 import { SupabaseAuthStrategy } from 'nestjs-supabase-auth';
-import { SupabaseService } from 'src/database/supabase.service';
+import { SupabaseService } from '../../database/supabase.service';
 
 @Injectable()
 export class SupabaseStrategy extends PassportStrategy(

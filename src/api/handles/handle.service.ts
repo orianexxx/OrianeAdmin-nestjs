@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
-import { SupabaseService } from 'src/database/supabase.service';
-import { ProfileCollectorService } from 'src/tasks/profile/profileCollector.service';
+import { SupabaseService } from '../../database/supabase.service';
+import { ProfileCollectorService } from '../../tasks/profile/profileCollector.service';
 
 @Injectable()
 export class HandleService {
@@ -10,7 +10,7 @@ export class HandleService {
   constructor(
     private readonly supabase: SupabaseService,
     private readonly profileCollectorService: ProfileCollectorService,
-  ) {}
+  ) { }
 
   private getNextMonthStart(): string {
     const now = new Date();

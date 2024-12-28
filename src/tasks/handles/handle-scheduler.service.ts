@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { SupabaseService } from 'src/database/supabase.service';
+import { SupabaseService } from '../../database/supabase.service';
 import { ProfileCollectorService } from '../profile/profileCollector.service';
 import { Cron } from '@nestjs/schedule';
-import { retry } from 'src/utils';
+import { retry } from '../../utils';
 
 @Injectable()
 export class HandleSchedulerService {
@@ -11,7 +11,7 @@ export class HandleSchedulerService {
   constructor(
     private readonly supabase: SupabaseService,
     private readonly profileCollectorService: ProfileCollectorService,
-  ) {}
+  ) { }
 
   private calculateNextCheckAt(checkFrequency: number): string {
     const now = new Date();

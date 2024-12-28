@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { MetricsService } from 'src/tasks/metrics/metrics.service';
+import { MetricsService } from '../tasks/metrics/metrics.service';
 
 interface CircuitBreakerOptions {
   failureThreshold: number;
@@ -25,7 +25,7 @@ export class CircuitBreaker {
   constructor(
     private readonly options: CircuitBreakerOptions,
     private readonly metricsService: MetricsService,
-  ) {}
+  ) { }
 
   async execute<T>(fn: () => Promise<T>): Promise<T> {
     if (this.state === 'OPEN') {

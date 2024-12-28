@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { HikerApiClientModule } from 'src/api/hiker-api-client/hikerApiClient.module';
-import { DatabaseModule } from 'src/database/database.module';
-import { ProfileCollectorService } from 'src/tasks/profile/profileCollector.service';
+import { HikerApiClientModule } from '../api/hiker-api-client/hikerApiClient.module';
+import { DatabaseModule } from '../database/database.module';
+import { ProfileCollectorService } from '../tasks/profile/profileCollector.service';
 import { MetricsService } from './metrics/metrics.service';
 import { EngagementService } from './engagement/engagement.service';
-import { OnboardingUtilsService } from 'src/utils/onboarding-utils.service';
+import { OnboardingUtilsService } from '../utils/onboarding-utils.service';
 import { JobManagerService } from '../api/logs/log-manager.service';
 import { HandleSchedulerController } from './handles/handle-scheduler.controller';
 import { HandleSchedulerService } from './handles/handle-scheduler.service';
@@ -38,4 +38,4 @@ import { HandleService } from '../api/handles/handle.service';
     HandleService,
   ],
 })
-export class TasksModule {}
+export class TasksModule { }

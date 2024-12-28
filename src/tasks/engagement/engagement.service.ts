@@ -1,11 +1,11 @@
 import { Injectable, Logger, HttpException, HttpStatus } from '@nestjs/common';
-import { SupabaseService } from 'src/database/supabase.service';
+import { SupabaseService } from '../../database/supabase.service';
 
 @Injectable()
 export class EngagementService {
   private readonly logger = new Logger(EngagementService.name);
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(private readonly supabase: SupabaseService) { }
 
   async getEngagementRateThreshold(environment: string) {
     const { data, error } = await this.supabase

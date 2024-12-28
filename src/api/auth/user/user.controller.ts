@@ -7,12 +7,12 @@ import {
 } from '@nestjs/common';
 import { Request } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { SupabaseService } from 'src/database/supabase.service';
+import { SupabaseService } from '../../../database/supabase.service';
 
 @ApiTags('Authentication')
 @Controller('api/auth')
 export class UserController {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(private readonly supabaseService: SupabaseService) { }
 
   @ApiOperation({
     summary: 'Get current user',
