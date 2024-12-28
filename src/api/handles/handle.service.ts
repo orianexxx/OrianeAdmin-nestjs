@@ -68,7 +68,6 @@ export class HandleService {
       }
 
       const currentTime = new Date();
-
       const nextCheckAt = new Date(
         currentTime.getTime() + (checkFrequency || 60) * 60000,
       );
