@@ -15,4 +15,30 @@ export class HikerController {
   ) {
     return this.hikerApiService.getUserMedias(userId, amount);
   }
+
+  @Get('stories')
+  async getStories(@Query('username') username: string) {
+    return this.hikerApiService.getUserStories(username);
+  }
+
+  @Get('highlights')
+  async getHighlights(@Query('userId') userId: string) {
+    return this.hikerApiService.getUserHighlights(userId);
+  }
+
+  @Get('followers')
+  async getFollowers(
+    @Query('userId') userId: string,
+    @Query('amount') amount?: number,
+  ) {
+    return this.hikerApiService.getUserFollowers(userId, amount);
+  }
+
+  @Get('following')
+  async getFollowing(
+    @Query('userId') userId: string,
+    @Query('amount') amount?: number,
+  ) {
+    return this.hikerApiService.getUserFollowing(userId, amount);
+  }
 }
