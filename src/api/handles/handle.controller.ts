@@ -16,15 +16,15 @@ export class HandleController {
   constructor(private readonly handleService: HandleService) {}
 
   @Post('add')
-  @ApiOperation({ summary: 'Add a new handle' })
-  @ApiResponse({ status: 201, description: 'Handle successfully added.' })
+  @ApiOperation({ summary: 'Add a new user' })
+  @ApiResponse({ status: 201, description: 'User successfully added.' })
   @ApiResponse({ status: 400, description: 'Invalid input.' })
   @ApiBody({
     schema: {
       type: 'object',
       properties: {
         username: { type: 'string', example: 'john_doe' },
-        checkFrequency: { type: 'number', example: 43200 },
+        checkFrequency: { type: 'number', example: 60 },
         priority: { type: 'string', example: 'low' },
         environment: { type: 'string', example: 'production' },
         is_creator: { type: 'boolean', example: true },
