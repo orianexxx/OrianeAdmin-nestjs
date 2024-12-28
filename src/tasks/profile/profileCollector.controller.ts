@@ -6,7 +6,6 @@ export class ProfileCollectorController {
   constructor(
     private readonly profileCollectorService: ProfileCollectorService,
   ) {}
-
   @Post('collect')
   async collectProfile(
     @Query('username') username: string,
