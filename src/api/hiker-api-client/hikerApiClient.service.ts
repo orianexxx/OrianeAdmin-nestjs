@@ -194,6 +194,76 @@ export class HikerApiClientService {
     }
   }
 
+  async getStoryById(storyId: string) {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(`${this.baseUrl}/v2/story/by/id`, {
+          params: { story_id: storyId },
+          headers: { 'x-access-key': this.apiKey },
+        }),
+      );
+      return response.data;
+    } catch (error) {
+      await this.handleApiError(error as AxiosError, 'getStoryById');
+    }
+  }
+
+  async getStoryByUrl(storyUrl: string) {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(`${this.baseUrl}/v2/story/by/url`, {
+          params: { story_url: storyUrl },
+          headers: { 'x-access-key': this.apiKey },
+        }),
+      );
+      return response.data;
+    } catch (error) {
+      await this.handleApiError(error as AxiosError, 'getStoryByUrl');
+    }
+  }
+
+  async getTrackByCanonicalId(canonicalId: string) {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(`${this.baseUrl}/v2/track/by/canonical/id`, {
+          params: { canonical_id: canonicalId },
+          headers: { 'x-access-key': this.apiKey },
+        }),
+      );
+      return response.data;
+    } catch (error) {
+      await this.handleApiError(error as AxiosError, 'getTrackByCanonicalId');
+    }
+  }
+
+  async getTrackById(trackId: string) {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(`${this.baseUrl}/v2/track/by/id`, {
+          params: { track_id: trackId },
+          headers: { 'x-access-key': this.apiKey },
+        }),
+      );
+      return response.data;
+    } catch (error) {
+      await this.handleApiError(error as AxiosError, 'getTrackById');
+    }
+  }
+
+  async getTrackStreamById(trackId: string) {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(`${this.baseUrl}/v2/track/stream/by/id`, {
+          params: { track_id: trackId },
+          headers: { 'x-access-key': this.apiKey },
+        }),
+      );
+      return response.data;
+    } catch (error) {
+      await this.handleApiError(error as AxiosError, 'getTrackStreamById');
+    }
+  }
+
   async searchInstagramHandles(query: string) {
     try {
       const response = await this.httpService.axiosRef.get(
@@ -203,6 +273,62 @@ export class HikerApiClientService {
       return response.data;
     } catch (error) {
       await this.handleApiError(error, 'searchInstagramHandles');
+    }
+  }
+
+  async getHashtagByName(name: string) {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(`${this.baseUrl}/v2/hashtag/by/name`, {
+          params: { name },
+          headers: { 'x-access-key': this.apiKey },
+        }),
+      );
+      return response.data;
+    } catch (error) {
+      await this.handleApiError(error as AxiosError, 'getHashtagByName');
+    }
+  }
+
+  async getHashtagTopMedias(hashtagId: string) {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(`${this.baseUrl}/v2/hashtag/medias/top`, {
+          params: { hashtag_id: hashtagId },
+          headers: { 'x-access-key': this.apiKey },
+        }),
+      );
+      return response.data;
+    } catch (error) {
+      await this.handleApiError(error as AxiosError, 'getHashtagTopMedias');
+    }
+  }
+
+  async getHashtagRecentMedias(hashtagId: string) {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(`${this.baseUrl}/v2/hashtag/medias/recent`, {
+          params: { hashtag_id: hashtagId },
+          headers: { 'x-access-key': this.apiKey },
+        }),
+      );
+      return response.data;
+    } catch (error) {
+      await this.handleApiError(error as AxiosError, 'getHashtagRecentMedias');
+    }
+  }
+
+  async getHashtagClipsMedias(hashtagId: string) {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(`${this.baseUrl}/v2/hashtag/medias/clips`, {
+          params: { hashtag_id: hashtagId },
+          headers: { 'x-access-key': this.apiKey },
+        }),
+      );
+      return response.data;
+    } catch (error) {
+      await this.handleApiError(error as AxiosError, 'getHashtagClipsMedias');
     }
   }
 }
