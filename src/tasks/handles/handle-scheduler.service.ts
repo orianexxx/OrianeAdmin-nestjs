@@ -1,0 +1,205 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { SupabaseService } from 'src/database/supabase.service';
+import { ProfileCollectorService } from '../profile/profileCollector.service';
+import { Cron } from '@nestjs/schedule';
+import { retry } from 'src/utils';
+
+@Injectable()
+export class HandleSchedulerService {
+  private readonly logger = new Logger(HandleSchedulerService.name);
+
+  constructor(
+    private readonly supabase: SupabaseService,
+    private readonly profileCollectorService: ProfileCollectorService,
+  ) {}
+
+  private calculateNextCheckAt(checkFrequency: number): string {
+    const now = new Date();
+    const nextCheckDate = new Date(now.getTime() + checkFrequency * 60 * 1000);
+    return nextCheckDate.toISOString();
+  }
+
+  @Cron('0 * * * *')
+  async scheduleHandles(): Promise<void> {
+    const now = new Date();
+
+    const { data: handlesDueForCheck, error } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('*')
+      .lte('next_check_at', now.toISOString())
+      .eq('is_deactivated', false)
+      .order('priority', { ascending: false })
+      .order('next_check_at', { ascending: true })
+      .limit(100);
+
+    if (error) {
+      this.logger.error('Failed to fetch handles:', error.message);
+      return;
+    }
+
+    if (!handlesDueForCheck || handlesDueForCheck.length === 0) {
+      this.logger.log('No handles due for processing at this time.');
+      return;
+    }
+
+    for (const handle of handlesDueForCheck) {
+      if (handle.is_creator === undefined || handle.is_creator === null) {
+        this.logger.warn(
+          `Skipping handle ${handle.username} due to missing is_creator flag.`,
+        );
+        continue;
+      }
+
+      try {
+        const profile = await retry(() =>
+          this.profileCollectorService.collectProfile(
+            handle.username,
+            handle.is_creator,
+            handle.environment,
+          ),
+        );
+
+        if (!profile) {
+          await this.supabase
+            .getClient()
+            .from('oriane_users')
+            .update({
+              account_status: 'Error',
+              state_error: true,
+              error_message: `Failed to scrape this profile. ${handle.username} does not exist in Instagram database.`,
+            })
+            .eq('id', handle.id);
+
+          this.logger.warn(
+            `Failed to scrape profile for handle ${handle.username}
+            ${handle.username} does not exist in Instagram database.`,
+          );
+          continue;
+        }
+
+        const nextCheckAt = this.calculateNextCheckAt(handle.check_frequency);
+
+        const { error: updateError } = await this.supabase
+          .getClient()
+          .from('oriane_users')
+          .update({
+            last_checked: now.toISOString(),
+            next_check_at: nextCheckAt,
+            account_status: 'Checked',
+            state_error: false,
+            error_message: '',
+          })
+          .eq('id', handle.id);
+
+        if (updateError) {
+          this.logger.error(
+            `Failed to update handle ${handle.username}: ${updateError.message}`,
+          );
+        }
+      } catch (err) {
+        await this.supabase
+          .getClient()
+          .from('oriane_users')
+          .update({
+            account_status: 'Error',
+            state_error: true,
+            error_message: err.message || 'Unknown error occurred',
+          })
+          .eq('id', handle.id);
+
+        this.logger.error(
+          `Error processing handle ${handle.username}: ${err.message}`,
+        );
+      }
+    }
+
+    this.logger.log(
+      `Processed ${handlesDueForCheck.length} handles successfully.`,
+    );
+  }
+
+  async processSingleUser(
+    username: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const { data: user, error } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('*')
+      .eq('username', username)
+      .single();
+
+    if (error || !user) {
+      return {
+        success: false,
+        message: `User with username ${username} not found.`,
+      };
+    }
+
+    try {
+      const profile = await this.profileCollectorService.collectProfile(
+        user.username,
+        user.is_creator,
+        user.environment,
+      );
+
+      if (!profile) {
+        await this.supabase
+          .getClient()
+          .from('oriane_users')
+          .update({
+            account_status: 'Error',
+            state_error: true,
+            error_message: `Failed to scrape this profile. ${username} does not exist in Instagram database.`,
+          })
+          .eq('id', user.id);
+
+        return {
+          success: false,
+          message: `Failed to scrape this profile.
+          ${username} does not exist in Instagram database.`,
+        };
+      }
+
+      const nextCheckAt = this.calculateNextCheckAt(user.check_frequency);
+      const { error: updateError } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .update({
+          last_checked: new Date().toISOString(),
+          next_check_at: nextCheckAt,
+          account_status: 'Checked',
+          state_error: false,
+          error_message: '',
+        })
+        .eq('id', user.id);
+
+      if (updateError) {
+        return {
+          success: false,
+          message: `Failed to update user status for ${username}.`,
+        };
+      }
+
+      return {
+        success: true,
+        message: `Profile for ${username} successfully scraped and updated.`,
+      };
+    } catch (err) {
+      await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .update({
+          account_status: 'Error',
+          state_error: true,
+          error_message: err.message,
+        })
+        .eq('id', user.id);
+
+      return {
+        success: false,
+        message: `Error processing ${username}: ${err.message}`,
+      };
+    }
+  }
+}

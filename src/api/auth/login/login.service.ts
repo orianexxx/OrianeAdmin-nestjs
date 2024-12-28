@@ -3,7 +3,7 @@ import {
   BadRequestException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { SupabaseService } from '../../../database/supabase.service';
+import { SupabaseService } from 'src/database/supabase.service';
 
 @Injectable()
 export class LoginService {
@@ -24,9 +24,14 @@ export class LoginService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
+    if (!data.session?.access_token) {
+      throw new UnauthorizedException(
+        'Authentication failed: No token received',
+      );
+    }
+
     return {
-      message: 'Login successful',
-      token: data.session?.access_token,
+      access_token: data.session.access_token,
       user: data.user,
     };
   }
