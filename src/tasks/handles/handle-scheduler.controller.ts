@@ -6,12 +6,6 @@ export class HandleSchedulerController {
   constructor(
     private readonly handleSchedulerService: HandleSchedulerService,
   ) {}
-
-  @Get('run')
-  async runScheduler(): Promise<{ message: string }> {
-    await this.handleSchedulerService.scheduleHandles();
-    return { message: 'Handle scheduler executed successfully' };
-  }
   @Get('run-user')
   async runUserScraping(
     @Query('username') username: string,

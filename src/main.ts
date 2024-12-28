@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
+import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import axios from 'axios';
 import { Request, Response } from 'express';
@@ -30,6 +31,15 @@ async function bootstrap() {
   app.useGlobalPipes(new ValidationPipe());
 
   const expressApp = app.getHttpAdapter().getInstance();
+
+  const config = new DocumentBuilder()
+    .setTitle('Oriane API')
+    .setDescription('API documentation for the Oriane platform')
+    .setVersion('1.0')
+    .addBearerAuth()
+    .build();
+  const document = SwaggerModule.createDocument(app, config);
+  SwaggerModule.setup('api/docs', app, document);
 
   expressApp.get('/proxy', async (req: Request, res: Response) => {
     const url = decodeURIComponent(req.query.url as string);
