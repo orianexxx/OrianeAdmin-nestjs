@@ -30,7 +30,7 @@ async function bootstrap() {
   });
 
   app.enableCors({
-    origin: ['https://manychat.com', 'https://YOUR_FRONTEND_DOMAIN'],
+    origin: ['https://manychat.com'],
     methods: 'GET,POST',
     credentials: true,
   });
