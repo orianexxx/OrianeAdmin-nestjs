@@ -11,4 +11,4 @@ import { SupabaseService } from '../database/supabase.service';
   providers: [SupabaseStrategy, SupabaseService],
   exports: [SupabaseStrategy, SupabaseService],
 })
-export class AuthModule { }
+export class AuthModule {}

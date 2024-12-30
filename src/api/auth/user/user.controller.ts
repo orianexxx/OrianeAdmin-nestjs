@@ -12,7 +12,7 @@ import { SupabaseService } from '../../../database/supabase.service';
 @ApiTags('Authentication')
 @Controller('api/auth')
 export class UserController {
-  constructor(private readonly supabaseService: SupabaseService) { }
+  constructor(private readonly supabaseService: SupabaseService) {}
 
   @ApiOperation({
     summary: 'Get current user',

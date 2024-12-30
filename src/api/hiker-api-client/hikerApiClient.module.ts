@@ -10,4 +10,4 @@ import { HikerController } from '../../api/hiker-api-client/hikerApiClient.contr
   controllers: [HikerController],
   exports: [HikerApiClientService],
 })
-export class HikerApiClientModule { }
+export class HikerApiClientModule {}

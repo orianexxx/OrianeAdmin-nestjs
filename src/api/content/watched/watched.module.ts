@@ -8,4 +8,4 @@ import { DatabaseModule } from '../../../database/database.module';
   controllers: [WatchedContentController],
   providers: [WatchedContentService],
 })
-export class WatchedContentModule { }
+export class WatchedContentModule {}

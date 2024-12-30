@@ -7,7 +7,7 @@ export class JobManagerService {
   constructor(
     private readonly supabase: SupabaseService,
     private readonly metricsService: MetricsService,
-  ) { }
+  ) {}
 
   async createLog(
     logType: string,

@@ -7,7 +7,7 @@ import { SupabaseService } from '../../../database/supabase.service';
 
 @Injectable()
 export class LoginService {
-  constructor(private readonly supabaseService: SupabaseService) { }
+  constructor(private readonly supabaseService: SupabaseService) {}
 
   async login(email: string, password: string): Promise<any> {
     if (!email || !password) {

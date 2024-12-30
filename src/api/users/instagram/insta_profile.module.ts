@@ -8,4 +8,4 @@ import { DatabaseModule } from '../../../database/database.module';
   controllers: [InstaProfilesController],
   providers: [InstaProfilesService],
 })
-export class InstagramUserModule { }
+export class InstagramUserModule {}

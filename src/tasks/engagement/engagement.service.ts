@@ -5,7 +5,7 @@ import { SupabaseService } from '../../database/supabase.service';
 export class EngagementService {
   private readonly logger = new Logger(EngagementService.name);
 
-  constructor(private readonly supabase: SupabaseService) { }
+  constructor(private readonly supabase: SupabaseService) {}
 
   async getEngagementRateThreshold(environment: string) {
     const { data, error } = await this.supabase

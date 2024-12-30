@@ -8,4 +8,4 @@ import { DatabaseModule } from '../../../database/database.module';
   controllers: [LogoutController],
   providers: [LogoutService],
 })
-export class LogoutModule { }
+export class LogoutModule {}

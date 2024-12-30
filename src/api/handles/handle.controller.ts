@@ -13,7 +13,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
 @ApiTags('Oriane Users') // Grupo de Swagger
 @Controller('api/handles')
 export class HandleController {
-  constructor(private readonly handleService: HandleService) { }
+  constructor(private readonly handleService: HandleService) {}
 
   @Post('add')
   @ApiOperation({ summary: 'Add a new user' })

@@ -38,4 +38,4 @@ import { HandleService } from '../api/handles/handle.service';
     HandleService,
   ],
 })
-export class TasksModule { }
+export class TasksModule {}

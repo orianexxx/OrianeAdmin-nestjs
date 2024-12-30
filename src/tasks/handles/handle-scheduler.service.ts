@@ -11,7 +11,7 @@ export class HandleSchedulerService {
   constructor(
     private readonly supabase: SupabaseService,
     private readonly profileCollectorService: ProfileCollectorService,
-  ) { }
+  ) {}
 
   private calculateNextCheckAt(checkFrequency: number): string {
     const now = new Date();

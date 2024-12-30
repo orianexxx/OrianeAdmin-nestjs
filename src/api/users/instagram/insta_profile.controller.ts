@@ -12,7 +12,7 @@ import { InstaProfilesService } from '../../../api/users/instagram/insta_profile
 
 @Controller('api/users/instagram')
 export class InstaProfilesController {
-  constructor(private readonly profilesService: InstaProfilesService) { }
+  constructor(private readonly profilesService: InstaProfilesService) {}
 
   @Get(':username')
   async getProfileByUsername(@Param('username') username: string) {

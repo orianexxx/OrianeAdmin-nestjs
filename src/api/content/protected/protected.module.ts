@@ -8,4 +8,4 @@ import { DatabaseModule } from '../../../database/database.module';
   controllers: [ProtectedContentController],
   providers: [ProtectedContentService],
 })
-export class ProtectedContentModule { }
+export class ProtectedContentModule {}

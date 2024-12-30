@@ -10,7 +10,7 @@ export class HandleService {
   constructor(
     private readonly supabase: SupabaseService,
     private readonly profileCollectorService: ProfileCollectorService,
-  ) { }
+  ) {}
 
   private getNextMonthStart(): string {
     const now = new Date();
@@ -116,8 +116,6 @@ export class HandleService {
     username: string,
     updates: { username?: string; priority?: string; is_creator?: boolean },
   ): Promise<any> {
-    console.log('Username recibido para actualizar:', username);
-
     const { data: existingUser, error: fetchError } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -126,7 +124,6 @@ export class HandleService {
       .single();
 
     if (fetchError || !existingUser) {
-      console.error('Usuario no encontrado o error al buscar:', fetchError);
       throw new HttpException(
         `User with username ${username} not found.`,
         HttpStatus.NOT_FOUND,
@@ -153,8 +150,6 @@ export class HandleService {
       error_message: '',
     };
 
-    console.log('Datos para actualizar:', updatedData);
-
     const { data: updateResult, error: updateError } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -163,14 +158,11 @@ export class HandleService {
       .select('*');
 
     if (updateError) {
-      console.error('Error al actualizar el usuario:', updateError);
       throw new HttpException(
         `Failed to update user: ${updateError.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-
-    console.log('Resultado de la actualización:', updateResult);
 
     if (!updateResult || updateResult.length === 0) {
       throw new HttpException(

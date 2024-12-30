@@ -5,7 +5,10 @@ import { retry } from '../../utils';
 import { EngagementService } from '../engagement/engagement.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { JobManagerService } from '../../api/logs/log-manager.service';
-import { CircuitBreaker, CircuitBreakerError } from '../../utils/circuitBreaker';
+import {
+  CircuitBreaker,
+  CircuitBreakerError,
+} from '../../utils/circuitBreaker';
 import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
