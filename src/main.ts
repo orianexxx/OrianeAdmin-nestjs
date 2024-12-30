@@ -29,6 +29,12 @@ async function bootstrap() {
     credentials: true,
   });
 
+  app.enableCors({
+    origin: ['https://manychat.com', 'https://YOUR_FRONTEND_DOMAIN'],
+    methods: 'GET,POST',
+    credentials: true,
+  });
+
   app.useGlobalPipes(new ValidationPipe());
 
   proxyInstagram(app);
