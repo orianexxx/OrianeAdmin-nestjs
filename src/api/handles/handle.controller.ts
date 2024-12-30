@@ -6,6 +6,7 @@ import {
   Patch,
   HttpException,
   HttpStatus,
+  BadRequestException,
 } from '@nestjs/common';
 import { HandleService } from '../../api/handles/handle.service';
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
@@ -44,9 +45,12 @@ export class HandleController {
     @Body('priority') priority: string,
     @Body('environment') environment: string,
     @Body('is_creator') isCreator: boolean,
+    @Body('is_watched') isWatched: boolean,
   ): Promise<any> {
-    if (typeof isCreator !== 'boolean') {
-      throw new Error('is_creator must be a boolean value');
+    if (!isCreator && !isWatched) {
+      throw new BadRequestException(
+        'Handle must be a creator, watched, or both.',
+      );
     }
 
     return this.handleService.addHandle(
@@ -55,6 +59,7 @@ export class HandleController {
       priority,
       environment,
       isCreator,
+      isWatched,
     );
   }
 

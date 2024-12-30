@@ -24,6 +24,7 @@ export class HandleService {
     priority: string,
     environment: string,
     isCreator: boolean,
+    isWatched: boolean,
   ): Promise<any> {
     try {
       if (!username) {
@@ -81,6 +82,7 @@ export class HandleService {
           priority: priority || 'medium',
           next_check_at: nextCheckAt,
           is_creator: isCreator,
+          is_watched: isWatched,
           is_deactivated: false,
           state_error: false,
           account_status: 'Unchecked',
