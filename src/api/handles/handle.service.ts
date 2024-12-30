@@ -116,7 +116,12 @@ export class HandleService {
 
   async updateHandle(
     username: string,
-    updates: { username?: string; priority?: string; is_creator?: boolean },
+    updates: {
+      username?: string;
+      priority?: string;
+      is_creator?: boolean;
+      is_watched?: boolean;
+    },
   ): Promise<any> {
     const { data: existingUser, error: fetchError } = await this.supabase
       .getClient()

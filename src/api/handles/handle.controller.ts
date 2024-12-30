@@ -93,6 +93,7 @@ export class HandleController {
       checkFrequency?: number;
       priority?: string;
       isCreator?: boolean;
+      isWatched?: boolean;
     },
   ): Promise<any> {
     try {
