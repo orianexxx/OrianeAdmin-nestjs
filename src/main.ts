@@ -13,7 +13,6 @@ async function bootstrap() {
 
   app.enableCors({
     origin: (origin, callback) => {
-      console.log(`CORS origin: ${origin}`);
       const allowedOrigins = [
         'https://oriane.netlify.app',
         'http://localhost:5173',
@@ -21,7 +20,6 @@ async function bootstrap() {
       if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ''))) {
         callback(null, true);
       } else {
-        console.error(`Blocked by CORS: ${origin}`);
         callback(new Error(`CORS policy does not allow origin: ${origin}`));
       }
     },

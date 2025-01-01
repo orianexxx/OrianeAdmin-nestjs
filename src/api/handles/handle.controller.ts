@@ -97,9 +97,6 @@ export class HandleController {
     },
   ): Promise<any> {
     try {
-      console.log('Username actual recibido:', currentUsername);
-      console.log('Actualizaciones recibidas:', updates);
-
       const updatedData = {
         ...updates,
         account_status: 'Unchecked',
