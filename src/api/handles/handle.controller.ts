@@ -1,5 +1,6 @@
 import {
   Controller,
+  Query,
   Post,
   Body,
   Get,
@@ -159,7 +160,14 @@ export class HandleController {
       },
     },
   })
-  async listHandles(): Promise<any[]> {
-    return this.handleService.listHandles();
+  async listHandles(@Query('environment') environment: string): Promise<any[]> {
+    if (!environment) {
+      throw new HttpException(
+        'Environment query parameter is required.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    return this.handleService.listHandles(environment);
   }
 }

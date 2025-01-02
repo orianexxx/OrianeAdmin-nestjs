@@ -207,7 +207,14 @@ export class HandleService {
     return data;
   }
 
-  async listHandles(environment: string = 'prod'): Promise<any[]> {
+  async listHandles(environment: string): Promise<any[]> {
+    if (!environment) {
+      throw new HttpException(
+        'Environment is required.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
     const { data, error } = await this.supabase
       .getClient()
       .from('oriane_users')
