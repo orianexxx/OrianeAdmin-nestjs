@@ -207,7 +207,7 @@ export class HandleService {
     return data;
   }
 
-  async listHandles(environment: string = 'dev'): Promise<any[]> {
+  async listHandles(environment: string = 'prod'): Promise<any[]> {
     const { data, error } = await this.supabase
       .getClient()
       .from('oriane_users')
