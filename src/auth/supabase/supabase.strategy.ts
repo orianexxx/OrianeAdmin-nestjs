@@ -37,7 +37,6 @@ export class SupabaseStrategy extends PassportStrategy(
       }
       return data.user;
     } catch (err) {
-      console.error('Error en el método validate:', err.message);
       throw err;
     }
   }
