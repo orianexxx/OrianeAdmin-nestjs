@@ -1,4 +1,4 @@
-# Base image with Bun installed
+# Use the official Bun image
 FROM oven/bun:latest
 
 # Set working directory
@@ -7,8 +7,8 @@ WORKDIR /app
 # Copy only package files for dependency installation
 COPY bun.lockb package.json tsconfig.json tsconfig.build.json ./
 
-# Install dependencies
-RUN bun install --production
+# Install dependencies (including dev dependencies for building)
+RUN bun install
 
 # Copy the entire source code
 COPY . .
