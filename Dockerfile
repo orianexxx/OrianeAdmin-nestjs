@@ -20,4 +20,4 @@ RUN bun run build
 EXPOSE 3000
 
 # Set the start command
-CMD ["bun", "dist/main.js"]
+CMD ["bun", "run", "start:prod"]
