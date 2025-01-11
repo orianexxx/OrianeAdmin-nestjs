@@ -1,0 +1,25 @@
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      # Log in to Docker Hub (if needed)
+      - echo "Logging in to Docker Hub..."
+      - docker login -u $DOCKER_USERNAME -p $DOCKER_PASSWORD
+
+  build:
+    commands:
+      # Build the Docker image
+      - echo "Building the Docker image..."
+      - docker build -t my-app:latest .
+
+  post_build:
+    commands:
+      # Push the Docker image to a registry (if needed)
+      - echo "Pushing the Docker image..."
+      - docker tag my-app:latest $DOCKER_REPOSITORY/my-app:latest
+      - docker push $DOCKER_REPOSITORY/my-app:latest
+
+artifacts:
+  files:
+    - '**/*'
