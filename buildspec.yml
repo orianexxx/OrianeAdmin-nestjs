@@ -1,0 +1,26 @@
+version: 0.2
+
+phases:
+  install:
+    commands:
+      # Install Bun
+      - curl -fsSL https://bun.sh/install | bash
+      - export BUN_INSTALL="$HOME/.bun"
+      - export PATH="$BUN_INSTALL/bin:$PATH"
+
+      # Install dependencies
+      - bun install
+
+  build:
+    commands:
+      # Build the NestJS app
+      - bun run build
+
+  post_build:
+    commands:
+      # Zip the app for deployment
+      - zip -r nestjs-app.zip . -x "node_modules/*" ".git/*"
+
+artifacts:
+  files:
+    - nestjs-app.zip
