@@ -11,12 +11,11 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const logger = new Logger('Bootstrap');
 
+  const CORS_FRONT = process.env.CORS_FRONT;
+
   app.enableCors({
     origin: (origin, callback) => {
-      const allowedOrigins = [
-        'https://oriane.netlify.app',
-        'http://localhost:5173',
-      ];
+      const allowedOrigins = [CORS_FRONT];
       if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ''))) {
         callback(null, true);
       } else {
