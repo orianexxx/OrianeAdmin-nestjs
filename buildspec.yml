@@ -1,25 +1,16 @@
 version: 0.2
 
 phases:
-  pre_build:
-    commands:
-      # Log in to Docker Hub (if needed)
-      - echo "Logging in to Docker Hub..."
-      - docker login -u $DOCKER_USERNAME -p $DOCKER_PASSWORD
-
   build:
     commands:
       # Build the Docker image
       - echo "Building the Docker image..."
       - docker build -t my-app:latest .
 
-  post_build:
-    commands:
-      # Push the Docker image to a registry (if needed)
-      - echo "Pushing the Docker image..."
-      - docker tag my-app:latest $DOCKER_REPOSITORY/my-app:latest
-      - docker push $DOCKER_REPOSITORY/my-app:latest
+      # Run the Docker container
+      - echo "Running the Docker container..."
+      - docker run -d --name my-app-container -p 3000:3000 my-app:latest
 
-artifacts:
-  files:
-    - '**/*'
+      # (Optional) Test the container
+      - echo "Testing the container..."
+      - curl http://localhost:3000
