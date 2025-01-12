@@ -1,8 +1,11 @@
 version: 1.0
-runtime: docker
+runtime: nodejs
 build:
-  dockerfile: Dockerfile
-  context: .
+  commands:
+    pre-build:
+      - echo "Installing dependencies with npm..."
+      - npm install
 run:
+  command: npm start
   network:
     port: 3000
