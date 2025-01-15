@@ -7,6 +7,11 @@ import {
   Body,
   Param,
   Query,
+  ParseIntPipe,
+  DefaultValuePipe,
+  BadRequestException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import { ProtectedContentService } from './protected.service';
 
@@ -14,36 +19,64 @@ import { ProtectedContentService } from './protected.service';
 export class ProtectedContentController {
   constructor(private readonly contentService: ProtectedContentService) {}
 
+  @Get('/all')
+  async getAllProtectedContent() {
+    try {
+      return await this.contentService.getAllProtectedContent();
+    } catch (error) {
+      throw new HttpException(
+        `Error fetching protected content: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
   @Get()
-  async getProtectedContent(
-    @Query('searchTerm') searchTerm: string,
-    @Query('offset') offset: number,
-    @Query('limit') limit: number,
+  async getProtectedContentById(
+    @Query('userId', ParseIntPipe) userId: number,
+    @Query('searchTerm') searchTerm: string = '',
+    @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number,
   ) {
-    return await this.contentService.getAllProtectedContent(
+    if (!userId) {
+      throw new BadRequestException('userId is required');
+    }
+
+    return await this.contentService.getAllProtectedContentById(
+      userId,
       searchTerm,
       offset,
       limit,
     );
   }
 
-  @Get(':id')
-  async getProtectedContentById(@Param('id') id: string) {
-    return await this.contentService.getProtectedContentById(id);
-  }
-
   @Post()
   async createProtectedContent(@Body() content: any) {
+    if (!content || !content.user_id || !content.caption) {
+      throw new BadRequestException('Content must include user_id and caption');
+    }
+
     return await this.contentService.createProtectedContent(content);
   }
 
   @Put(':id')
-  async updateProtectedContent(@Param('id') id: string, @Body() content: any) {
-    return await this.contentService.updateProtectedContent(id, content);
+  async updateProtectedContent(
+    @Param('media_id') mediaId: string,
+    @Body() content: any,
+  ) {
+    if (!mediaId) {
+      throw new BadRequestException('media_id is required');
+    }
+
+    return await this.contentService.updateProtectedContent(mediaId, content);
   }
 
   @Delete(':id')
-  async deleteProtectedContent(@Param('id') id: string) {
-    return await this.contentService.deleteProtectedContent(id);
+  async deleteProtectedContent(@Param('media_id') mediaId: string) {
+    if (!mediaId) {
+      throw new BadRequestException('media_id is required');
+    }
+
+    return await this.contentService.deleteProtectedContent(mediaId);
   }
 }

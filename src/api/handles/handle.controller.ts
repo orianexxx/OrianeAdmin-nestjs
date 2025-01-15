@@ -12,7 +12,7 @@ import {
 import { HandleService } from '../../api/handles/handle.service';
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
 
-@ApiTags('Oriane Users') // Grupo de Swagger
+@ApiTags('Oriane Users')
 @Controller('api/handles')
 export class HandleController {
   constructor(private readonly handleService: HandleService) {}

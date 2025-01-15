@@ -11,6 +11,12 @@ import { HandleSchedulerService } from './handles/handle-scheduler.service';
 import { ProfileCollectorController } from './profile/profileCollector.controller';
 import { HandleController } from '../api/handles/handle.controller';
 import { HandleService } from '../api/handles/handle.service';
+import { ContentSchedulerService } from './content/content-scheduler.service';
+import { ProtectedContentService } from 'src/api/content/protected/protected.service';
+import { ContentSchedulerController } from './content/content-scheduler.controller';
+import { ContentCollectorController } from './collector/contentCollector.controller';
+import { ProtectedContentController } from 'src/api/content/protected/protected.controller';
+import { ContentCollectorService } from './collector/contentCollector.service';
 
 @Module({
   imports: [HikerApiClientModule, DatabaseModule],
@@ -22,11 +28,17 @@ import { HandleService } from '../api/handles/handle.service';
     JobManagerService,
     HandleSchedulerService,
     HandleService,
+    ContentSchedulerService,
+    ContentCollectorService,
+    ProtectedContentService,
   ],
   controllers: [
     HandleSchedulerController,
     ProfileCollectorController,
     HandleController,
+    ContentSchedulerController,
+    ContentCollectorController,
+    ProtectedContentController,
   ],
   exports: [
     ProfileCollectorService,
@@ -36,6 +48,8 @@ import { HandleService } from '../api/handles/handle.service';
     JobManagerService,
     HandleSchedulerService,
     HandleService,
+    ContentSchedulerService,
+    ContentCollectorService,
   ],
 })
 export class TasksModule {}

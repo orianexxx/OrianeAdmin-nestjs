@@ -64,12 +64,35 @@ export class HikerApiClientService {
     }
   }
 
-  async getUserMedias(userId: string, amount = 50, endCursor?: string) {
+  async getUserClips(userId: string, pageId?: string) {
     try {
+      const params: Record<string, string> = { user_id: userId };
+      if (pageId) {
+        params.page_id = pageId;
+      }
+      const response = await this.httpService.axiosRef.get(
+        `${this.baseUrl}/v2/user/clips`,
+        {
+          params,
+          headers: { 'x-access-key': this.apiKey },
+        },
+      );
+      return response.data;
+    } catch (error) {
+      await this.handleApiError(error, 'getUserClips');
+    }
+  }
+
+  async getUserMedias(userId: string, pageId?: string) {
+    try {
+      const params: Record<string, string> = { user_id: userId };
+      if (pageId) {
+        params.page_id = pageId;
+      }
       const response = await this.httpService.axiosRef.get(
         `${this.baseUrl}/v2/user/medias`,
         {
-          params: { user_id: userId, amount, end_cursor: endCursor },
+          params,
           headers: { 'x-access-key': this.apiKey },
         },
       );
@@ -142,7 +165,7 @@ export class HikerApiClientService {
     try {
       const response = await firstValueFrom(
         this.httpService.get(`${this.baseUrl}/v2/media/info/by/id`, {
-          params: { media_id: mediaId },
+          params: { mediaId: mediaId },
           headers: { 'x-access-key': this.apiKey },
         }),
       );
@@ -152,13 +175,32 @@ export class HikerApiClientService {
     }
   }
 
-  async getMediaComments(mediaId: string) {
+  async getMediaInfoByUrl(url: string) {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/media/comments`, {
-          params: { media_id: mediaId },
+        this.httpService.get(`${this.baseUrl}/v2/media/info/by/url`, {
+          params: { url: url },
           headers: { 'x-access-key': this.apiKey },
         }),
+      );
+      return response.data;
+    } catch (error) {
+      await this.handleApiError(error as AxiosError, 'getMediaInfoByUrl');
+    }
+  }
+
+  async getMediaComments(mediaId: string, pageId?: string) {
+    try {
+      const params: Record<string, string> = { id: mediaId };
+      if (pageId) {
+        params.page_id = pageId;
+      }
+      const response = await this.httpService.axiosRef.get(
+        `${this.baseUrl}/v2/media/comments`,
+        {
+          params,
+          headers: { 'x-access-key': this.apiKey },
+        },
       );
       return response.data;
     } catch (error) {
@@ -170,7 +212,7 @@ export class HikerApiClientService {
     try {
       const response = await firstValueFrom(
         this.httpService.get(`${this.baseUrl}/v2/media/likers`, {
-          params: { media_id: mediaId },
+          params: { id: mediaId },
           headers: { 'x-access-key': this.apiKey },
         }),
       );

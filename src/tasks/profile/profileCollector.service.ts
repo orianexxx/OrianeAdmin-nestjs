@@ -77,12 +77,27 @@ export class ProfileCollectorService {
           environment,
         );
 
+      const { data: relatedUser, error: userError } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .select('id')
+        .eq('username', username)
+        .single();
+
+      if (userError || !relatedUser) {
+        throw new HttpException(
+          `Related user not found for username: ${username}`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
       const { error } = await this.supabase
         .getClient()
         .from('insta_profiles')
         .upsert(
           {
             id: uuidv4(),
+            user_id: userProfile.pk,
             username: userProfile.username,
             full_name: userProfile.full_name,
             biography: userProfile.biography,
@@ -96,6 +111,7 @@ export class ProfileCollectorService {
             engagement_rate: engagementRate,
             average_likes: averageLikes,
             average_comments: averageComments,
+            oriane_user_id: relatedUser.id,
             platform: 'Instagram',
           },
           { onConflict: 'username' },

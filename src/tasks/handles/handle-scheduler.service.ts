@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../../database/supabase.service';
 import { ProfileCollectorService } from '../profile/profileCollector.service';
-import { Cron } from '@nestjs/schedule';
 import { retry } from '../../utils';
 
 @Injectable()
@@ -19,7 +18,6 @@ export class HandleSchedulerService {
     return nextCheckDate.toISOString();
   }
 
-  @Cron('0 * * * *')
   async scheduleHandles(): Promise<void> {
     const now = new Date();
 

@@ -68,11 +68,6 @@ export class HandleService {
         );
       }
 
-      const currentTime = new Date();
-      const nextCheckAt = new Date(
-        currentTime.getTime() + (checkFrequency || 60) * 60000,
-      );
-
       const { data, error: saveError } = await this.supabase
         .getClient()
         .from('oriane_users')
@@ -80,7 +75,6 @@ export class HandleService {
           username,
           check_frequency: checkFrequency || 60,
           priority: priority || 'medium',
-          next_check_at: nextCheckAt,
           is_creator: isCreator,
           is_watched: isWatched,
           is_deactivated: false,
@@ -88,13 +82,67 @@ export class HandleService {
           account_status: 'Unchecked',
           error_message: '',
           environment,
+          last_checked: null,
+          next_check_at: null,
         })
+        .select()
         .single();
 
       if (saveError) {
         throw new HttpException(
           `Failed to save handle: ${saveError.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      try {
+        const profile = await this.profileCollectorService.collectProfile(
+          username,
+          isCreator,
+          environment,
+        );
+
+        if (!profile) {
+          await this.supabase
+            .getClient()
+            .from('oriane_users')
+            .update({
+              account_status: 'Error',
+              state_error: true,
+              error_message: `Failed to scrape this profile. ${username} does not exist in Instagram database.`,
+            })
+            .eq('id', data.id);
+
+          this.logger.warn(
+            `Failed to scrape profile for handle ${username}. The profile does not exist in Instagram database.`,
+          );
+        } else {
+          await this.supabase
+            .getClient()
+            .from('oriane_users')
+            .update({
+              account_status: 'Checked',
+              state_error: false,
+              error_message: '',
+            })
+            .eq('id', data.id);
+
+          this.logger.log(`Profile scraped successfully for ${username}`);
+        }
+      } catch (err) {
+        await this.supabase
+          .getClient()
+          .from('oriane_users')
+          .update({
+            account_status: 'Error',
+            state_error: true,
+            error_message:
+              err.message || 'Unknown error occurred during scrape',
+          })
+          .eq('id', data.id);
+
+        this.logger.error(
+          `Error scraping profile for ${username}: ${err.message}`,
         );
       }
 
