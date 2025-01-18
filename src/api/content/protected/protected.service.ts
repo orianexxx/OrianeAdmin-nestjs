@@ -69,12 +69,13 @@ export class ProtectedContentService {
     return data;
   }
 
-  async deleteProtectedContent(mediaId: string): Promise<void> {
+  async deleteProtectedContent(id: string): Promise<void> {
     const supabase = this.db.getClient();
+
     const { error } = await supabase
       .from('protected_content')
       .delete()
-      .eq('media_id', mediaId);
+      .eq('id', id);
 
     if (error) {
       throw new Error(`Error deleting protected content: ${error.message}`);

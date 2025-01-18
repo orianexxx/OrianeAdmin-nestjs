@@ -72,11 +72,17 @@ export class ProtectedContentController {
   }
 
   @Delete(':id')
-  async deleteProtectedContent(@Param('media_id') mediaId: string) {
-    if (!mediaId) {
-      throw new BadRequestException('media_id is required');
+  async deleteProtectedContent(
+    @Param('id') id: string,
+  ): Promise<{ message: string }> {
+    try {
+      await this.contentService.deleteProtectedContent(id);
+      return { message: `Content with ID ${id} successfully deleted.` };
+    } catch (error) {
+      throw new HttpException(
+        `Failed to delete content: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
-
-    return await this.contentService.deleteProtectedContent(mediaId);
   }
 }
