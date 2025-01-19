@@ -12,6 +12,7 @@ async function bootstrap() {
   const logger = new Logger('Bootstrap');
 
   const CORS_FRONT = process.env.CORS_FRONT;
+  const CORS_MC = process.env.CORS_MC;
 
   app.enableCors({
     origin: (origin, callback) => {
@@ -27,7 +28,7 @@ async function bootstrap() {
   });
 
   app.enableCors({
-    origin: ['https://manychat.com'],
+    origin: [CORS_MC],
     methods: 'GET,POST',
     credentials: true,
   });
