@@ -71,6 +71,19 @@ export class ProtectedContentController {
     return await this.contentService.updateProtectedContent(mediaId, content);
   }
 
+  @Put('status/by-id')
+  async updateStatusById(
+    @Body() body: { id: string; status: string },
+  ): Promise<any> {
+    const { id, status } = body;
+
+    if (!id || !status) {
+      throw new BadRequestException('id and status are required.');
+    }
+
+    return this.contentService.updateProtectedContentById(id, { status });
+  }
+
   @Delete(':id')
   async deleteProtectedContent(
     @Param('id') id: string,

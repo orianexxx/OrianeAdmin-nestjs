@@ -69,6 +69,21 @@ export class ProtectedContentService {
     return data;
   }
 
+  async updateProtectedContentById(id: string, content: any): Promise<any> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('protected_content')
+      .update(content)
+      .eq('id', id) // Usamos `id` en lugar de `media_id`
+      .single();
+
+    if (error) {
+      throw new Error(`Error updating protected content: ${error.message}`);
+    }
+
+    return data;
+  }
+
   async deleteProtectedContent(id: string): Promise<void> {
     const supabase = this.db.getClient();
 
