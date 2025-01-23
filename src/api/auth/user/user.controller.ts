@@ -12,7 +12,7 @@ import { SupabaseService } from '../../../database/supabase.service';
 import { JwtService } from '@nestjs/jwt';
 
 @ApiTags('Authentication')
-@Controller('api/auth')
+@Controller('auth')
 export class UserController {
   constructor(
     private readonly supabaseService: SupabaseService,

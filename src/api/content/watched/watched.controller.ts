@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { WatchedContentService } from './watched.service';
 
-@Controller('api/content/watched')
+@Controller('content/watched')
 export class WatchedContentController {
   constructor(private readonly contentService: WatchedContentService) {}
 

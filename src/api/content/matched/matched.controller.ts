@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Body } from '@nestjs/common';
 import { MatchedContentService } from './matched.service';
 
-@Controller('api/content/matched')
+@Controller('content/matched')
 export class MatchedContentController {
   constructor(private readonly contentService: MatchedContentService) {}
 

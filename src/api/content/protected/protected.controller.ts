@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { ProtectedContentService } from './protected.service';
 
-@Controller('api/content/protected')
+@Controller('content/protected')
 export class ProtectedContentController {
   constructor(private readonly contentService: ProtectedContentService) {}
 

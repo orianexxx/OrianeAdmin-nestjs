@@ -13,7 +13,7 @@ import { RegisterDto } from '../dto/register.dto';
 import { RecoverPasswordDto } from '../dto/recoverpassword.dto';
 
 @ApiTags('Authentication')
-@Controller('api/auth')
+@Controller('auth')
 export class LoginController {
   constructor(private readonly loginService: LoginService) {}
 

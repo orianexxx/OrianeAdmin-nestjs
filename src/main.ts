@@ -6,13 +6,14 @@ import { proxyInstagram } from './proxy';
 import * as dotenv from 'dotenv';
 
 dotenv.config();
+const CORS_FRONT = process.env.CORS_FRONT || 'http://localhost:3000';
+const CORS_MC = process.env.CORS_MC || 'https://manychat.com';
+const BASE_PATH = process.env.BASE_PATH || '/';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const logger = new Logger('Bootstrap');
-
-  const CORS_FRONT = process.env.CORS_FRONT;
-  const CORS_MC = process.env.CORS_MC;
+  app.setGlobalPrefix(BASE_PATH.replace(/\/$/, ''));
 
   app.enableCors({
     origin: (origin, callback) => {
@@ -44,7 +45,7 @@ async function bootstrap() {
     .addBearerAuth()
     .build();
   const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  SwaggerModule.setup(`${BASE_PATH}/docs`, app, document);
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port, '0.0.0.0');
