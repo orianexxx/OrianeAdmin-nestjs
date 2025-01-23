@@ -1,11 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import axios from 'axios';
 import { Request, Response } from 'express';
+import { BASE_PATH } from './main';
 
 export function proxyInstagram(app: INestApplication) {
   const expressApp = app.getHttpAdapter().getInstance();
 
-  expressApp.get('/proxy', async (req: Request, res: Response) => {
+  expressApp.get(`${BASE_PATH}/proxy`, async (req: Request, res: Response) => {
     const url = decodeURIComponent(req.query.url as string);
     if (!url) {
       return res.status(400).send('No URL provided');
