@@ -6,7 +6,9 @@ import { BASE_PATH } from './main';
 export function proxyInstagram(app: INestApplication) {
   const expressApp = app.getHttpAdapter().getInstance();
 
-  expressApp.get(`${BASE_PATH}/proxy`, async (req: Request, res: Response) => {
+  const proxyPath = `${BASE_PATH}/proxy`.replace(/\/{2,}/g, '/');
+
+  expressApp.get(proxyPath, async (req: Request, res: Response) => {
     const url = decodeURIComponent(req.query.url as string);
     if (!url) {
       return res.status(400).send('No URL provided');
