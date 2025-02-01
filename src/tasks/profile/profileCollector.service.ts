@@ -107,6 +107,7 @@ export class ProfileCollectorService {
             is_verified: userProfile.is_verified,
             is_private: userProfile.is_private,
             profile_pic: profilePicUrl,
+            public_email: userProfile.public_email,
             external_url: userProfile.external_url,
             engagement_rate: engagementRate,
             average_likes: averageLikes,

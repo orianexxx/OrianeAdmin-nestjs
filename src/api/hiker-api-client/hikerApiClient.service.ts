@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 
 export interface HikerUserProfile {
   user: {
+    public_email: any;
     pk: string;
     username: string;
     full_name: string;

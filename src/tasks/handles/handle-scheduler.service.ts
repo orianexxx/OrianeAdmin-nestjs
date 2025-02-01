@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../../database/supabase.service';
 import { ProfileCollectorService } from '../profile/profileCollector.service';
 import { retry } from '../../utils';
+import { Cron } from '@nestjs/schedule';
 
 @Injectable()
 export class HandleSchedulerService {
@@ -115,6 +116,14 @@ export class HandleSchedulerService {
     this.logger.log(
       `Processed ${handlesDueForCheck.length} handles successfully.`,
     );
+  }
+
+  @Cron('0 0 1 * *')
+  handleCron() {
+    this.logger.log(
+      'Executing scheduleHandles() - Running on the 1st of each month at 00:00 UTC',
+    );
+    this.scheduleHandles();
   }
 
   async processSingleUser(

@@ -7,7 +7,7 @@ export class ProfileCollectorController {
     private readonly profileCollectorService: ProfileCollectorService,
   ) {}
   @Post('collect')
-  async collectProfile(
+  async collectUserProfile(
     @Query('username') username: string,
     @Body('is_creator') isCreator: boolean,
   ) {

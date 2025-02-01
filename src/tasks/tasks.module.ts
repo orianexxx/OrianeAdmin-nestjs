@@ -17,10 +17,13 @@ import { ContentSchedulerController } from './content/content-scheduler.controll
 import { ContentCollectorController } from './collector/contentCollector.controller';
 import { ProtectedContentController } from 'src/api/content/protected/protected.controller';
 import { ContentCollectorService } from './collector/contentCollector.service';
+import { SupabaseService } from 'src/database/supabase.service';
 
 @Module({
   imports: [HikerApiClientModule, DatabaseModule],
   providers: [
+    SupabaseService,
+    ProtectedContentService,
     ProfileCollectorService,
     MetricsService,
     EngagementService,
