@@ -167,8 +167,8 @@ export class HandleService {
     updates: {
       username?: string;
       priority?: string;
-      is_creator?: boolean;
-      is_watched?: boolean;
+      isCreator?: boolean;
+      isWatched?: boolean;
     },
   ): Promise<any> {
     const { data: existingUser, error: fetchError } = await this.supabase

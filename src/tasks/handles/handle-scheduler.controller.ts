@@ -12,4 +12,13 @@ export class HandleSchedulerController {
   ): Promise<{ success: boolean; message: string }> {
     return await this.handleSchedulerService.processSingleUser(username);
   }
+
+  @Get('run-schedule')
+  async runScheduleHandles(): Promise<{ success: boolean; message: string }> {
+    await this.handleSchedulerService.scheduleHandles();
+    return {
+      success: true,
+      message: 'Scheduled handles processing triggered manually.',
+    };
+  }
 }
