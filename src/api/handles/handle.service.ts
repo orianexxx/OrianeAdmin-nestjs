@@ -79,11 +79,11 @@ export class HandleService {
           is_watched: isWatched,
           is_deactivated: false,
           state_error: false,
-          account_status: 'Unchecked',
+          account_status: 'Pending',
           error_message: '',
           environment,
           last_checked: null,
-          next_check_at: null,
+          next_check_at: this.getNextMonthStart,
         })
         .select()
         .single();
@@ -281,6 +281,22 @@ export class HandleService {
       );
     }
 
+    return data;
+  }
+
+  async getHandle(username: string): Promise<any[]> {
+    const { data, error } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select(username)
+      .eq('username', username);
+
+    if (error) {
+      throw new HttpException(
+        `Failed to get handle: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
     return data;
   }
 }
