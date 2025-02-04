@@ -170,4 +170,13 @@ export class HandleController {
 
     return this.handleService.listHandles(environment);
   }
+
+  @Get('get')
+  async getHandle(@Query('username') username: string): Promise<any[]> {
+    if (!username) {
+      throw new HttpException('Username is required.', HttpStatus.BAD_REQUEST);
+    }
+
+    return this.handleService.getHandle(username);
+  }
 }
