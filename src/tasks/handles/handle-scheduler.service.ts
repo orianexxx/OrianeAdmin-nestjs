@@ -168,13 +168,14 @@ export class HandleSchedulerService {
         };
       }
 
-      const nextCheckAt = this.calculateNextCheckAt(user.check_frequency);
+      const now = new Date();
+      const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
       const { error: updateError } = await this.supabase
         .getClient()
         .from('oriane_users')
         .update({
           last_checked: new Date().toISOString(),
-          next_check_at: nextCheckAt,
+          next_check_at: nextMonth.toISOString(),
           account_status: 'Checked',
           state_error: false,
           error_message: '',

@@ -33,7 +33,7 @@ export class HandleController {
       },
       required: [
         'username',
-        'checkFrequency',
+        'check_frequency',
         'priority',
         'environment',
         'is_creator',
@@ -42,7 +42,7 @@ export class HandleController {
   })
   async addHandle(
     @Body('username') username: string,
-    @Body('checkFrequency') checkFrequency: number,
+    @Body('check_frequency') checkFrequency: number,
     @Body('priority') priority: string,
     @Body('environment') environment: string,
     @Body('is_creator') isCreator: boolean,
@@ -91,10 +91,10 @@ export class HandleController {
     @Body('updates')
     updates: {
       username?: string;
-      checkFrequency?: number;
+      check_frequency?: number;
       priority?: string;
-      isCreator?: boolean;
-      isWatched?: boolean;
+      is_creator?: boolean;
+      is_watched?: boolean;
     },
   ): Promise<any> {
     try {
