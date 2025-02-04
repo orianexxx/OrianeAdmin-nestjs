@@ -20,11 +20,11 @@ export class HandleService {
 
   async addHandle(
     username: string,
-    checkFrequency: number,
+    check_frequency: number,
     priority: string,
     environment: string,
-    isCreator: boolean,
-    isWatched: boolean,
+    is_creator: boolean,
+    is_watched: boolean,
   ): Promise<any> {
     try {
       if (!username) {
@@ -41,7 +41,7 @@ export class HandleService {
         );
       }
 
-      if (typeof isCreator !== 'boolean') {
+      if (typeof is_creator !== 'boolean') {
         throw new HttpException(
           'isCreator must be a boolean value.',
           HttpStatus.BAD_REQUEST,
@@ -73,17 +73,17 @@ export class HandleService {
         .from('oriane_users')
         .insert({
           username,
-          check_frequency: checkFrequency || 60,
+          check_frequency: check_frequency || 60,
           priority: priority || 'medium',
-          is_creator: isCreator,
-          is_watched: isWatched,
+          is_creator: is_creator,
+          is_watched: is_watched,
           is_deactivated: false,
           state_error: false,
           account_status: 'Pending',
           error_message: '',
           environment,
-          last_checked: null,
-          next_check_at: this.getNextMonthStart,
+          last_checked: new Date().toISOString(),
+          next_check_at: this.getNextMonthStart(),
         })
         .select()
         .single();
@@ -98,7 +98,7 @@ export class HandleService {
       try {
         const profile = await this.profileCollectorService.collectProfile(
           username,
-          isCreator,
+          is_creator,
           environment,
         );
 
@@ -167,8 +167,8 @@ export class HandleService {
     updates: {
       username?: string;
       priority?: string;
-      isCreator?: boolean;
-      isWatched?: boolean;
+      is_creator?: boolean;
+      is_watched?: boolean;
     },
   ): Promise<any> {
     const { data: existingUser, error: fetchError } = await this.supabase
@@ -200,7 +200,7 @@ export class HandleService {
 
     const updatedData = {
       ...updates,
-      account_status: 'Unchecked',
+      account_status: 'Checked',
       state_error: false,
       error_message: '',
     };
@@ -232,10 +232,13 @@ export class HandleService {
     };
   }
 
-  async deactivateUserHandle(id: string, isDeactivated: boolean): Promise<any> {
+  async deactivateUserHandle(
+    id: string,
+    is_deactivated: boolean,
+  ): Promise<any> {
     const updates = {
-      is_deactivated: isDeactivated,
-      next_check_at: isDeactivated ? null : this.getNextMonthStart(),
+      is_deactivated: is_deactivated,
+      next_check_at: is_deactivated ? null : this.getNextMonthStart(),
     };
 
     const { data, error } = await this.supabase
@@ -288,10 +291,17 @@ export class HandleService {
     const { data, error } = await this.supabase
       .getClient()
       .from('oriane_users')
-      .select(username)
-      .eq('username', username);
+      .select('*')
+      .eq('username', username)
+      .single();
 
     if (error) {
+      if (error.code === 'PGRST116') {
+        throw new HttpException(
+          `User with username '${username}' not found.`,
+          HttpStatus.NOT_FOUND,
+        );
+      }
       throw new HttpException(
         `Failed to get handle: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
