@@ -67,21 +67,21 @@ export class ContentCollectorService {
   async saveReel(reelData: any): Promise<void> {
     try {
       if (!reelData.media) {
-        this.logger.warn(`⚠️ Reel inválido, no tiene media.`);
+        this.logger.warn(`⚠️ No media, invalid Reel!`);
         return;
       }
 
       const media = reelData.media;
 
       console.log(
-        `🟢 Procesando reel: ${media.pk} del usuario ${media.user?.username}`,
+        `🟢 Processing reel: ${media.pk} from ${media.user?.username} handle`,
       );
 
       const {
-        pk: media_id, // El ID real de Instagram
+        pk: media_id,
         video_url,
         caption,
-        taken_at, // Timestamp UNIX
+        taken_at,
         like_count,
         comment_count,
         play_count,
@@ -113,16 +113,13 @@ export class ContentCollectorService {
         coauthor_producers,
       } = media;
 
-      // 🖼 Thumbnail
       const thumbnail_url = image_versions2?.candidates?.[0]?.url || null;
 
-      // 📍 Ubicación
       const location_pk = location?.pk || null;
       const location_name = location?.name || null;
       const location_address = location?.address || null;
       const location_city = location?.city || null;
 
-      // 🎵 Música
       const music_canonical_id = music_metadata?.music_canonical_id || null;
       const music_audio_type = music_metadata?.music_info?.audio_type || null;
       const music_artist =
@@ -131,15 +128,9 @@ export class ContentCollectorService {
         music_metadata?.music_info?.music_asset_info?.title || null;
       const music_is_explicit =
         music_metadata?.music_info?.music_asset_info?.is_explicit || false;
-
-      // 🎬 Clips Metadata
       const clips_duration_ms = clips_metadata?.clips_duration_ms || null;
       const clips_audio_asset_id = clips_metadata?.clips_audio_asset_id || null;
-
-      // 📅 Convertir UNIX timestamp a fecha legible
       const created_at = new Date(taken_at * 1000).toISOString();
-
-      // 🔍 Obtener `user_id` desde `insta_profiles`
       const { data: profile, error: profileError } = await this.supabase
         .getClient()
         .from('insta_profiles')
@@ -148,15 +139,12 @@ export class ContentCollectorService {
         .single();
 
       if (profileError || !profile) {
-        console.error(
-          `⚠️ No se encontró el user_id en insta_profiles para ${owner_username}`,
-        );
+        console.error(`⚠️ User_id from ${owner_username} handle not found.`);
         return;
       }
 
-      const user_id = profile.user_id; // ✅ Ahora `user_id` es el pk real del usuario en IG
+      const user_id = profile.user_id;
 
-      // 🔍 Verificar si el reel ya existe en la base de datos
       const { data: existingReel } = await this.supabase
         .getClient()
         .from('watched_content')
@@ -165,19 +153,21 @@ export class ContentCollectorService {
         .single();
 
       if (existingReel) {
-        console.log(`🔄 Reel ya existe en la BD, actualizando...`);
+        console.log(
+          `🔄 This reel already exists in the database, upgrading...`,
+        );
         await this.supabase
           .getClient()
           .from('watched_content')
           .update({ last_updated: new Date().toISOString() })
           .eq('id', existingReel.id);
       } else {
-        console.log(`🆕 Insertando nuevo reel en la DB: ${media_id}`);
+        console.log(`🆕 Inserting new reel in the DB: ${media_id}`);
         const error = await this.supabase
           .getClient()
           .from('watched_content')
           .insert({
-            media_id, // Usamos el pk real de Instagram como media_id
+            media_id,
             video_url,
             caption: caption?.text || '',
             created_at,
@@ -216,14 +206,14 @@ export class ContentCollectorService {
             is_visual_reply_commenter_notice_enabled,
             scrubber_spritesheet_info_candidates,
             coauthor_producers,
-            user_id, // ✅ Ahora se guarda el user_id real del usuario en IG
+            user_id,
             last_updated: new Date().toISOString(),
           });
 
         if (error) {
-          this.logger.error(`❌ Error al insertar reel ${media_id}:`, error);
+          this.logger.error(`❌ Error inserting new reel ${media_id}:`, error);
         } else {
-          this.logger.log(`✅ Reel ${media_id} insertado correctamente.`);
+          this.logger.log(`✅ Reel ${media_id} correctly stored.`);
         }
       }
     } catch (error) {
