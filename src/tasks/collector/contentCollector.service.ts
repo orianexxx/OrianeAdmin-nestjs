@@ -218,7 +218,7 @@ export class ContentCollectorService {
       }
     } catch (error) {
       console.error(
-        `❌ Error guardando reel ${reelData.media?.pk}: ${error.message}`,
+        `❌ Error storing reel ${reelData.media?.pk}: ${error.message}`,
       );
     }
   }
