@@ -2,39 +2,59 @@ import {
   Controller,
   Get,
   Post,
-  Put,
-  Delete,
-  Body,
   Param,
+  HttpException,
+  HttpStatus,
+  Logger,
 } from '@nestjs/common';
 import { WatchedContentService } from './watched.service';
 
 @Controller('content/watched')
 export class WatchedContentController {
-  constructor(private readonly contentService: WatchedContentService) {}
+  private readonly logger = new Logger(WatchedContentController.name);
 
-  @Get()
-  async getAllWatchedContent() {
-    return await this.contentService.getAllWatchedContent();
+  constructor(private readonly watchedContentService: WatchedContentService) {}
+
+  @Get(':username')
+  async getWatchedContent(@Param('username') username: string) {
+    this.logger.log(`🔍 Fetching watched content for ${username}`);
+    try {
+      return await this.watchedContentService.getWatchedContent(username);
+    } catch (error) {
+      throw new HttpException(
+        error.message,
+        error.status || HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
-  @Get(':id')
-  async getWatchedContentById(@Param('id') id: string) {
-    return await this.contentService.getWatchedContentById(id);
+  @Post('collect/:username')
+  async triggerContentCollection(@Param('username') username: string) {
+    this.logger.log(
+      `🚀 Manually triggering content collection for ${username}`,
+    );
+    try {
+      await this.watchedContentService.triggerContentCollection(username);
+      return { message: `Content collection started for ${username}` };
+    } catch (error) {
+      throw new HttpException(
+        error.message,
+        error.status || HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
-  @Post()
-  async createWatchedContent(@Body() content: any) {
-    return await this.contentService.createWatchedContent(content);
-  }
-
-  @Put(':id')
-  async updateWatchedContent(@Param('id') id: string, @Body() content: any) {
-    return await this.contentService.updateWatchedContent(id, content);
-  }
-
-  @Delete(':id')
-  async deleteWatchedContent(@Param('id') id: string) {
-    return await this.contentService.deleteWatchedContent(id);
+  @Post('scheduler/run')
+  async triggerScheduler() {
+    this.logger.log(`📅 Manually triggering scheduled content collection`);
+    try {
+      await this.watchedContentService.triggerScheduler();
+      return { message: 'Content scheduler triggered successfully' };
+    } catch (error) {
+      throw new HttpException(
+        error.message,
+        error.status || HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 }

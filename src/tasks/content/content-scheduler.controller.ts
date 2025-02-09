@@ -9,6 +9,11 @@ export class ContentSchedulerController {
 
   @Get('run')
   async runContentScheduler() {
-    return this.contentSchedulerService.scheduleContentCollection();
+    return this.contentSchedulerService.fetchReelsForNewWatchedUsers();
+  }
+
+  @Get('run-weekly')
+  async runWeeklyFetch() {
+    return this.contentSchedulerService.fetchWeeklyReels();
   }
 }
