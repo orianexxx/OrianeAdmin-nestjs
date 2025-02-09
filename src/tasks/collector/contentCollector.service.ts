@@ -163,7 +163,7 @@ export class ContentCollectorService {
           .eq('id', existingReel.id);
       } else {
         console.log(`🆕 Inserting new reel in the DB: ${media_id}`);
-        const error = await this.supabase
+        const { error, status } = await this.supabase
           .getClient()
           .from('watched_content')
           .insert({
@@ -212,7 +212,7 @@ export class ContentCollectorService {
 
         if (error) {
           this.logger.error(`❌ Error inserting new reel ${media_id}:`, error);
-        } else {
+        } else if (status === 201) {
           this.logger.log(`✅ Reel ${media_id} correctly stored.`);
         }
       }
