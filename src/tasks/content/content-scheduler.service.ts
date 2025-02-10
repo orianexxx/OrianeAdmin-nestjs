@@ -17,7 +17,6 @@ export class ContentSchedulerService {
   async fetchWeeklyReels(): Promise<void> {
     this.logger.log('🔄 Running scheduled task: Fetch weekly reels');
 
-    // Obtener usuarios watched que no estén desactivados
     const { data: users, error } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -41,7 +40,6 @@ export class ContentSchedulerService {
       '🔄 Running scheduled task: Fetch reels for reactivated users',
     );
 
-    // Buscar usuarios que han sido reactivados
     const { data: reactivatedUsers, error } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -57,7 +55,6 @@ export class ContentSchedulerService {
     }
 
     for (const user of reactivatedUsers) {
-      // Calcular la fecha de inicio (última vez que fue desactivado o hace 6 meses máx)
       const deactivationDate = new Date(user.last_checked);
       const sixMonthsAgo = new Date();
       sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
@@ -75,13 +72,12 @@ export class ContentSchedulerService {
       '🔄 Running scheduled task: Fetch reels for new watched users',
     );
 
-    // Buscar usuarios que son nuevos watched y no se han procesado antes
     const { data: newWatchedUsers, error } = await this.supabase
       .getClient()
       .from('oriane_users')
       .select('username')
       .eq('is_watched', true)
-      .is('last_checked', null); // Nunca se ha chequeado antes
+      .is('last_checked', null);
 
     if (error) {
       this.logger.error(

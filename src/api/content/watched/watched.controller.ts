@@ -1,9 +1,12 @@
 import {
   Controller,
+  Body,
   Get,
   Post,
+  Put,
   Param,
   HttpException,
+  BadRequestException,
   HttpStatus,
   Logger,
 } from '@nestjs/common';
@@ -14,6 +17,18 @@ export class WatchedContentController {
   private readonly logger = new Logger(WatchedContentController.name);
 
   constructor(private readonly watchedContentService: WatchedContentService) {}
+
+  @Get('/all')
+  async getAllWatchedContent() {
+    try {
+      return await this.watchedContentService.getAllWatchedContent();
+    } catch (error) {
+      throw new HttpException(
+        `Error fetching protected content: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
 
   @Get(':username')
   async getWatchedContent(@Param('username') username: string) {
@@ -56,5 +71,18 @@ export class WatchedContentController {
         error.status || HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+  }
+
+  @Put('status/by-id')
+  async updateStatusById(
+    @Body() body: { id: string; status: string },
+  ): Promise<any> {
+    const { id, status } = body;
+
+    if (!id || !status) {
+      throw new BadRequestException('id and status are required.');
+    }
+
+    return this.watchedContentService.updateWatchedContentById(id, { status });
   }
 }

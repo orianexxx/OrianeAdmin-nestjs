@@ -13,6 +13,31 @@ export class WatchedContentService {
     private readonly contentScheduler: ContentSchedulerService,
   ) {}
 
+  async getAllWatchedContent(): Promise<any[]> {
+    const supabase = this.supabase.getClient();
+    const { data, error } = await supabase.from('watched_content').select('*');
+
+    if (error) {
+      throw new Error(`Error fetching all watched content: ${error.message}`);
+    }
+
+    return data;
+  }
+
+  async updateWatchedContentById(id: string, content: any): Promise<any> {
+    const supabase = this.supabase.getClient();
+    const { data, error } = await supabase
+      .from('watched_content')
+      .update(content)
+      .eq('id', id)
+      .single();
+
+    if (error) {
+      throw new Error(`Error updating watched content: ${error.message}`);
+    }
+
+    return data;
+  }
   async getWatchedContent(username: string): Promise<any> {
     this.logger.log(`🔍 Fetching watched content for ${username}`);
 
