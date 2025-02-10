@@ -11,13 +11,15 @@ import { HandleSchedulerService } from './handles/handle-scheduler.service';
 import { ProfileCollectorController } from './profile/profileCollector.controller';
 import { HandleController } from '../api/handles/handle.controller';
 import { HandleService } from '../api/handles/handle.service';
+import { ProtectedContentService } from '../api/content/protected/protected.service';
 import { ContentSchedulerService } from './content/content-scheduler.service';
-import { ProtectedContentService } from 'src/api/content/protected/protected.service';
 import { ContentSchedulerController } from './content/content-scheduler.controller';
-import { ContentCollectorController } from './collector/contentCollector.controller';
-import { ProtectedContentController } from 'src/api/content/protected/protected.controller';
 import { ContentCollectorService } from './collector/contentCollector.service';
-import { SupabaseService } from 'src/database/supabase.service';
+import { ContentCollectorController } from './collector/contentCollector.controller';
+import { ProtectedContentController } from '../api/content/protected/protected.controller';
+import { SupabaseService } from '../database/supabase.service';
+import { WatchedContentService } from '../api/content/watched/watched.service';
+import { WatchedContentController } from '../api/content/watched/watched.controller';
 
 @Module({
   imports: [HikerApiClientModule, DatabaseModule],
@@ -33,6 +35,7 @@ import { SupabaseService } from 'src/database/supabase.service';
     HandleService,
     ContentSchedulerService,
     ContentCollectorService,
+    WatchedContentService,
     ProtectedContentService,
   ],
   controllers: [
@@ -42,6 +45,7 @@ import { SupabaseService } from 'src/database/supabase.service';
     ContentSchedulerController,
     ContentCollectorController,
     ProtectedContentController,
+    WatchedContentController,
   ],
   exports: [
     ProfileCollectorService,
@@ -53,6 +57,7 @@ import { SupabaseService } from 'src/database/supabase.service';
     HandleService,
     ContentSchedulerService,
     ContentCollectorService,
+    WatchedContentService,
   ],
 })
 export class TasksModule {}

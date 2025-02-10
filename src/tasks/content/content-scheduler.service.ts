@@ -1,7 +1,8 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { SupabaseService } from '../../database/supabase.service';
-import { ContentCollectorService } from './../collector/contentCollector.service';
-import { retry } from '../../utils';
+import { ContentCollectorService } from '../collector/contentCollector.service';
 
 @Injectable()
 export class ContentSchedulerService {
@@ -9,47 +10,89 @@ export class ContentSchedulerService {
 
   constructor(
     private readonly supabase: SupabaseService,
-    private readonly contentCollectorService: ContentCollectorService,
+    private readonly contentCollector: ContentCollectorService,
   ) {}
 
-  async scheduleContentCollection(): Promise<void> {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const now = new Date();
+  @Cron('0 1 * * 1')
+  async fetchWeeklyReels(): Promise<void> {
+    this.logger.log('🔄 Running scheduled task: Fetch weekly reels');
 
-    const { data: usersWithMedia, error } = await this.supabase
+    const { data: users, error } = await this.supabase
       .getClient()
       .from('oriane_users')
-      .select('id, username, is_creator, environment')
-      .eq('is_creator', true);
+      .select('username')
+      .eq('is_watched', true)
+      .eq('is_deactivated', false);
+
+    if (error) {
+      this.logger.error(`❌ Error fetching watched users: ${error.message}`);
+      return;
+    }
+
+    for (const user of users) {
+      await this.contentCollector.collectReels(user.username);
+    }
+  }
+
+  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  async fetchReelsForReactivatedUsers(): Promise<void> {
+    this.logger.log(
+      '🔄 Running scheduled task: Fetch reels for reactivated users',
+    );
+
+    const { data: reactivatedUsers, error } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('username, last_checked')
+      .eq('is_watched', true)
+      .eq('is_deactivated', false);
 
     if (error) {
       this.logger.error(
-        'Failed to fetch users for content collection:',
-        error.message,
+        `❌ Error fetching reactivated users: ${error.message}`,
       );
       return;
     }
 
-    if (!usersWithMedia || usersWithMedia.length === 0) {
-      this.logger.log('No creators found for content collection at this time.');
+    for (const user of reactivatedUsers) {
+      const deactivationDate = new Date(user.last_checked);
+      const sixMonthsAgo = new Date();
+      sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+
+      const fetchFromDate =
+        deactivationDate > sixMonthsAgo ? deactivationDate : sixMonthsAgo;
+
+      await this.contentCollector.collectReels(user.username);
+    }
+  }
+
+  @Cron(CronExpression.EVERY_HOUR)
+  async fetchReelsForNewWatchedUsers(): Promise<void> {
+    this.logger.log(
+      '🔄 Running scheduled task: Fetch reels for new watched users',
+    );
+
+    const { data: newWatchedUsers, error } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('username')
+      .eq('is_watched', true)
+      .is('last_checked', null);
+
+    if (error) {
+      this.logger.error(
+        `❌ Error fetching new watched users: ${error.message}`,
+      );
       return;
     }
 
-    for (const user of usersWithMedia) {
-      try {
-        await retry(() =>
-          this.contentCollectorService.collectUserContent(user.username),
-        );
-
-        this.logger.log(
-          `Successfully collected content for user: ${user.username}`,
-        );
-      } catch (err) {
-        this.logger.error(
-          `Error collecting content for user: ${user.username}`,
-          err.message,
-        );
-      }
+    for (const user of newWatchedUsers) {
+      await this.contentCollector.collectReels(user.username);
+      await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .update({ last_checked: new Date().toISOString() })
+        .eq('username', user.username);
     }
   }
 }

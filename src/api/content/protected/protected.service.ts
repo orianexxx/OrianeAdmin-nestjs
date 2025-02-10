@@ -74,7 +74,7 @@ export class ProtectedContentService {
     const { data, error } = await supabase
       .from('protected_content')
       .update(content)
-      .eq('id', id) // Usamos `id` en lugar de `media_id`
+      .eq('id', id)
       .single();
 
     if (error) {
