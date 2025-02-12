@@ -8,7 +8,6 @@ import {
   Param,
   Query,
   ParseIntPipe,
-  DefaultValuePipe,
   BadRequestException,
   HttpException,
   HttpStatus,
