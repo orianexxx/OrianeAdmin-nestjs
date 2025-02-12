@@ -16,7 +16,7 @@ export class CronService {
   @Cron('*/10 * * * * *')
   async handleCron() {
     try {
-      const url = `${AI_SERVER}/endpoint'
+      const url = `${AI_SERVER}/endpoint`;
       const response = await firstValueFrom(
         this.httpService.get(),
       );
