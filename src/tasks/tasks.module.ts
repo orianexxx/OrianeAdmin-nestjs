@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { HttpModule } from '@nestjs/axios';
 import { HikerApiClientModule } from '../api/hiker-api-client/hikerApiClient.module';
 import { DatabaseModule } from '../database/database.module';
 import { ProfileCollectorService } from '../tasks/profile/profileCollector.service';
@@ -20,9 +21,10 @@ import { ProtectedContentController } from '../api/content/protected/protected.c
 import { SupabaseService } from '../database/supabase.service';
 import { WatchedContentService } from '../api/content/watched/watched.service';
 import { WatchedContentController } from '../api/content/watched/watched.controller';
+import { WatcherService } from './watcher/watcher.service';
 
 @Module({
-  imports: [HikerApiClientModule, DatabaseModule],
+  imports: [HikerApiClientModule, DatabaseModule, HttpModule],
   providers: [
     SupabaseService,
     ProtectedContentService,
@@ -37,6 +39,7 @@ import { WatchedContentController } from '../api/content/watched/watched.control
     ContentCollectorService,
     WatchedContentService,
     ProtectedContentService,
+    WatcherService,
   ],
   controllers: [
     HandleSchedulerController,
