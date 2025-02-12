@@ -119,7 +119,7 @@ export class HandleController {
   }
 
   @Patch('deactivate')
-  @ApiOperation({ summary: 'Deactivate or activate a handle' })
+  @ApiOperation({ summary: 'Deactivate a handle' })
   @ApiResponse({
     status: 200,
     description: 'Handle status updated successfully.',
@@ -135,11 +135,29 @@ export class HandleController {
       required: ['id', 'is_deactivated'],
     },
   })
-  async deactivateHandle(
-    @Body('id') id: string,
-    @Body('is_deactivated') isDeactivated: boolean,
-  ): Promise<any> {
-    return this.handleService.deactivateUserHandle(id, isDeactivated);
+  async deactivateHandle(@Body('id') id: string): Promise<any> {
+    return this.handleService.deactivateHandle(id);
+  }
+
+  @Patch('activate')
+  @ApiOperation({ summary: 'Activate a handle' })
+  @ApiResponse({
+    status: 200,
+    description: 'Handle status updated successfully.',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', example: '12345' },
+        is_deactivated: { type: 'boolean', example: true },
+      },
+      required: ['id', 'is_deactivated'],
+    },
+  })
+  async activateHandle(@Body('id') id: string): Promise<any> {
+    return this.handleService.activateHandle(id);
   }
 
   @Get('list')

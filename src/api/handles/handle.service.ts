@@ -83,6 +83,7 @@ export class HandleService {
           error_message: '',
           environment,
           last_checked: new Date().toISOString(),
+          last_cursor: null,
           next_check_at: this.getNextMonthStart(),
         })
         .select()
@@ -232,13 +233,35 @@ export class HandleService {
     };
   }
 
-  async deactivateUserHandle(
-    id: string,
-    is_deactivated: boolean,
-  ): Promise<any> {
+  async deactivateHandle(id: string): Promise<any> {
     const updates = {
-      is_deactivated: is_deactivated,
-      next_check_at: is_deactivated ? null : this.getNextMonthStart(),
+      is_deactivated: true,
+      next_check_at: null,
+      last_cursor: new Date().toISOString(),
+    };
+
+    const { data, error } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .update(updates)
+      .eq('id', id)
+      .single();
+
+    if (error) {
+      throw new HttpException(
+        `Failed to update handle: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    return data;
+  }
+
+  async activateHandle(id: string): Promise<any> {
+    const updates = {
+      is_deactivated: false,
+      next_check_at: this.getNextMonthStart(),
+      last_cursor: null,
     };
 
     const { data, error } = await this.supabase
