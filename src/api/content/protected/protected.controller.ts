@@ -32,22 +32,12 @@ export class ProtectedContentController {
   }
 
   @Get()
-  async getProtectedContentById(
-    @Query('userId', ParseIntPipe) userId: number,
-    @Query('searchTerm') searchTerm: string = '',
-    @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
-    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number,
-  ) {
+  async getProtectedContentById(@Query('userId', ParseIntPipe) userId: number) {
     if (!userId) {
       throw new BadRequestException('userId is required');
     }
 
-    return await this.contentService.getAllProtectedContentById(
-      userId,
-      searchTerm,
-      offset,
-      limit,
-    );
+    return await this.contentService.getAllProtectedContentById(userId);
   }
 
   @Post()
