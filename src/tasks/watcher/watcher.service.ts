@@ -112,7 +112,7 @@ export class WatcherService {
           let response: AxiosResponse<any, { headers: Record<string, string> }>;
           try {
             response = await firstValueFrom(
-              this.httpService.post(url, { headers: this.headers }),
+              this.httpService.get(url, { headers: this.headers }),
             );
           } catch (apiError) {
             this.logger.error(
