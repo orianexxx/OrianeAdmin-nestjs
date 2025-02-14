@@ -12,3 +12,11 @@ export async function retry<T>(
   }
   throw new Error('Max retries reached');
 }
+
+export function cleanURL(url: string): string {
+  return url.trim().replaceAll(/([^:]\/)\/+/g, '$1');
+}
+
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
