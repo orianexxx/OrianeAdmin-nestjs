@@ -11,6 +11,7 @@ import {
   BadRequestException,
   HttpException,
   HttpStatus,
+  HttpCode,
 } from '@nestjs/common';
 import { ProtectedContentService } from './protected.service';
 
@@ -44,6 +45,13 @@ export class ProtectedContentController {
     @Body() body: { url: string; username: string; environment: string },
   ) {
     return this.contentService.addProtectedContent(body.url, body.username);
+  }
+
+  @Post('update-thumbnails')
+  @HttpCode(HttpStatus.OK)
+  async updateThumbnailsManually(): Promise<{ message: string }> {
+    await this.contentService.updateThumbnails();
+    return { message: 'Thumbnails updated successfully' };
   }
 
   @Put(':id')

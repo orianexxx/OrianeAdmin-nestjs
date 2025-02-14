@@ -1,9 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { SupabaseService } from '../../../database/supabase.service';
 import { HikerApiClientService } from '../../../api/hiker-api-client/hikerApiClient.service';
 
 @Injectable()
 export class ProtectedContentService {
+  private readonly logger = new Logger(ProtectedContentService.name);
   constructor(
     private readonly db: SupabaseService,
     private readonly hikerApiService: HikerApiClientService,
@@ -44,10 +46,89 @@ export class ProtectedContentService {
     return { contents: data || [], total: count || 0 };
   }
 
+  @Cron(CronExpression.EVERY_6_HOURS)
+  async updateThumbnailsCron(): Promise<void> {
+    this.logger.log('⏳ Running scheduled thumbnail update...');
+    await this.updateThumbnails();
+  }
+
+  async updateThumbnails(): Promise<void> {
+    const supabase = this.db.getClient();
+
+    const { data: protectedContent, error } = await supabase
+      .from('protected_content')
+      .select('media_id, thumbnail_url, code');
+
+    if (error) {
+      this.logger.error(
+        `❌ Error fetching protected content: ${error.message}`,
+      );
+      return;
+    }
+
+    this.logger.log(
+      `🔍 Found ${protectedContent.length} protected content items.`,
+    );
+
+    for (const content of protectedContent) {
+      try {
+        this.logger.log(
+          `🔄 Fetching updated thumbnail for media ID: ${content.media_id}`,
+        );
+        if (!content.code) {
+          this.logger.warn(
+            `⚠️ No shortcode found for media ID: ${content.media_id}`,
+          );
+          continue;
+        }
+        const postUrl = `https://www.instagram.com/reel/${content.code}/`;
+        const mediaData = await this.hikerApiService.getMediaInfoByUrl(postUrl);
+
+        if (!mediaData?.media_or_ad?.image_versions2?.candidates?.[0]?.url) {
+          this.logger.warn(
+            `⚠️ No new thumbnail found for media ID: ${content.media_id}`,
+          );
+          continue;
+        }
+
+        const updatedThumbnail =
+          mediaData.media_or_ad.image_versions2.candidates[0].url;
+
+        if (updatedThumbnail === content.thumbnail_url) {
+          this.logger.log(
+            `✅ Thumbnail is already up-to-date for media ID: ${content.media_id}`,
+          );
+          continue;
+        }
+
+        const { error: updateError } = await supabase
+          .from('protected_content')
+          .update({
+            thumbnail_url: updatedThumbnail,
+          })
+          .eq('media_id', content.media_id);
+
+        if (updateError) {
+          this.logger.error(
+            `❌ Error updating thumbnail for ${content.media_id}: ${updateError.message}`,
+          );
+        } else {
+          this.logger.log(
+            `✅ Thumbnail updated for media ID: ${content.media_id}`,
+          );
+        }
+      } catch (err) {
+        this.logger.error(
+          `❌ Error processing media ID ${content.media_id}: ${err.message}`,
+        );
+      }
+    }
+  }
+
   async addProtectedContent(url: string, username: string): Promise<any> {
     const supabase = this.db.getClient();
 
-    const mediaData = await this.hikerApiService.getMediaInfoByUrl(url);
+    const mediaData = await this.hikerApiService?.getMediaInfoByUrl(url);
 
     if (!mediaData?.media_or_ad?.pk) {
       throw new Error('No valid media found from the provided URL.');
@@ -59,8 +140,7 @@ export class ProtectedContentService {
 
     const { data: orianeUsers, error: usersError } = await supabase
       .from('oriane_users')
-      .select('*')
-      .single();
+      .select('*');
 
     if (usersError) {
       throw new Error('Error fetching Oriane users.');

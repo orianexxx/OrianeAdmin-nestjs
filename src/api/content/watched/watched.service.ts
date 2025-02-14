@@ -41,7 +41,6 @@ export class WatchedContentService {
   async getWatchedContent(username: string): Promise<any> {
     this.logger.log(`🔍 Fetching watched content for ${username}`);
 
-    // Validar que el usuario exista
     const { data: user, error: userError } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -55,8 +54,6 @@ export class WatchedContentService {
         HttpStatus.NOT_FOUND,
       );
     }
-
-    // Obtener contenido visto asociado
     const { data: content, error: contentError } = await this.supabase
       .getClient()
       .from('watched_content')
@@ -79,7 +76,6 @@ export class WatchedContentService {
       `🚀 Manually triggering content collection for ${username}`,
     );
 
-    // Validar usuario
     const { data: user, error } = await this.supabase
       .getClient()
       .from('oriane_users')

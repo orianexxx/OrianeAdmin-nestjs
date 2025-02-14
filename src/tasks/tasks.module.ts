@@ -23,6 +23,7 @@ import { SupabaseService } from '../database/supabase.service';
 import { WatchedContentService } from '../api/content/watched/watched.service';
 import { WatchedContentController } from '../api/content/watched/watched.controller';
 import { WatcherService } from './watcher/watcher.service';
+import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.service';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { WatcherService } from './watcher/watcher.service';
     }),
   ],
   providers: [
+    HikerApiClientService,
     SupabaseService,
     ProtectedContentService,
     ProfileCollectorService,
@@ -61,6 +63,8 @@ import { WatcherService } from './watcher/watcher.service';
   ],
   exports: [
     ProfileCollectorService,
+    SupabaseService,
+    HikerApiClientService,
     MetricsService,
     EngagementService,
     OnboardingUtilsService,

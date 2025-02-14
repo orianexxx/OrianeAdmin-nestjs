@@ -56,8 +56,8 @@ export class HikerController {
     status: 200,
     description: 'Media info retrieved successfully',
   })
-  async getMediaById(@Query('id') mediaId: string) {
-    return this.hikerApiService.getMediaById(mediaId);
+  async getMediaById(@Query('id') id: string) {
+    return this.hikerApiService.getMediaById(id);
   }
 
   @Get('media/info/by-url')

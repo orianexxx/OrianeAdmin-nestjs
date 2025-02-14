@@ -162,11 +162,11 @@ export class HikerApiClientService {
       await this.handleApiError(error, 'getUserFollowing');
     }
   }
-  async getMediaById(mediaId: string) {
+  async getMediaById(id: string) {
     try {
       const response = await firstValueFrom(
         this.httpService.get(`${this.baseUrl}/v2/media/info/by/id`, {
-          params: { mediaId: mediaId },
+          params: { id: id },
           headers: { 'x-access-key': this.apiKey },
         }),
       );

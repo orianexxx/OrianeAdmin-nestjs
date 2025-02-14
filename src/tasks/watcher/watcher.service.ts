@@ -3,8 +3,8 @@ import { Cron } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { type AxiosResponse } from 'axios';
 import { firstValueFrom } from 'rxjs';
-import { cleanURL, sleep } from 'src/utils';
-import { SupabaseService } from 'src/database/supabase.service';
+import { cleanURL, sleep } from '../../utils';
+import { SupabaseService } from '../../database/supabase.service';
 
 @Injectable()
 export class WatcherService {

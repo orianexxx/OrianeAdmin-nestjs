@@ -7,7 +7,7 @@ export class MatchedContentService {
 
   async getAllMatches(): Promise<any[]> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase.from('matched_content').select('*');
+    const { data, error } = await supabase.from('ai_results').select('*');
 
     if (error) throw new Error(error.message);
     return data;
