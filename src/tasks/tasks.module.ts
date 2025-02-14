@@ -1,3 +1,4 @@
+import * as https from 'https';
 import { Module } from '@nestjs/common';
 import { HttpModule } from '@nestjs/axios';
 import { HikerApiClientModule } from '../api/hiker-api-client/hikerApiClient.module';
@@ -24,7 +25,15 @@ import { WatchedContentController } from '../api/content/watched/watched.control
 import { WatcherService } from './watcher/watcher.service';
 
 @Module({
-  imports: [HikerApiClientModule, DatabaseModule, HttpModule],
+  imports: [
+    HikerApiClientModule,
+    DatabaseModule,
+    HttpModule.register({
+      httpsAgent: new https.Agent({
+        rejectUnauthorized: false,
+      }),
+    }),
+  ],
   providers: [
     SupabaseService,
     ProtectedContentService,
