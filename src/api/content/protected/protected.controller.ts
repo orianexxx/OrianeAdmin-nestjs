@@ -40,12 +40,10 @@ export class ProtectedContentController {
   }
 
   @Post()
-  async createProtectedContent(@Body() content: any) {
-    if (!content || !content.user_id || !content.caption) {
-      throw new BadRequestException('Content must include user_id and caption');
-    }
-
-    return await this.contentService.createProtectedContent(content);
+  async addProtectedContent(
+    @Body() body: { url: string; username: string; environment: string },
+  ) {
+    return this.contentService.addProtectedContent(body.url, body.username);
   }
 
   @Put(':id')
