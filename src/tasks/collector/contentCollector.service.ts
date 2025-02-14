@@ -85,17 +85,16 @@ export class ContentCollectorService {
         like_count,
         comment_count,
         play_count,
+        duration,
         fb_play_count,
         ig_play_count,
-        video_duration: duration,
-        user: {
-          pk: owner_pk,
-          id: owner_id,
-          username: owner_username,
-          full_name: owner_full_name,
-          is_verified: owner_is_verified,
-          is_private: owner_is_private,
-        },
+        reshare_count,
+        owner_pk,
+        owner_id,
+        username: owner_username,
+        full_name: owner_full_name,
+        is_verified: owner_is_verified,
+        is_private: owner_is_private,
         image_versions2,
         location,
         code,
@@ -105,7 +104,6 @@ export class ContentCollectorService {
         original_width: video_width,
         original_height: video_height,
         video_dash_manifest,
-        reshare_count,
         mezql_token,
         integrity_review_decision,
         is_visual_reply_commenter_notice_enabled,
@@ -131,6 +129,7 @@ export class ContentCollectorService {
       const clips_duration_ms = clips_metadata?.clips_duration_ms || null;
       const clips_audio_asset_id = clips_metadata?.clips_audio_asset_id || null;
       const created_at = new Date(taken_at * 1000).toISOString();
+
       const { data: profile, error: profileError } = await this.supabase
         .getClient()
         .from('insta_profiles')
@@ -145,6 +144,7 @@ export class ContentCollectorService {
 
       const user_id = profile.user_id;
 
+      // ✅ 1️⃣ Verificar si ya existe en watched_content
       const { data: existingReel } = await this.supabase
         .getClient()
         .from('watched_content')
@@ -154,67 +154,93 @@ export class ContentCollectorService {
 
       if (existingReel) {
         console.log(
-          `🔄 This reel already exists in the database, upgrading...`,
+          `🔄 This reel already exists in watched_content, upgrading...`,
         );
         await this.supabase
           .getClient()
           .from('watched_content')
           .update({ last_updated: new Date().toISOString() })
           .eq('id', existingReel.id);
-      } else {
-        console.log(`🆕 Inserting new reel in the DB: ${media_id}`);
-        const { error, status } = await this.supabase
-          .getClient()
-          .from('watched_content')
-          .insert({
-            media_id,
-            video_url,
-            caption: caption?.text || '',
-            created_at,
-            like_count,
-            comment_count,
-            play_count,
-            duration,
-            fb_play_count,
-            ig_play_count,
-            reshare_count,
-            owner_pk,
-            owner_id,
-            owner_username,
-            owner_full_name,
-            owner_is_verified,
-            owner_is_private,
-            thumbnail_url,
-            location_pk,
-            location_name,
-            location_address,
-            location_city,
-            code,
-            music_canonical_id,
-            music_audio_type,
-            music_artist,
-            music_album,
-            music_is_explicit,
-            clips_duration_ms,
-            clips_audio_asset_id,
-            video_type,
-            video_width,
-            video_height,
-            video_dash_manifest,
-            mezql_token,
-            integrity_review_decision,
-            is_visual_reply_commenter_notice_enabled,
-            scrubber_spritesheet_info_candidates,
-            coauthor_producers,
-            user_id,
-            last_updated: new Date().toISOString(),
-          });
+        return;
+      }
 
-        if (error) {
-          this.logger.error(`❌ Error inserting new reel ${media_id}:`, error);
-        } else if (status === 201) {
-          this.logger.log(`✅ Reel ${media_id} correctly stored.`);
-        }
+      // ✅ 2️⃣ Verificar si ya existe en protected_content
+      const { data: protectedContent } = await this.supabase
+        .getClient()
+        .from('protected_content')
+        .select('id')
+        .eq('media_id', media_id)
+        .single();
+
+      if (protectedContent) {
+        console.log(
+          `🛡️ Media ${media_id} is already protected. Updating is_watched=true in protected_content.`,
+        );
+
+        await this.supabase
+          .getClient()
+          .from('protected_content')
+          .update({ is_watched: true })
+          .eq('id', protectedContent.id);
+
+        return;
+      }
+
+      // ✅ 3️⃣ Si no está en protected_content, lo insertamos en watched_content
+      console.log(`🆕 Inserting new reel in watched_content: ${media_id}`);
+      const { error, status } = await this.supabase
+        .getClient()
+        .from('watched_content')
+        .insert({
+          media_id,
+          video_url,
+          caption: caption?.text || '',
+          created_at,
+          like_count,
+          comment_count,
+          play_count,
+          duration,
+          fb_play_count,
+          ig_play_count,
+          reshare_count,
+          owner_pk,
+          owner_id,
+          owner_username,
+          owner_full_name,
+          owner_is_verified,
+          owner_is_private,
+          thumbnail_url,
+          location_pk,
+          location_name,
+          location_address,
+          location_city,
+          code,
+          music_canonical_id,
+          music_audio_type,
+          music_artist,
+          music_album,
+          music_is_explicit,
+          clips_duration_ms,
+          clips_audio_asset_id,
+          video_type,
+          video_width,
+          video_height,
+          video_dash_manifest,
+          mezql_token,
+          integrity_review_decision,
+          is_visual_reply_commenter_notice_enabled,
+          scrubber_spritesheet_info_candidates,
+          coauthor_producers,
+          user_id,
+          last_updated: new Date().toISOString(),
+        });
+
+      if (error) {
+        this.logger.error(`❌ Error inserting new reel ${media_id}:`, error);
+      } else if (status === 201) {
+        this.logger.log(
+          `✅ Reel ${media_id} correctly stored in watched_content.`,
+        );
       }
     } catch (error) {
       console.error(
