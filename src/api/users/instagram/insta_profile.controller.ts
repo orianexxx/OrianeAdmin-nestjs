@@ -8,9 +8,9 @@ import {
   Param,
   Query,
 } from '@nestjs/common';
-import { InstaProfilesService } from 'src/api/users/instagram/insta_profile.service';
+import { InstaProfilesService } from '../../../api/users/instagram/insta_profile.service';
 
-@Controller('api/users/instagram')
+@Controller('users/instagram')
 export class InstaProfilesController {
   constructor(private readonly profilesService: InstaProfilesService) {}
 

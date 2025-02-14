@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
-import { SupabaseService } from 'src/database/supabase.service';
-import { ProfileCollectorService } from 'src/tasks/profile/profileCollector.service';
+import { SupabaseService } from '../../database/supabase.service';
+import { ProfileCollectorService } from '../../tasks/profile/profileCollector.service';
 
 @Injectable()
 export class HandleService {
@@ -20,10 +20,11 @@ export class HandleService {
 
   async addHandle(
     username: string,
-    checkFrequency: number,
+    check_frequency: number,
     priority: string,
     environment: string,
-    isCreator: boolean,
+    is_creator: boolean,
+    is_watched: boolean,
   ): Promise<any> {
     try {
       if (!username) {
@@ -40,7 +41,7 @@ export class HandleService {
         );
       }
 
-      if (typeof isCreator !== 'boolean') {
+      if (typeof is_creator !== 'boolean') {
         throw new HttpException(
           'isCreator must be a boolean value.',
           HttpStatus.BAD_REQUEST,
@@ -67,32 +68,82 @@ export class HandleService {
         );
       }
 
-      const currentTime = new Date();
-      const nextCheckAt = new Date(
-        currentTime.getTime() + (checkFrequency || 60) * 60000,
-      );
-
       const { data, error: saveError } = await this.supabase
         .getClient()
         .from('oriane_users')
         .insert({
           username,
-          check_frequency: checkFrequency || 60,
+          check_frequency: check_frequency || 60,
           priority: priority || 'medium',
-          next_check_at: nextCheckAt,
-          is_creator: isCreator,
+          is_creator: is_creator,
+          is_watched: is_watched,
           is_deactivated: false,
           state_error: false,
-          account_status: 'Unchecked',
+          account_status: 'Pending',
           error_message: '',
           environment,
+          last_checked: new Date().toISOString(),
+          last_cursor: null,
+          next_check_at: this.getNextMonthStart(),
         })
+        .select()
         .single();
 
       if (saveError) {
         throw new HttpException(
           `Failed to save handle: ${saveError.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      try {
+        const profile = await this.profileCollectorService.collectProfile(
+          username,
+          is_creator,
+          environment,
+        );
+
+        if (!profile) {
+          await this.supabase
+            .getClient()
+            .from('oriane_users')
+            .update({
+              account_status: 'Error',
+              state_error: true,
+              error_message: `Failed to scrape this profile. ${username} does not exist in Instagram database.`,
+            })
+            .eq('id', data.id);
+
+          this.logger.warn(
+            `Failed to scrape profile for handle ${username}. The profile does not exist in Instagram database.`,
+          );
+        } else {
+          await this.supabase
+            .getClient()
+            .from('oriane_users')
+            .update({
+              account_status: 'Checked',
+              state_error: false,
+              error_message: '',
+            })
+            .eq('id', data.id);
+
+          this.logger.log(`Profile scraped successfully for ${username}`);
+        }
+      } catch (err) {
+        await this.supabase
+          .getClient()
+          .from('oriane_users')
+          .update({
+            account_status: 'Error',
+            state_error: true,
+            error_message:
+              err.message || 'Unknown error occurred during scrape',
+          })
+          .eq('id', data.id);
+
+        this.logger.error(
+          `Error scraping profile for ${username}: ${err.message}`,
         );
       }
 
@@ -114,10 +165,13 @@ export class HandleService {
 
   async updateHandle(
     username: string,
-    updates: { username?: string; priority?: string; is_creator?: boolean },
+    updates: {
+      username?: string;
+      priority?: string;
+      is_creator?: boolean;
+      is_watched?: boolean;
+    },
   ): Promise<any> {
-    console.log('Username recibido para actualizar:', username);
-
     const { data: existingUser, error: fetchError } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -126,7 +180,6 @@ export class HandleService {
       .single();
 
     if (fetchError || !existingUser) {
-      console.error('Usuario no encontrado o error al buscar:', fetchError);
       throw new HttpException(
         `User with username ${username} not found.`,
         HttpStatus.NOT_FOUND,
@@ -148,12 +201,10 @@ export class HandleService {
 
     const updatedData = {
       ...updates,
-      account_status: 'Unchecked',
+      account_status: 'Checked',
       state_error: false,
       error_message: '',
     };
-
-    console.log('Datos para actualizar:', updatedData);
 
     const { data: updateResult, error: updateError } = await this.supabase
       .getClient()
@@ -163,14 +214,11 @@ export class HandleService {
       .select('*');
 
     if (updateError) {
-      console.error('Error al actualizar el usuario:', updateError);
       throw new HttpException(
         `Failed to update user: ${updateError.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-
-    console.log('Resultado de la actualización:', updateResult);
 
     if (!updateResult || updateResult.length === 0) {
       throw new HttpException(
@@ -185,10 +233,11 @@ export class HandleService {
     };
   }
 
-  async deactivateUserHandle(id: string, isDeactivated: boolean): Promise<any> {
+  async deactivateHandle(id: string): Promise<any> {
     const updates = {
-      is_deactivated: isDeactivated,
-      next_check_at: isDeactivated ? null : this.getNextMonthStart(),
+      is_deactivated: true,
+      next_check_at: null,
+      last_cursor: new Date().toISOString(),
     };
 
     const { data, error } = await this.supabase
@@ -208,7 +257,38 @@ export class HandleService {
     return data;
   }
 
-  async listHandles(environment: string = 'dev'): Promise<any[]> {
+  async activateHandle(id: string): Promise<any> {
+    const updates = {
+      is_deactivated: false,
+      next_check_at: this.getNextMonthStart(),
+      last_cursor: null,
+    };
+
+    const { data, error } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .update(updates)
+      .eq('id', id)
+      .single();
+
+    if (error) {
+      throw new HttpException(
+        `Failed to update handle: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    return data;
+  }
+
+  async listHandles(environment: string): Promise<any[]> {
+    if (!environment) {
+      throw new HttpException(
+        'Environment is required.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
     const { data, error } = await this.supabase
       .getClient()
       .from('oriane_users')
@@ -227,6 +307,29 @@ export class HandleService {
       );
     }
 
+    return data;
+  }
+
+  async getHandle(username: string): Promise<any[]> {
+    const { data, error } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('*')
+      .eq('username', username)
+      .single();
+
+    if (error) {
+      if (error.code === 'PGRST116') {
+        throw new HttpException(
+          `User with username '${username}' not found.`,
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      throw new HttpException(
+        `Failed to get handle: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
     return data;
   }
 }

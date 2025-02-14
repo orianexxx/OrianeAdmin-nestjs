@@ -1,20 +1,42 @@
+import * as https from 'https';
 import { Module } from '@nestjs/common';
-import { HikerApiClientModule } from 'src/api/hiker-api-client/hikerApiClient.module';
-import { DatabaseModule } from 'src/database/database.module';
-import { ProfileCollectorService } from 'src/tasks/profile/profileCollector.service';
+import { HttpModule } from '@nestjs/axios';
+import { HikerApiClientModule } from '../api/hiker-api-client/hikerApiClient.module';
+import { DatabaseModule } from '../database/database.module';
+import { ProfileCollectorService } from '../tasks/profile/profileCollector.service';
 import { MetricsService } from './metrics/metrics.service';
 import { EngagementService } from './engagement/engagement.service';
-import { OnboardingUtilsService } from 'src/utils/onboarding-utils.service';
+import { OnboardingUtilsService } from '../utils/onboarding-utils.service';
 import { JobManagerService } from '../api/logs/log-manager.service';
 import { HandleSchedulerController } from './handles/handle-scheduler.controller';
 import { HandleSchedulerService } from './handles/handle-scheduler.service';
 import { ProfileCollectorController } from './profile/profileCollector.controller';
 import { HandleController } from '../api/handles/handle.controller';
 import { HandleService } from '../api/handles/handle.service';
+import { ProtectedContentService } from '../api/content/protected/protected.service';
+import { ContentSchedulerService } from './content/content-scheduler.service';
+import { ContentSchedulerController } from './content/content-scheduler.controller';
+import { ContentCollectorService } from './collector/contentCollector.service';
+import { ContentCollectorController } from './collector/contentCollector.controller';
+import { ProtectedContentController } from '../api/content/protected/protected.controller';
+import { SupabaseService } from '../database/supabase.service';
+import { WatchedContentService } from '../api/content/watched/watched.service';
+import { WatchedContentController } from '../api/content/watched/watched.controller';
+import { WatcherService } from './watcher/watcher.service';
 
 @Module({
-  imports: [HikerApiClientModule, DatabaseModule],
+  imports: [
+    HikerApiClientModule,
+    DatabaseModule,
+    HttpModule.register({
+      httpsAgent: new https.Agent({
+        rejectUnauthorized: false,
+      }),
+    }),
+  ],
   providers: [
+    SupabaseService,
+    ProtectedContentService,
     ProfileCollectorService,
     MetricsService,
     EngagementService,
@@ -22,11 +44,20 @@ import { HandleService } from '../api/handles/handle.service';
     JobManagerService,
     HandleSchedulerService,
     HandleService,
+    ContentSchedulerService,
+    ContentCollectorService,
+    WatchedContentService,
+    ProtectedContentService,
+    WatcherService,
   ],
   controllers: [
     HandleSchedulerController,
     ProfileCollectorController,
     HandleController,
+    ContentSchedulerController,
+    ContentCollectorController,
+    ProtectedContentController,
+    WatchedContentController,
   ],
   exports: [
     ProfileCollectorService,
@@ -36,6 +67,9 @@ import { HandleService } from '../api/handles/handle.service';
     JobManagerService,
     HandleSchedulerService,
     HandleService,
+    ContentSchedulerService,
+    ContentCollectorService,
+    WatchedContentService,
   ],
 })
 export class TasksModule {}

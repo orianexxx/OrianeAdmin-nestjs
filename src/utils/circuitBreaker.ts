@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { MetricsService } from 'src/tasks/metrics/metrics.service';
+import { MetricsService } from '../tasks/metrics/metrics.service';
 
 interface CircuitBreakerOptions {
   failureThreshold: number;

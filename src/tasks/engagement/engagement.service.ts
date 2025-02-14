@@ -1,5 +1,5 @@
 import { Injectable, Logger, HttpException, HttpStatus } from '@nestjs/common';
-import { SupabaseService } from 'src/database/supabase.service';
+import { SupabaseService } from '../../database/supabase.service';
 
 @Injectable()
 export class EngagementService {

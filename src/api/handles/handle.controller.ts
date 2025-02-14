@@ -1,17 +1,19 @@
 import {
   Controller,
+  Query,
   Post,
   Body,
   Get,
   Patch,
   HttpException,
   HttpStatus,
+  BadRequestException,
 } from '@nestjs/common';
-import { HandleService } from 'src/api/handles/handle.service';
+import { HandleService } from '../../api/handles/handle.service';
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
 
-@ApiTags('Oriane Users') // Grupo de Swagger
-@Controller('api/handles')
+@ApiTags('Oriane Users')
+@Controller('handles')
 export class HandleController {
   constructor(private readonly handleService: HandleService) {}
 
@@ -31,7 +33,7 @@ export class HandleController {
       },
       required: [
         'username',
-        'checkFrequency',
+        'check_frequency',
         'priority',
         'environment',
         'is_creator',
@@ -40,13 +42,16 @@ export class HandleController {
   })
   async addHandle(
     @Body('username') username: string,
-    @Body('checkFrequency') checkFrequency: number,
+    @Body('check_frequency') checkFrequency: number,
     @Body('priority') priority: string,
     @Body('environment') environment: string,
     @Body('is_creator') isCreator: boolean,
+    @Body('is_watched') isWatched: boolean,
   ): Promise<any> {
-    if (typeof isCreator !== 'boolean') {
-      throw new Error('is_creator must be a boolean value');
+    if (!isCreator && !isWatched) {
+      throw new BadRequestException(
+        'Handle must be a creator, watched, or both.',
+      );
     }
 
     return this.handleService.addHandle(
@@ -55,6 +60,7 @@ export class HandleController {
       priority,
       environment,
       isCreator,
+      isWatched,
     );
   }
 
@@ -85,15 +91,13 @@ export class HandleController {
     @Body('updates')
     updates: {
       username?: string;
-      checkFrequency?: number;
+      check_frequency?: number;
       priority?: string;
-      isCreator?: boolean;
+      is_creator?: boolean;
+      is_watched?: boolean;
     },
   ): Promise<any> {
     try {
-      console.log('Username actual recibido:', currentUsername);
-      console.log('Actualizaciones recibidas:', updates);
-
       const updatedData = {
         ...updates,
         account_status: 'Unchecked',
@@ -115,7 +119,7 @@ export class HandleController {
   }
 
   @Patch('deactivate')
-  @ApiOperation({ summary: 'Deactivate or activate a handle' })
+  @ApiOperation({ summary: 'Deactivate a handle' })
   @ApiResponse({
     status: 200,
     description: 'Handle status updated successfully.',
@@ -131,11 +135,29 @@ export class HandleController {
       required: ['id', 'is_deactivated'],
     },
   })
-  async deactivateHandle(
-    @Body('id') id: string,
-    @Body('is_deactivated') isDeactivated: boolean,
-  ): Promise<any> {
-    return this.handleService.deactivateUserHandle(id, isDeactivated);
+  async deactivateHandle(@Body('id') id: string): Promise<any> {
+    return this.handleService.deactivateHandle(id);
+  }
+
+  @Patch('activate')
+  @ApiOperation({ summary: 'Activate a handle' })
+  @ApiResponse({
+    status: 200,
+    description: 'Handle status updated successfully.',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', example: '12345' },
+        is_deactivated: { type: 'boolean', example: true },
+      },
+      required: ['id', 'is_deactivated'],
+    },
+  })
+  async activateHandle(@Body('id') id: string): Promise<any> {
+    return this.handleService.activateHandle(id);
   }
 
   @Get('list')
@@ -156,7 +178,23 @@ export class HandleController {
       },
     },
   })
-  async listHandles(): Promise<any[]> {
-    return this.handleService.listHandles();
+  async listHandles(@Query('environment') environment: string): Promise<any[]> {
+    if (!environment) {
+      throw new HttpException(
+        'Environment query parameter is required.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    return this.handleService.listHandles(environment);
+  }
+
+  @Get('get')
+  async getHandle(@Query('username') username: string): Promise<any[]> {
+    if (!username) {
+      throw new HttpException('Username is required.', HttpStatus.BAD_REQUEST);
+    }
+
+    return this.handleService.getHandle(username);
   }
 }

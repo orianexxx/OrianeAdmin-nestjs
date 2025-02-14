@@ -18,7 +18,6 @@ export class SupabaseService {
     this.client = createClient(supabaseUrl, supabaseKey, {
       auth: { persistSession: false },
     });
-    console.log('Supabase client initialized successfully');
   }
 
   getClient(): SupabaseClient {

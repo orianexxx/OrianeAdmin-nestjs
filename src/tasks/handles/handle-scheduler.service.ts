@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { SupabaseService } from 'src/database/supabase.service';
+import { SupabaseService } from '../../database/supabase.service';
 import { ProfileCollectorService } from '../profile/profileCollector.service';
+import { retry } from '../../utils';
 import { Cron } from '@nestjs/schedule';
-import { retry } from 'src/utils';
 
 @Injectable()
 export class HandleSchedulerService {
@@ -12,14 +12,17 @@ export class HandleSchedulerService {
     private readonly supabase: SupabaseService,
     private readonly profileCollectorService: ProfileCollectorService,
   ) {}
-
-  private calculateNextCheckAt(checkFrequency: number): string {
+  private getNextMonthStart(): string {
     const now = new Date();
-    const nextCheckDate = new Date(now.getTime() + checkFrequency * 60 * 1000);
-    return nextCheckDate.toISOString();
+    const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return nextMonth.toISOString();
   }
+  //private calculateNextCheckAt(checkFrequency: number): string {
+  //const now = new Date();
+  //const nextCheckDate = new Date(now.getTime() + checkFrequency * 60 * 1000);
+  //return nextCheckDate.toISOString();
+  //}
 
-  @Cron('0 * * * *')
   async scheduleHandles(): Promise<void> {
     const now = new Date();
 
@@ -78,14 +81,14 @@ export class HandleSchedulerService {
           continue;
         }
 
-        const nextCheckAt = this.calculateNextCheckAt(handle.check_frequency);
+        // const nextCheckAt = this.calculateNextCheckAt(handle.check_frequency);
 
         const { error: updateError } = await this.supabase
           .getClient()
           .from('oriane_users')
           .update({
             last_checked: now.toISOString(),
-            next_check_at: nextCheckAt,
+            next_check_at: this.getNextMonthStart(),
             account_status: 'Checked',
             state_error: false,
             error_message: '',
@@ -117,6 +120,14 @@ export class HandleSchedulerService {
     this.logger.log(
       `Processed ${handlesDueForCheck.length} handles successfully.`,
     );
+  }
+
+  @Cron('0 0 1 * *')
+  handleCron() {
+    this.logger.log(
+      'Executing scheduleHandles() - Running on the 1st of each month at 00:00 UTC',
+    );
+    this.scheduleHandles();
   }
 
   async processSingleUser(
@@ -161,13 +172,14 @@ export class HandleSchedulerService {
         };
       }
 
-      const nextCheckAt = this.calculateNextCheckAt(user.check_frequency);
+      const now = new Date();
+      const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
       const { error: updateError } = await this.supabase
         .getClient()
         .from('oriane_users')
         .update({
           last_checked: new Date().toISOString(),
-          next_check_at: nextCheckAt,
+          next_check_at: nextMonth.toISOString(),
           account_status: 'Checked',
           state_error: false,
           error_message: '',

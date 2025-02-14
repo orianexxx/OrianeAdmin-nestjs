@@ -19,6 +19,36 @@ export class HikerController {
     return this.hikerApiService.getUserByUsername(username);
   }
 
+  @Get('user/clips')
+  @ApiOperation({ summary: 'Get user medias by user_id' })
+  @ApiQuery({ name: 'user_id', type: String, required: true })
+  @ApiQuery({ name: 'page_id', type: String, required: false })
+  @ApiResponse({
+    status: 200,
+    description: 'User medias retrieved successfully',
+  })
+  async getUserClips(
+    @Query('user_id') userId: string,
+    @Query('page_id') pageId?: string,
+  ) {
+    return this.hikerApiService.getUserClips(userId, pageId);
+  }
+
+  @Get('user/medias')
+  @ApiOperation({ summary: 'Get user medias by user_id' })
+  @ApiQuery({ name: 'user_id', type: String, required: true })
+  @ApiQuery({ name: 'page_id', type: String, required: false })
+  @ApiResponse({
+    status: 200,
+    description: 'User medias retrieved successfully',
+  })
+  async getUserMedias(
+    @Query('user_id') userId: string,
+    @Query('page_id') pageId?: string,
+  ) {
+    return this.hikerApiService.getUserMedias(userId, pageId);
+  }
+
   @Get('media/info/by-id')
   @ApiOperation({ summary: 'Get media info by ID' })
   @ApiQuery({ name: 'mediaId', type: String, required: true })
@@ -26,8 +56,13 @@ export class HikerController {
     status: 200,
     description: 'Media info retrieved successfully',
   })
-  async getMediaById(@Query('mediaId') mediaId: string) {
+  async getMediaById(@Query('id') mediaId: string) {
     return this.hikerApiService.getMediaById(mediaId);
+  }
+
+  @Get('media/info/by-url')
+  async getMediaInfoByUrl(@Query('url') url: string) {
+    return this.hikerApiService.getMediaInfoByUrl(url);
   }
 
   @Get('media/comments')
@@ -37,8 +72,11 @@ export class HikerController {
     status: 200,
     description: 'Media comments retrieved successfully',
   })
-  async getMediaComments(@Query('mediaId') mediaId: string) {
-    return this.hikerApiService.getMediaComments(mediaId);
+  async getMediaComments(
+    @Query('id') mediaId: string,
+    @Query('page_id') pageId?: string,
+  ) {
+    return this.hikerApiService.getMediaComments(mediaId, pageId);
   }
 
   @Get('media/likers')
@@ -48,7 +86,7 @@ export class HikerController {
     status: 200,
     description: 'Media likers retrieved successfully',
   })
-  async getMediaLikers(@Query('mediaId') mediaId: string) {
+  async getMediaLikers(@Query('id') mediaId: string) {
     return this.hikerApiService.getMediaLikers(mediaId);
   }
 

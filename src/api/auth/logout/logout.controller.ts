@@ -10,7 +10,7 @@ import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { LogoutService } from './logout.service';
 
 @ApiTags('Authentication')
-@Controller('api/auth')
+@Controller('auth')
 export class LogoutController {
   constructor(private readonly logoutService: LogoutService) {}
 

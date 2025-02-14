@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
-import { InstaProfilesController } from 'src/api/users/instagram/insta_profile.controller';
-import { InstaProfilesService } from 'src/api/users/instagram/insta_profile.service';
-import { DatabaseModule } from 'src/database/database.module';
+import { InstaProfilesController } from '../../../api/users/instagram/insta_profile.controller';
+import { InstaProfilesService } from '../../../api/users/instagram/insta_profile.service';
+import { DatabaseModule } from '../../../database/database.module';
 
 @Module({
   imports: [DatabaseModule],
