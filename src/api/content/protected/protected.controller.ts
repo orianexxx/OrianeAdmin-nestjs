@@ -12,6 +12,7 @@ import {
   HttpException,
   HttpStatus,
   HttpCode,
+  Response,
 } from '@nestjs/common';
 import { ProtectedContentService } from './protected.service';
 
@@ -53,7 +54,25 @@ export class ProtectedContentController {
     await this.contentService.updateThumbnails();
     return { message: 'Thumbnails updated successfully' };
   }
-
+  @Post('test-add')
+  async testAddProtectedContent(
+    @Query('url') url: string,
+    @Query('username') username: string,
+    @Response() res,
+  ) {
+    try {
+      const result = await this.contentService.addProtectedContent(
+        url,
+        username,
+      );
+      return res.status(HttpStatus.OK).json({ success: true, result });
+    } catch (error) {
+      console.error('🔴 Error en testAddProtectedContent:', error);
+      return res
+        .status(HttpStatus.INTERNAL_SERVER_ERROR)
+        .json({ success: false, error: error.message });
+    }
+  }
   @Put(':id')
   async updateProtectedContent(
     @Param('media_id') mediaId: string,

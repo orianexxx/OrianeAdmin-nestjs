@@ -136,7 +136,7 @@ export class ProtectedContentService {
 
     const mediaOrAd = mediaData.media_or_ad;
     const mediaId = String(mediaOrAd.pk);
-    const userId = String(mediaOrAd?.user?.pk);
+    const code = mediaOrAd.code;
 
     const { data: orianeUsers, error: usersError } = await supabase
       .from('oriane_users')
@@ -162,10 +162,65 @@ export class ProtectedContentService {
       );
     }
 
+    const { data: existingWatched, error: watchedError } = await supabase
+      .from('watched_content')
+      .select('*')
+      .eq('code', code)
+      .single();
+    console.log(
+      '🟠 Consulta SQL ejecutada: SELECT * FROM watched_content WHERE media_id =',
+      mediaId,
+    );
+    console.log('🔴 Error en la consulta:', watchedError);
+    console.log('🟠 Watched Content Fetch Result:', existingWatched); // 🟢 Verificar si encuentra el contenido
+
+    if (watchedError && watchedError.code !== 'PGRST116') {
+      console.error(
+        `❌ Error checking watched content: ${watchedError.message}`,
+      );
+      throw new Error(
+        `Error checking watched content: ${watchedError.message}`,
+      );
+    }
+
+    if (existingWatched) {
+      console.log('✅ Found content in watched_content, updating...'); // 🟢 Verificar si entra aquí
+
+      const updatedMonitorizedBy = [
+        ...new Set([...(existingWatched.monitorized_by || []), username]),
+      ];
+
+      console.log('🔵 New monitorized_by array:', updatedMonitorizedBy); // 🟢 Verificar el formato antes de actualizar
+
+      const { error: updateError } = await supabase
+        .from('watched_content')
+        .update({
+          is_monitorized: true,
+          monitorized_by: updatedMonitorizedBy,
+        })
+        .eq('code', code);
+
+      if (updateError) {
+        console.error(
+          `❌ Error updating watched content: ${updateError.message}`,
+        );
+        throw new Error(
+          `Error updating watched content: ${updateError.message}`,
+        );
+      }
+
+      console.log('✅ Watched content updated successfully!'); // 🟢 Confirmar actualización
+      return { message: `Content marked as monitored in watched_content.` };
+    } else {
+      console.log(
+        '⚠️ Content NOT found in watched_content, proceeding to protected_content...',
+      );
+    }
+
     const { data: existingProtected, error: protectedError } = await supabase
       .from('protected_content')
       .select('*')
-      .eq('media_id', mediaId)
+      .eq('code', code)
       .single();
 
     if (protectedError && protectedError.code !== 'PGRST116') {
@@ -186,7 +241,7 @@ export class ProtectedContentService {
       const { error: updateError } = await supabase
         .from('protected_content')
         .update({ protected_by: updatedProtectedBy })
-        .eq('media_id', mediaId);
+        .eq('code', code);
 
       if (updateError) {
         throw new Error(
@@ -198,7 +253,7 @@ export class ProtectedContentService {
     }
 
     const contentToSave = {
-      user_id: userId,
+      user_id: mediaOrAd?.user?.pk || null,
       username: mediaOrAd?.user?.username || '',
       media_id: mediaId,
       media_type: mediaOrAd?.media_type || null,
@@ -218,6 +273,8 @@ export class ProtectedContentService {
       engagement_rate: mediaOrAd?.engagement_rate || null,
       coauthor_producers: mediaOrAd?.coauthor_producers || [],
       status: mediaOrAd?.status || 'Active',
+      code: mediaOrAd?.code || '',
+      is_watched: false,
       protected_date: new Date().toISOString(),
       protected_by: [username],
     };
