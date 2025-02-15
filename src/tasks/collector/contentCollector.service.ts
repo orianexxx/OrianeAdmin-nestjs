@@ -144,7 +144,6 @@ export class ContentCollectorService {
 
       const user_id = profile.user_id;
 
-      // ✅ 1️⃣ Verificar si ya existe en watched_content
       const { data: existingReel } = await this.supabase
         .getClient()
         .from('watched_content')
@@ -164,7 +163,6 @@ export class ContentCollectorService {
         return;
       }
 
-      // ✅ 2️⃣ Verificar si ya existe en protected_content
       const { data: protectedContent } = await this.supabase
         .getClient()
         .from('protected_content')
@@ -186,7 +184,6 @@ export class ContentCollectorService {
         return;
       }
 
-      // ✅ 3️⃣ Si no está en protected_content, lo insertamos en watched_content
       console.log(`🆕 Inserting new reel in watched_content: ${media_id}`);
       const { error, status } = await this.supabase
         .getClient()

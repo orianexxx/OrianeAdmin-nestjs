@@ -82,8 +82,8 @@ export class HandleService {
           account_status: 'Pending',
           error_message: '',
           environment,
-          last_checked: new Date().toISOString(),
-          last_cursor: null,
+          last_checked: null, // 🔹 Nuevo usuario -> aún no ha sido procesado
+          last_cursor: null, // 🔹 Nuevo usuario -> no tiene cursor previo
           next_check_at: this.getNextMonthStart(),
         })
         .select()
@@ -96,59 +96,12 @@ export class HandleService {
         );
       }
 
-      try {
-        const profile = await this.profileCollectorService.collectProfile(
-          username,
-          is_creator,
-          environment,
-        );
-
-        if (!profile) {
-          await this.supabase
-            .getClient()
-            .from('oriane_users')
-            .update({
-              account_status: 'Error',
-              state_error: true,
-              error_message: `Failed to scrape this profile. ${username} does not exist in Instagram database.`,
-            })
-            .eq('id', data.id);
-
-          this.logger.warn(
-            `Failed to scrape profile for handle ${username}. The profile does not exist in Instagram database.`,
-          );
-        } else {
-          await this.supabase
-            .getClient()
-            .from('oriane_users')
-            .update({
-              account_status: 'Checked',
-              state_error: false,
-              error_message: '',
-            })
-            .eq('id', data.id);
-
-          this.logger.log(`Profile scraped successfully for ${username}`);
-        }
-      } catch (err) {
-        await this.supabase
-          .getClient()
-          .from('oriane_users')
-          .update({
-            account_status: 'Error',
-            state_error: true,
-            error_message:
-              err.message || 'Unknown error occurred during scrape',
-          })
-          .eq('id', data.id);
-
-        this.logger.error(
-          `Error scraping profile for ${username}: ${err.message}`,
-        );
-      }
+      this.logger.log(
+        `✅ User '${username}' added. Profile collection will be scheduled.`,
+      );
 
       return {
-        message: `User '${username}' has been successfully added.`,
+        message: `User '${username}' has been successfully added. Profile collection will be scheduled.`,
         data,
       };
     } catch (error) {
