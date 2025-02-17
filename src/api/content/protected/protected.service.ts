@@ -184,33 +184,32 @@ export class ProtectedContentService {
     }
 
     if (existingWatched) {
-      console.log('✅ Found content in watched_content, updating...'); // 🟢 Verificar si entra aquí
+      if (existingWatched.monitorized_by.includes(username)) {
+        return {
+          success: false,
+          message: `This content is already monitored by ${username}.`,
+        };
+      }
 
       const updatedMonitorizedBy = [
-        ...new Set([...(existingWatched.monitorized_by || []), username]),
+        ...new Set([...existingWatched.monitorized_by, username]),
       ];
-
-      console.log('🔵 New monitorized_by array:', updatedMonitorizedBy); // 🟢 Verificar el formato antes de actualizar
 
       const { error: updateError } = await supabase
         .from('watched_content')
-        .update({
-          is_monitorized: true,
-          monitorized_by: updatedMonitorizedBy,
-        })
-        .eq('code', code);
+        .update({ is_monitorized: true, monitorized_by: updatedMonitorizedBy })
+        .eq('media_id', mediaId);
 
       if (updateError) {
-        console.error(
-          `❌ Error updating watched content: ${updateError.message}`,
-        );
         throw new Error(
           `Error updating watched content: ${updateError.message}`,
         );
       }
 
-      console.log('✅ Watched content updated successfully!'); // 🟢 Confirmar actualización
-      return { message: `Content marked as monitored in watched_content.` };
+      return {
+        success: true,
+        message: `Content marked as monitored in watched_content.`,
+      };
     } else {
       console.log(
         '⚠️ Content NOT found in watched_content, proceeding to protected_content...',
