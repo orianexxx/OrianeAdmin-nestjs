@@ -23,64 +23,6 @@ export class HandleSchedulerService {
   //return nextCheckDate.toISOString();
   //}
 
-  @Cron(CronExpression.EVERY_10_SECONDS)
-  async scheduleNewProfiles(): Promise<void> {
-    this.logger.log('🔄 Checking for new profiles to collect...');
-
-    const { data: newUsers, error } = await this.supabase
-      .getClient()
-      .from('oriane_users')
-      .select('id, username, is_creator, environment')
-      .is('last_checked', null)
-      .is('last_cursor', null);
-
-    if (error) {
-      this.logger.error(`❌ Error fetching new profiles: ${error.message}`);
-      return;
-    }
-
-    if (!newUsers || newUsers.length === 0) {
-      this.logger.log('✅ No new profiles found.');
-      return;
-    }
-
-    this.logger.log(`🔍 Found ${newUsers.length} new profiles. Scheduling...`);
-
-    for (const user of newUsers) {
-      setTimeout(
-        async () => {
-          try {
-            const success = await this.profileCollectorService.collectProfile(
-              user.username,
-              user.is_creator,
-              user.environment,
-            );
-
-            if (success) {
-              await this.supabase
-                .getClient()
-                .from('oriane_users')
-                .update({
-                  last_checked: new Date().toISOString(),
-                })
-                .eq('id', user.id);
-              this.logger.log(`✅ Profile collected for ${user.username}`);
-            } else {
-              this.logger.warn(
-                `⚠️ Failed to collect profile for ${user.username}`,
-              );
-            }
-          } catch (err) {
-            this.logger.error(
-              `❌ Error processing ${user.username}: ${err.message}`,
-            );
-          }
-        },
-        Math.random() * 5 * 60 * 1000,
-      );
-    }
-  }
-
   @Cron(CronExpression.EVERY_30_SECONDS)
   async scheduleHandles(): Promise<void> {
     const now = new Date();

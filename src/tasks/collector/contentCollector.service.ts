@@ -77,47 +77,36 @@ export class ContentCollectorService {
         `🟢 Processing reel: ${media.pk} from ${media.user?.username} handle`,
       );
 
-      const {
-        pk: media_id,
-        video_url,
-        caption,
-        taken_at,
-        like_count,
-        comment_count,
-        play_count,
-        duration,
-        fb_play_count,
-        ig_play_count,
-        reshare_count,
-        owner_pk,
-        owner_id,
-        username,
-        full_name: owner_full_name,
-        is_verified: owner_is_verified,
-        is_private: owner_is_private,
-        image_versions2,
-        location,
-        code,
-        music_metadata,
-        clips_metadata,
-        video_type,
-        original_width: video_width,
-        original_height: video_height,
-        video_dash_manifest,
-        mezql_token,
-        integrity_review_decision,
-        is_visual_reply_commenter_notice_enabled,
-        scrubber_spritesheet_info_candidates,
-        coauthor_producers,
-      } = media;
-
+      const media_id = media.pk;
+      const video_url = media.video_url;
+      const caption = media.caption;
+      const taken_at = media.taken_at;
+      const like_count = media.like_count;
+      const comment_count = media.comment_count;
+      const play_count = media.play_count;
+      const duration = media.video_duration;
+      const fb_play_count = media?.fb_play_count;
+      const ig_play_count = media?.ig_play_count;
+      const reshare_count = media.reshare_count;
+      const user = media.user;
+      const media_type = media.media_type;
+      const image_versions2 = media.image_versions2;
+      const location = media.location;
+      const code = media.code;
+      const music_metadata = media.music_metadata;
+      const clips_metadata = media.clips_metadata;
+      const video_type = media.video_type;
+      const video_width = media.original_width;
+      const video_height = media.original_height;
+      const video_dash_manifest = media.video_dash_manifest;
+      const mezql_token = media.mezql_token;
+      const integrity_review_decision = media.integrity_review_decision;
+      const is_visual_reply_commenter_notice_enabled =
+        media.is_visual_reply_commenter_notice_enabled;
+      const scrubber_spritesheet_info_candidates =
+        media.scrubber_spritesheet_info_candidates;
+      const coauthor_producers = media.coauthor_producers;
       const thumbnail_url = image_versions2?.candidates?.[0]?.url || null;
-
-      const location_pk = location?.pk || null;
-      const location_name = location?.name || null;
-      const location_address = location?.address || null;
-      const location_city = location?.city || null;
-
       const music_canonical_id = music_metadata?.music_canonical_id || null;
       const music_audio_type = music_metadata?.music_info?.audio_type || null;
       const music_artist =
@@ -138,7 +127,7 @@ export class ContentCollectorService {
         .single();
 
       if (profileError || !profile) {
-        console.error(`⚠️ User_id from ${username} handle not found.`);
+        console.error(`⚠️ User_id from ${user?.username} handle not found.`);
         return;
       }
 
@@ -158,7 +147,49 @@ export class ContentCollectorService {
         await this.supabase
           .getClient()
           .from('watched_content')
-          .update({ updated_at: new Date().toISOString() })
+          .update({
+            media_id,
+            video_url,
+            caption: caption?.text || '',
+            created_at,
+            updated_at: new Date().toISOString(),
+            like_count,
+            username: user?.username,
+            comment_count,
+            status: 'Active',
+            play_count,
+            duration,
+            fb_play_count,
+            ig_play_count,
+            reshare_count,
+            owner_full_name: user?.full_name,
+            owner_is_verified: user?.is_verified,
+            owner_is_private: user?.is_private,
+            thumbnail_url,
+            location_pk: location?.pk,
+            location_name: location?.name,
+            location_address: location?.adress,
+            location_city: location?.city,
+            code,
+            music_canonical_id,
+            media_type,
+            music_audio_type,
+            music_artist,
+            music_album,
+            music_is_explicit,
+            clips_duration_ms,
+            clips_audio_asset_id,
+            video_type,
+            video_width,
+            video_height,
+            video_dash_manifest,
+            mezql_token,
+            integrity_review_decision,
+            is_visual_reply_commenter_notice_enabled,
+            scrubber_spritesheet_info_candidates,
+            coauthor_producers,
+            user_id,
+          })
           .eq('id', existingReel.id);
         return;
       }
@@ -195,24 +226,25 @@ export class ContentCollectorService {
           created_at,
           updated_at: new Date().toISOString(),
           like_count,
+          username: user?.username || '',
           comment_count,
+          status: 'Active',
           play_count,
           duration,
           fb_play_count,
           ig_play_count,
           reshare_count,
-          owner_pk,
-          owner_id,
-          owner_full_name,
-          owner_is_verified,
-          owner_is_private,
+          owner_full_name: user?.full_name,
+          owner_is_verified: user.is_verified,
+          owner_is_private: user.is_private,
           thumbnail_url,
-          location_pk,
-          location_name,
-          location_address,
-          location_city,
+          location_pk: location.pk,
+          location_name: location.name,
+          location_address: location.address,
+          location_city: location.city,
           code,
           music_canonical_id,
+          media_type,
           music_audio_type,
           music_artist,
           music_album,
