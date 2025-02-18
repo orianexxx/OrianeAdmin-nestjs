@@ -82,9 +82,9 @@ export class HandleService {
           account_status: 'Pending',
           error_message: '',
           environment,
-          last_checked: null, // 🔹 Nuevo usuario -> aún no ha sido procesado
-          last_cursor: null, // 🔹 Nuevo usuario -> no tiene cursor previo
-          next_check_at: this.getNextMonthStart(),
+          last_checked: null,
+          last_cursor: null,
+          next_check_at: new Date().toISOString(),
         })
         .select()
         .single();

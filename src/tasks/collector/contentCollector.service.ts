@@ -12,7 +12,7 @@ export class ContentCollectorService {
   ) {}
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  async collectReels(username: string, lastCursor?: string): Promise<void> {
+  async collectReels(username: string): Promise<void> {
     try {
       this.logger.log(`Fetching reels for ${username}...`);
 
@@ -31,21 +31,51 @@ export class ContentCollectorService {
       }
 
       const userId = profile.user_id;
+      const sixMonthsAgo = new Date();
+      sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
 
-      const response = await this.hikerApiClient.getUserClips(userId);
+      let nextPageId: string | undefined = undefined;
 
-      if (!response || !response.response?.items) {
-        throw new HttpException(
-          `No media found for ${username}`,
-          HttpStatus.NOT_FOUND,
+      while (true) {
+        const response = await this.hikerApiClient.getUserClips(
+          userId,
+          nextPageId,
         );
-      }
 
-      const reels = response.response?.items || [];
-      const nextPageId = response.response?.next_page_id;
+        if (!response || !response.response?.items) {
+          this.logger.warn(`No media found for ${username}. Stopping.`);
+          break;
+        }
 
-      for (const reel of reels) {
-        await this.saveReel(reel);
+        const reels = response.response.items;
+        let stopFetching = false;
+
+        for (const reel of reels) {
+          const reelDate = new Date(reel.media.taken_at * 1000);
+
+          if (reelDate < sixMonthsAgo) {
+            this.logger.log(
+              `🛑 Stopping fetch: Found reel older than 6 months -> ${reelDate.toISOString()}`,
+            );
+            stopFetching = true;
+            break;
+          }
+
+          await this.saveReel(reel);
+        }
+
+        if (stopFetching) break;
+
+        nextPageId = response.next_page_id;
+
+        if (!nextPageId) {
+          this.logger.log(
+            `✅ No more pages. Finished fetching for ${username}.`,
+          );
+          break;
+        }
+
+        this.logger.log(`➡️ Fetching next page: ${nextPageId}`);
       }
 
       await this.supabase
@@ -53,13 +83,9 @@ export class ContentCollectorService {
         .from('oriane_users')
         .update({ first_fetched: new Date().toISOString() })
         .eq('username', username);
-
-      if (nextPageId && this.shouldContinueFetching(reels)) {
-        await this.collectReels(username, nextPageId);
-      }
     } catch (error) {
       this.logger.error(
-        `Error collecting reels for ${username}: ${error.message}`,
+        `❌ Error collecting reels for ${username}: ${error.message}`,
       );
     }
   }
@@ -79,15 +105,15 @@ export class ContentCollectorService {
 
       const media_id = media.pk;
       const video_url = media.video_url;
-      const caption = media.caption;
+      const caption = media?.caption;
       const taken_at = media.taken_at;
-      const like_count = media.like_count;
-      const comment_count = media.comment_count;
-      const play_count = media.play_count;
+      const like_count = media?.like_count;
+      const comment_count = media?.comment_count;
+      const play_count = media?.play_count;
       const duration = media.video_duration;
       const fb_play_count = media?.fb_play_count;
       const ig_play_count = media?.ig_play_count;
-      const reshare_count = media.reshare_count;
+      const reshare_count = media?.reshare_count;
       const user = media.user;
       const media_type = media.media_type;
       const image_versions2 = media.image_versions2;
@@ -137,7 +163,7 @@ export class ContentCollectorService {
         .getClient()
         .from('watched_content')
         .select('id')
-        .eq('media_id', media_id)
+        .eq('code', code)
         .single();
 
       if (existingReel) {
@@ -166,10 +192,10 @@ export class ContentCollectorService {
             owner_is_verified: user?.is_verified,
             owner_is_private: user?.is_private,
             thumbnail_url,
-            location_pk: location?.pk,
-            location_name: location?.name,
-            location_address: location?.adress,
-            location_city: location?.city,
+            location_pk: location?.pk || null,
+            location_name: location?.name || null,
+            location_address: location?.address || null,
+            location_city: location?.city || null,
             code,
             music_canonical_id,
             media_type,
@@ -198,7 +224,7 @@ export class ContentCollectorService {
         .getClient()
         .from('protected_content')
         .select('id')
-        .eq('media_id', media_id)
+        .eq('code', code)
         .single();
 
       if (protectedContent) {
@@ -238,10 +264,10 @@ export class ContentCollectorService {
           owner_is_verified: user.is_verified,
           owner_is_private: user.is_private,
           thumbnail_url,
-          location_pk: location.pk,
-          location_name: location.name,
-          location_address: location.address,
-          location_city: location.city,
+          location_pk: location?.pk || null,
+          location_name: location?.name || null,
+          location_address: location?.address || null,
+          location_city: location?.city || null,
           code,
           music_canonical_id,
           media_type,
