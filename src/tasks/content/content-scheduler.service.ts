@@ -66,7 +66,7 @@ export class ContentSchedulerService {
     }
   }
 
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronExpression.EVERY_10_MINUTES)
   async fetchReelsForNewWatchedUsers(): Promise<void> {
     this.logger.log(
       '🔄 Running scheduled task: Fetch reels for new watched users',
@@ -87,12 +87,19 @@ export class ContentSchedulerService {
     }
 
     for (const user of newWatchedUsers) {
-      await this.contentCollector.collectReels(user.username);
-      await this.supabase
-        .getClient()
-        .from('oriane_users')
-        .update({ first_fetched: new Date().toISOString() })
-        .eq('username', user.username);
+      try {
+        await this.contentCollector.collectReels(user.username);
+
+        await this.supabase
+          .getClient()
+          .from('oriane_users')
+          .update({ first_fetched: new Date().toISOString() })
+          .eq('username', user.username);
+      } catch (error) {
+        this.logger.error(
+          `❌ Error fetching reels for ${user.username}: ${error.message}`,
+        );
+      }
     }
   }
 }

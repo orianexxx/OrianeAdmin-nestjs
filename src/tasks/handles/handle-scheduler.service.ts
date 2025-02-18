@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../../database/supabase.service';
 import { ProfileCollectorService } from '../profile/profileCollector.service';
 import { retry } from '../../utils';
-import { Cron } from '@nestjs/schedule';
+import { Cron, CronExpression } from '@nestjs/schedule';
 
 @Injectable()
 export class HandleSchedulerService {
@@ -23,7 +23,7 @@ export class HandleSchedulerService {
   //return nextCheckDate.toISOString();
   //}
 
-  @Cron('*/5 * * * *')
+  @Cron(CronExpression.EVERY_10_SECONDS)
   async scheduleNewProfiles(): Promise<void> {
     this.logger.log('🔄 Checking for new profiles to collect...');
 
@@ -81,6 +81,7 @@ export class HandleSchedulerService {
     }
   }
 
+  @Cron(CronExpression.EVERY_30_SECONDS)
   async scheduleHandles(): Promise<void> {
     const now = new Date();
 

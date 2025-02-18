@@ -51,7 +51,7 @@ export class ContentCollectorService {
       await this.supabase
         .getClient()
         .from('oriane_users')
-        .update({ last_cursor: nextPageId || null })
+        .update({ first_fetched: new Date().toISOString() })
         .eq('username', username);
 
       if (nextPageId && this.shouldContinueFetching(reels)) {
@@ -91,7 +91,7 @@ export class ContentCollectorService {
         reshare_count,
         owner_pk,
         owner_id,
-        username: owner_username,
+        username,
         full_name: owner_full_name,
         is_verified: owner_is_verified,
         is_private: owner_is_private,
@@ -134,15 +134,15 @@ export class ContentCollectorService {
         .getClient()
         .from('insta_profiles')
         .select('user_id')
-        .eq('username', owner_username)
+        .eq('username', media.user?.username)
         .single();
 
       if (profileError || !profile) {
-        console.error(`⚠️ User_id from ${owner_username} handle not found.`);
+        console.error(`⚠️ User_id from ${username} handle not found.`);
         return;
       }
 
-      const user_id = profile.user_id;
+      const user_id = media.user.pk;
 
       const { data: existingReel } = await this.supabase
         .getClient()
@@ -203,7 +203,6 @@ export class ContentCollectorService {
           reshare_count,
           owner_pk,
           owner_id,
-          owner_username,
           owner_full_name,
           owner_is_verified,
           owner_is_private,
