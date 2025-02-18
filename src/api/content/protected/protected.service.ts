@@ -192,13 +192,13 @@ export class ProtectedContentService {
       }
 
       const updatedMonitorizedBy = [
-        ...new Set([...existingWatched.monitorized_by, username]),
+        ...new Set([...(existingWatched.monitorized_by || []), username]),
       ];
 
       const { error: updateError } = await supabase
         .from('watched_content')
         .update({ is_monitorized: true, monitorized_by: updatedMonitorizedBy })
-        .eq('media_id', mediaId);
+        .eq('code', code);
 
       if (updateError) {
         throw new Error(
