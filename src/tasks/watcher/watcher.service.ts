@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { type AxiosResponse } from 'axios';
 import { firstValueFrom } from 'rxjs';
@@ -42,7 +42,7 @@ export class WatcherService {
    *   5. If the API returns an error, store the error in ai_errors.
    *   6. Otherwise, store the result in ai_results.
    */
-  @Cron('0 * * * *', { timeZone: 'UTC' })
+  @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async handleCron() {
     try {
       const { data: protectedContent, error: protectedError } =
