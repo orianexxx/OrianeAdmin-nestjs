@@ -43,7 +43,7 @@ export class ContentSchedulerService {
     const { data: reactivatedUsers, error } = await this.supabase
       .getClient()
       .from('oriane_users')
-      .select('username, last_checked')
+      .select('username, last_cursor')
       .eq('is_watched', true)
       .eq('is_deactivated', false);
 
@@ -55,7 +55,7 @@ export class ContentSchedulerService {
     }
 
     for (const user of reactivatedUsers) {
-      const deactivationDate = new Date(user.last_checked);
+      const deactivationDate = new Date(user.last_cursor);
       const sixMonthsAgo = new Date();
       sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
 
@@ -77,7 +77,7 @@ export class ContentSchedulerService {
       .from('oriane_users')
       .select('username')
       .eq('is_watched', true)
-      .is('last_checked', null);
+      .is('first_fetched', null);
 
     if (error) {
       this.logger.error(
@@ -91,7 +91,7 @@ export class ContentSchedulerService {
       await this.supabase
         .getClient()
         .from('oriane_users')
-        .update({ last_checked: new Date().toISOString() })
+        .update({ first_fetched: new Date().toISOString() })
         .eq('username', user.username);
     }
   }
