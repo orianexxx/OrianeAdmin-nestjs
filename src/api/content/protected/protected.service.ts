@@ -197,7 +197,11 @@ export class ProtectedContentService {
 
       const { error: updateError } = await supabase
         .from('watched_content')
-        .update({ is_monitorized: true, monitorized_by: updatedMonitorizedBy })
+        .update({
+          is_monitorized: true,
+          monitorized_by: updatedMonitorizedBy,
+          updated_at: new Date().toISOString(),
+        })
         .eq('code', code);
 
       if (updateError) {

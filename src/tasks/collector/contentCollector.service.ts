@@ -158,7 +158,7 @@ export class ContentCollectorService {
         await this.supabase
           .getClient()
           .from('watched_content')
-          .update({ last_updated: new Date().toISOString() })
+          .update({ updated_at: new Date().toISOString() })
           .eq('id', existingReel.id);
         return;
       }
@@ -193,6 +193,7 @@ export class ContentCollectorService {
           video_url,
           caption: caption?.text || '',
           created_at,
+          updated_at: new Date().toISOString(),
           like_count,
           comment_count,
           play_count,
@@ -229,7 +230,6 @@ export class ContentCollectorService {
           scrubber_spritesheet_info_candidates,
           coauthor_producers,
           user_id,
-          last_updated: new Date().toISOString(),
         });
 
       if (error) {
