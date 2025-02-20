@@ -4,9 +4,15 @@ import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { proxyInstagram } from './proxy';
 import * as dotenv from 'dotenv';
+import * as crypto from 'crypto';
 import * as express from 'express';
 
 dotenv.config();
+
+if (!globalThis.crypto) {
+  globalThis.crypto = crypto.webcrypto as unknown as Crypto;
+}
+
 export const AI_SERVER = process.env.AI_SERVER || '';
 export const BASE_PATH = process.env.BASE_PATH || '/';
 const CORS_FRONT = process.env.CORS_FRONT || 'http://localhost:3000';
