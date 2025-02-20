@@ -14,7 +14,6 @@ export class SupabaseStrategy extends PassportStrategy(
       supabaseUrl: process.env.SUPABASE_URL,
       supabaseKey: process.env.SUPABASE_KEY,
       supabaseOptions: { auth: { persistSession: false } },
-      supabaseJwtSecret: process.env.SUPABASE_JWT_SECRET,
       extractor: ExtractJwt.fromAuthHeaderAsBearerToken(),
     });
   }
