@@ -172,7 +172,7 @@ export class ProtectedContentService {
       mediaId,
     );
     console.log('🔴 Error en la consulta:', watchedError);
-    console.log('🟠 Watched Content Fetch Result:', existingWatched); // 🟢 Verificar si encuentra el contenido
+    console.log('🟠 Watched Content Fetch Result:', existingWatched);
 
     if (watchedError && watchedError.code !== 'PGRST116') {
       console.error(

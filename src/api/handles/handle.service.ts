@@ -32,18 +32,16 @@ export class HandleService {
       `📄 Processing file: ${file.originalname}, size: ${file.size} bytes.`,
     );
 
-    // Convertimos el buffer a texto para parsearlo
     const fileContent = file.buffer.toString('utf-8');
 
     return new Promise((resolve, reject) => {
       Papa.parse(fileContent, {
-        header: false, // No tiene encabezado
+        header: false,
         skipEmptyLines: true,
         complete: async (result) => {
           console.log('✅ CSV parsed successfully. Rows:', result.data.length);
 
-          const usernames = result.data.flat(); // Transformamos en array plano
-
+          const usernames = result.data.flat();
           console.log('🔹 Extracted usernames:', usernames);
 
           setImmediate(() => {
