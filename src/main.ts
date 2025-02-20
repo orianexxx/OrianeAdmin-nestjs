@@ -4,6 +4,7 @@ import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { proxyInstagram } from './proxy';
 import * as dotenv from 'dotenv';
+import * as express from 'express';
 
 dotenv.config();
 export const AI_SERVER = process.env.AI_SERVER || '';
@@ -36,6 +37,9 @@ async function bootstrap() {
   });
 
   app.useGlobalPipes(new ValidationPipe());
+
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
   proxyInstagram(app);
 

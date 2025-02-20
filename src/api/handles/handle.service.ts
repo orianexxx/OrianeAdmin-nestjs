@@ -2,6 +2,7 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { SupabaseService } from '../../database/supabase.service';
 import { ProfileCollectorService } from '../../tasks/profile/profileCollector.service';
+import * as Papa from 'papaparse';
 
 @Injectable()
 export class HandleService {
@@ -17,6 +18,70 @@ export class HandleService {
     const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
     return nextMonth.toISOString();
   }
+  async uploadCSV(file: Express.Multer.File): Promise<any> {
+    console.log(
+      '📥 Received file in service:',
+      file ? file.originalname : 'No file',
+    );
+
+    if (!file) {
+      throw new HttpException('No file uploaded', HttpStatus.BAD_REQUEST);
+    }
+
+    console.log(
+      `📄 Processing file: ${file.originalname}, size: ${file.size} bytes.`,
+    );
+
+    // Convertimos el buffer a texto para parsearlo
+    const fileContent = file.buffer.toString('utf-8');
+
+    return new Promise((resolve, reject) => {
+      Papa.parse(fileContent, {
+        header: false, // No tiene encabezado
+        skipEmptyLines: true,
+        complete: async (result) => {
+          console.log('✅ CSV parsed successfully. Rows:', result.data.length);
+
+          const usernames = result.data.flat(); // Transformamos en array plano
+
+          console.log('🔹 Extracted usernames:', usernames);
+
+          setImmediate(() => {
+            this.processUsernames(usernames.map(String));
+          });
+
+          resolve({
+            success: true,
+            message: 'CSV received. Processing started in background.',
+          });
+        },
+        error: (err) => {
+          this.logger.error(`❌ Error parsing CSV: ${err.message}`);
+          reject({ success: false, message: err.message });
+        },
+      });
+    });
+  }
+
+  async processUsernames(usernames: string[]) {
+    this.logger.log(
+      `🔄 Starting processing for ${usernames.length} usernames.`,
+    );
+
+    for (const username of usernames) {
+      try {
+        this.logger.log(`🟡 Processing username: ${username}`);
+        await this.addHandle(username, 43200, 'medium', 'dev', false, true);
+        this.logger.log(`✅ Successfully processed username: ${username}`);
+      } catch (error) {
+        this.logger.error(
+          `❌ Error processing ${username}: ${error.message || error}`,
+        );
+      }
+    }
+
+    this.logger.log('✅ Finished processing all usernames.');
+  }
 
   async addHandle(
     username: string,
@@ -26,8 +91,13 @@ export class HandleService {
     is_creator: boolean,
     is_watched: boolean,
   ): Promise<any> {
+    this.logger.log(
+      `🟡 Adding handle: ${username}, Priority: ${priority}, Env: ${environment}`,
+    );
+
     try {
       if (!username) {
+        this.logger.error('❌ Username is required.');
         throw new HttpException(
           'Username is required.',
           HttpStatus.BAD_REQUEST,
@@ -35,15 +105,9 @@ export class HandleService {
       }
 
       if (!['low', 'medium', 'high'].includes(priority)) {
+        this.logger.error(`❌ Invalid priority: ${priority}`);
         throw new HttpException(
           `Invalid priority value. Must be 'low', 'medium', or 'high'.`,
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-
-      if (typeof is_creator !== 'boolean') {
-        throw new HttpException(
-          'isCreator must be a boolean value.',
           HttpStatus.BAD_REQUEST,
         );
       }
@@ -55,6 +119,9 @@ export class HandleService {
         .eq('username', username);
 
       if (fetchError) {
+        this.logger.error(
+          `❌ Database error checking existing handles: ${fetchError.message}`,
+        );
         throw new HttpException(
           `Database error while checking existing handles: ${fetchError.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
@@ -62,6 +129,7 @@ export class HandleService {
       }
 
       if (existingHandles && existingHandles.length > 0) {
+        this.logger.warn(`⚠️ Username '${username}' already exists.`);
         throw new HttpException(
           `The username '${username}' already exists in the database.`,
           HttpStatus.CONFLICT,
@@ -90,6 +158,7 @@ export class HandleService {
         .single();
 
       if (saveError) {
+        this.logger.error(`❌ Failed to save handle: ${saveError.message}`);
         throw new HttpException(
           `Failed to save handle: ${saveError.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
@@ -99,16 +168,17 @@ export class HandleService {
       this.logger.log(
         `✅ User '${username}' added. Profile collection will be scheduled.`,
       );
-
       return {
         message: `User '${username}' has been successfully added. Profile collection will be scheduled.`,
         data,
       };
     } catch (error) {
+      this.logger.error(
+        `❌ Unexpected error adding handle '${username}': ${error.message || error}`,
+      );
       if (error instanceof HttpException) {
         throw error;
       }
-
       throw new HttpException(
         `Unexpected error: ${error.message || 'Unknown error occurred.'}`,
         HttpStatus.INTERNAL_SERVER_ERROR,

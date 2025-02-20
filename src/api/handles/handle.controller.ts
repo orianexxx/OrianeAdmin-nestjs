@@ -8,13 +8,19 @@ import {
   HttpException,
   HttpStatus,
   BadRequestException,
+  UseInterceptors,
+  UploadedFile,
+  Logger,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { HandleService } from '../../api/handles/handle.service';
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
+import { FileLoggingInterceptor } from '../../middleware/file-logging.interceptor';
 
 @ApiTags('Oriane Users')
 @Controller('handles')
 export class HandleController {
+  private readonly logger = new Logger(HandleController.name);
   constructor(private readonly handleService: HandleService) {}
 
   @Post('add')
@@ -62,6 +68,29 @@ export class HandleController {
       isCreator,
       isWatched,
     );
+  }
+  @Post('upload')
+  @ApiOperation({ summary: 'Upload a CSV file with usernames' })
+  @ApiResponse({
+    status: 200,
+    description: 'CSV successfully processed.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid file or processing error.',
+  })
+  @UseInterceptors(FileInterceptor('file'), FileLoggingInterceptor)
+  async uploadCSV(@UploadedFile() file: Express.Multer.File): Promise<any> {
+    this.logger.log(
+      `📥 Received file in controller: ${file?.originalname || 'No file received'}`,
+    );
+
+    if (!file) {
+      this.logger.error('❌ No file uploaded');
+      throw new HttpException('No file uploaded', HttpStatus.BAD_REQUEST);
+    }
+
+    return this.handleService.uploadCSV(file);
   }
 
   @Patch('update')
