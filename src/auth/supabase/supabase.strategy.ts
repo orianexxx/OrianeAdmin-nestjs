@@ -37,6 +37,7 @@ export class SupabaseStrategy extends PassportStrategy(
       return data.user;
     } catch (err) {
       throw err;
+      console.log(err);
     }
   }
 }
