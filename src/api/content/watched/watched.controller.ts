@@ -9,6 +9,7 @@ import {
   BadRequestException,
   HttpStatus,
   Logger,
+  Query,
 } from '@nestjs/common';
 import { WatchedContentService } from './watched.service';
 
@@ -19,12 +20,22 @@ export class WatchedContentController {
   constructor(private readonly watchedContentService: WatchedContentService) {}
 
   @Get('/all')
-  async getAllWatchedContent() {
+  async getAllWatchedContentPaginated(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+  ) {
     try {
-      return await this.watchedContentService.getAllWatchedContent();
+      const pageNumber = page ? parseInt(page, 10) : 1;
+      const limitNumber = limit ? parseInt(limit, 10) : 50;
+      return await this.watchedContentService.getCombinedContent(
+        pageNumber,
+        limitNumber,
+        search,
+      );
     } catch (error) {
       throw new HttpException(
-        `Error fetching protected content: ${error.message}`,
+        `Error fetching watched content: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }

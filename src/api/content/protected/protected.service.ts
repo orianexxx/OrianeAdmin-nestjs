@@ -11,17 +11,48 @@ export class ProtectedContentService {
     private readonly hikerApiService: HikerApiClientService,
   ) {}
 
-  async getAllProtectedContent(): Promise<any[]> {
+  async getCombinedProtectedContent(
+    page: number,
+    limit: number,
+    search?: string,
+  ): Promise<{ data: any[]; totalCount: number; totalPages: number }> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('protected_content')
-      .select('*');
+    const start = (page - 1) * limit;
+    const end = start + limit - 1;
 
-    if (error) {
-      throw new Error(`Error fetching all protected content: ${error.message}`);
+    let query = supabase
+      .from('protected_content')
+      .select(
+        'id, media_id, username, code, is_watched, thumbnail_url, caption, ig_play_count, protected_by, created_at',
+        { count: 'estimated' }, // 🔹 Usa 'estimated' en lugar de 'exact'
+      )
+      .range(start, end)
+      .order('created_at', { ascending: false });
+
+    if (search && search.trim() !== '') {
+      query = query.ilike('username', `%${search}%`);
     }
 
-    return data;
+    const { data, error } = await query;
+    if (error) {
+      throw new Error(`Error fetching protected content: ${error.message}`);
+    }
+
+    // 🔹 Consulta separada para contar registros
+    const { count, error: countError } = await supabase
+      .from('protected_content')
+      .select('*', { count: 'estimated', head: true });
+
+    if (countError) {
+      throw new Error(
+        `Error counting protected content: ${countError.message}`,
+      );
+    }
+
+    const totalCount = count || 0;
+    const totalPages = totalCount ? Math.ceil(totalCount / limit) : 0;
+
+    return { data: data || [], totalCount, totalPages };
   }
 
   async getAllProtectedContentById(

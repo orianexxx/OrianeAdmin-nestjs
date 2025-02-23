@@ -21,12 +21,22 @@ export class ProtectedContentController {
   constructor(private readonly contentService: ProtectedContentService) {}
 
   @Get('/all')
-  async getAllProtectedContent() {
+  async getAllProtectedContentPaginated(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+  ) {
     try {
-      return await this.contentService.getAllProtectedContent();
+      const pageNumber = page ? parseInt(page, 10) : 1;
+      const limitNumber = limit ? parseInt(limit, 10) : 50;
+      return await this.contentService.getCombinedProtectedContent(
+        pageNumber,
+        limitNumber,
+        search,
+      );
     } catch (error) {
       throw new HttpException(
-        `Error fetching protected content: ${error.message}`,
+        `Error fetching watched content: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }

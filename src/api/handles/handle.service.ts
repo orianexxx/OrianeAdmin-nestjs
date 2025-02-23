@@ -301,8 +301,13 @@ export class HandleService {
 
     return data;
   }
-
-  async listHandles(environment: string): Promise<any[]> {
+  async listHandles(
+    environment: string,
+    page: number,
+    limit: number,
+    search?: string,
+    type?: 'users' | 'watched',
+  ): Promise<{ data: any[]; totalCount: number; totalPages: number }> {
     if (!environment) {
       throw new HttpException(
         'Environment is required.',
@@ -310,16 +315,28 @@ export class HandleService {
       );
     }
 
-    const { data, error } = await this.supabase
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeRowsPerPage = Math.max(10, Number(limit) || 50);
+    const start = (safePage - 1) * safeRowsPerPage;
+    const end = start + safeRowsPerPage - 1;
+
+    let query = this.supabase
       .getClient()
       .from('oriane_users')
-      .select(
-        `
-        *,
-        insta_profiles (id, username)
-      `,
-      )
-      .eq('environment', environment);
+      .select('*', { count: 'exact' })
+      .eq('environment', environment)
+      .range(start, end);
+
+    if (type === 'users') {
+      query = query.eq('is_creator', true);
+    } else if (type === 'watched') {
+      query = query.eq('is_watched', true);
+    }
+    if (search && search.trim() !== '') {
+      query = query.ilike('username', `%${search}%`);
+    }
+
+    const { data, error, count } = await query;
 
     if (error) {
       throw new HttpException(
@@ -328,7 +345,10 @@ export class HandleService {
       );
     }
 
-    return data;
+    const totalCount = count || 0;
+    const totalPages = totalCount ? Math.ceil(totalCount / limit) : 0;
+
+    return { data, totalCount, totalPages };
   }
 
   async getHandle(username: string): Promise<any[]> {

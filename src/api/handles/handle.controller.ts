@@ -207,15 +207,29 @@ export class HandleController {
       },
     },
   })
-  async listHandles(@Query('environment') environment: string): Promise<any[]> {
+  async listHandlesPaginated(
+    @Query('environment') environment: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('type') type?: 'users' | 'watched',
+  ): Promise<{ data: any[]; totalCount: number; totalPages: number }> {
     if (!environment) {
       throw new HttpException(
         'Environment query parameter is required.',
         HttpStatus.BAD_REQUEST,
       );
     }
+    const pageNumber = page ? parseInt(page, 10) : 1;
+    const limitNumber = limit ? parseInt(limit, 10) : 50;
 
-    return this.handleService.listHandles(environment);
+    return await this.handleService.listHandles(
+      environment,
+      pageNumber,
+      limitNumber,
+      search,
+      type,
+    );
   }
 
   @Get('get')

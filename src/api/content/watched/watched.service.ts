@@ -13,15 +13,46 @@ export class WatchedContentService {
     private readonly contentScheduler: ContentSchedulerService,
   ) {}
 
-  async getAllWatchedContent(): Promise<any[]> {
+  async getCombinedContent(
+    page: number,
+    limit: number,
+    search?: string,
+  ): Promise<{ data: any[]; totalCount: number; totalPages: number }> {
     const supabase = this.supabase.getClient();
-    const { data, error } = await supabase.from('watched_content').select('*');
+    const start = (page - 1) * limit;
+    const end = start + limit - 1;
 
-    if (error) {
-      throw new Error(`Error fetching all watched content: ${error.message}`);
+    let query = supabase
+      .from('watched_content')
+      .select(
+        'id, media_id, username, code, is_monitorized, thumbnail_url, caption, ig_play_count, monitorized_by, created_at',
+        { count: 'estimated' }, // 🔹 Usa 'estimated' en lugar de 'exact'
+      )
+      .range(start, end)
+      .order('created_at', { ascending: false });
+
+    if (search && search.trim() !== '') {
+      query = query.ilike('username', `%${search}%`);
     }
 
-    return data;
+    const { data, error } = await query;
+    if (error) {
+      throw new Error(`Error fetching combined content: ${error.message}`);
+    }
+
+    // 🔹 Consulta separada para contar registros
+    const { count, error: countError } = await supabase
+      .from('watched_content')
+      .select('*', { count: 'estimated', head: true });
+
+    if (countError) {
+      throw new Error(`Error counting content: ${countError.message}`);
+    }
+
+    const totalCount = count || 0;
+    const totalPages = totalCount ? Math.ceil(totalCount / limit) : 0;
+
+    return { data: data || [], totalCount, totalPages };
   }
 
   async updateWatchedContentById(id: string, content: any): Promise<any> {
