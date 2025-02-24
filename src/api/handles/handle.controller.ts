@@ -189,44 +189,33 @@ export class HandleController {
     return this.handleService.activateHandle(id);
   }
 
-  @Get('list')
-  @ApiOperation({ summary: 'List all handles' })
-  @ApiResponse({
-    status: 200,
-    description: 'Return a list of handles.',
-    schema: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          username: { type: 'string', example: 'john_doe' },
-          priority: { type: 'string', example: 'low' },
-          environment: { type: 'string', example: 'production' },
-          is_creator: { type: 'boolean', example: true },
-        },
-      },
-    },
-  })
+  @Get('paginated')
   async listHandlesPaginated(
     @Query('environment') environment: string,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
+    @Query('limit') limit: string,
+    @Query('prev') prev?: string,
+    @Query('next') next?: string,
     @Query('search') search?: string,
     @Query('type') type?: 'users' | 'watched',
-  ): Promise<{ data: any[]; totalCount: number; totalPages: number }> {
+  ): Promise<{
+    data: any[];
+    nextCursor: string | null;
+    prevCursor: string | null;
+  }> {
     if (!environment) {
       throw new HttpException(
         'Environment query parameter is required.',
         HttpStatus.BAD_REQUEST,
       );
     }
-    const pageNumber = page ? parseInt(page, 10) : 1;
+
     const limitNumber = limit ? parseInt(limit, 10) : 50;
 
     return await this.handleService.listHandles(
       environment,
-      pageNumber,
       limitNumber,
+      prev,
+      next,
       search,
       type,
     );

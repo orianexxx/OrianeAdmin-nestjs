@@ -66,7 +66,7 @@ export class ContentSchedulerService {
     }
   }
 
-  @Cron(CronExpression.EVERY_30_MINUTES)
+  @Cron(CronExpression.EVERY_WEEKEND)
   async fetchReelsForNewWatchedUsers(): Promise<void> {
     this.logger.log(
       '🔄 Running scheduled task: Fetch reels for new watched users',

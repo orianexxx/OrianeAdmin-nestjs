@@ -22,16 +22,21 @@ export class ProtectedContentController {
 
   @Get('/all')
   async getAllProtectedContentPaginated(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
+    @Query('limit') limit: string,
+    @Query('prev') prev?: string,
+    @Query('next') next?: string,
     @Query('search') search?: string,
-  ) {
+  ): Promise<{
+    data: any[];
+    nextCursor: string | null;
+    prevCursor: string | null;
+  }> {
     try {
-      const pageNumber = page ? parseInt(page, 10) : 1;
-      const limitNumber = limit ? parseInt(limit, 10) : 50;
-      return await this.contentService.getCombinedProtectedContent(
-        pageNumber,
+      const limitNumber = limit ? parseInt(limit, 10) : 25;
+      return await this.contentService.getProtectedContent(
         limitNumber,
+        prev,
+        next,
         search,
       );
     } catch (error) {

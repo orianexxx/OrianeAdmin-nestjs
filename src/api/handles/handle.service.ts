@@ -303,11 +303,16 @@ export class HandleService {
   }
   async listHandles(
     environment: string,
-    page: number,
     limit: number,
+    prev?: string,
+    next?: string,
     search?: string,
     type?: 'users' | 'watched',
-  ): Promise<{ data: any[]; totalCount: number; totalPages: number }> {
+  ): Promise<{
+    data: any[];
+    nextCursor: string | null;
+    prevCursor: string | null;
+  }> {
     if (!environment) {
       throw new HttpException(
         'Environment is required.',
@@ -315,28 +320,35 @@ export class HandleService {
       );
     }
 
-    const safePage = Math.max(1, Number(page) || 1);
-    const safeRowsPerPage = Math.max(10, Number(limit) || 50);
-    const start = (safePage - 1) * safeRowsPerPage;
-    const end = start + safeRowsPerPage - 1;
+    const safeLimit = Math.max(10, Number(limit) || 50);
 
     let query = this.supabase
       .getClient()
       .from('oriane_users')
-      .select('*', { count: 'exact' })
+      .select('*')
       .eq('environment', environment)
-      .range(start, end);
+      .order('id', { ascending: false })
+      .limit(safeLimit);
 
     if (type === 'users') {
       query = query.eq('is_creator', true);
     } else if (type === 'watched') {
       query = query.eq('is_watched', true);
     }
+
     if (search && search.trim() !== '') {
       query = query.ilike('username', `%${search}%`);
     }
 
-    const { data, error, count } = await query;
+    if (next) {
+      query = query.lt('id', next);
+    }
+
+    if (prev) {
+      query = query.gt('id', prev);
+    }
+
+    const { data, error } = await query;
 
     if (error) {
       throw new HttpException(
@@ -345,10 +357,10 @@ export class HandleService {
       );
     }
 
-    const totalCount = count || 0;
-    const totalPages = totalCount ? Math.ceil(totalCount / limit) : 0;
+    const nextCursor = data.length > 0 ? data[data.length - 1].id : null;
+    const prevCursor = data.length > 0 ? data[0].id : null;
 
-    return { data, totalCount, totalPages };
+    return { data, nextCursor, prevCursor };
   }
 
   async getHandle(username: string): Promise<any[]> {

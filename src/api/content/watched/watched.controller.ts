@@ -21,16 +21,21 @@ export class WatchedContentController {
 
   @Get('/all')
   async getAllWatchedContentPaginated(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
+    @Query('limit') limit: string,
+    @Query('prev') prev?: string,
+    @Query('next') next?: string,
     @Query('search') search?: string,
-  ) {
+  ): Promise<{
+    data: any[];
+    nextCursor: string | null;
+    prevCursor: string | null;
+  }> {
     try {
-      const pageNumber = page ? parseInt(page, 10) : 1;
-      const limitNumber = limit ? parseInt(limit, 10) : 50;
-      return await this.watchedContentService.getCombinedContent(
-        pageNumber,
+      const limitNumber = limit ? parseInt(limit, 10) : 25;
+      return await this.watchedContentService.getAllWatchedContent(
         limitNumber,
+        prev,
+        next,
         search,
       );
     } catch (error) {

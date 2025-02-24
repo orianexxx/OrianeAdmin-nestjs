@@ -11,48 +11,51 @@ export class ProtectedContentService {
     private readonly hikerApiService: HikerApiClientService,
   ) {}
 
-  async getCombinedProtectedContent(
-    page: number,
+  async getProtectedContent(
     limit: number,
+    prev?: string,
+    next?: string,
     search?: string,
-  ): Promise<{ data: any[]; totalCount: number; totalPages: number }> {
-    const supabase = this.db.getClient();
-    const start = (page - 1) * limit;
-    const end = start + limit - 1;
+  ): Promise<{
+    data: any[];
+    nextCursor: string | null;
+    prevCursor: string | null;
+  }> {
+    const safeLimit = Math.max(10, Number(limit) || 25);
 
-    let query = supabase
+    let query = this.db
+      .getClient()
       .from('protected_content')
       .select(
-        'id, media_id, username, code, is_watched, thumbnail_url, caption, ig_play_count, protected_by, created_at',
-        { count: 'estimated' }, // 🔹 Usa 'estimated' en lugar de 'exact'
+        'id, username, code, is_watched, thumbnail_url, caption, coauthor_producers, created_at, ig_play_count, protected_by, reshare_count, comment_count, like_count',
+        { count: 'estimated' },
       )
-      .range(start, end)
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(safeLimit);
 
     if (search && search.trim() !== '') {
       query = query.ilike('username', `%${search}%`);
     }
 
+    if (next) {
+      query = query.lt('created_at', next);
+    }
+
+    if (prev) {
+      query = query.gt('created_at', prev);
+    }
+
     const { data, error } = await query;
+
     if (error) {
-      throw new Error(`Error fetching protected content: ${error.message}`);
+      throw new Error(`Error fetching combined content: ${error.message}`);
     }
 
-    // 🔹 Consulta separada para contar registros
-    const { count, error: countError } = await supabase
-      .from('protected_content')
-      .select('*', { count: 'estimated', head: true });
+    const nextCursor =
+      data.length > 0 ? data[data.length - 1].created_at : null;
+    const prevCursor = data.length > 0 ? data[0].created_at : null;
 
-    if (countError) {
-      throw new Error(
-        `Error counting protected content: ${countError.message}`,
-      );
-    }
-
-    const totalCount = count || 0;
-    const totalPages = totalCount ? Math.ceil(totalCount / limit) : 0;
-
-    return { data: data || [], totalCount, totalPages };
+    return { data, nextCursor, prevCursor };
   }
 
   async getAllProtectedContentById(
