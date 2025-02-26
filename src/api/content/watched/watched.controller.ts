@@ -46,6 +46,18 @@ export class WatchedContentController {
     }
   }
 
+  @Get('/count')
+  async countWatchedContent() {
+    try {
+      return await this.watchedContentService.countWatchedContent();
+    } catch (error) {
+      throw new HttpException(
+        `Error fetching watched content: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
   @Get(':username')
   async getWatchedContent(@Param('username') username: string) {
     this.logger.log(`🔍 Fetching watched content for ${username}`);

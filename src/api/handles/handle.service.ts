@@ -319,16 +319,15 @@ export class HandleService {
         HttpStatus.BAD_REQUEST,
       );
     }
-
     const safeLimit = Math.max(10, Number(limit) || 50);
+    const initialRange = 0;
 
     let query = this.supabase
       .getClient()
       .from('oriane_users')
       .select('*')
       .eq('environment', environment)
-      .order('id', { ascending: false })
-      .limit(safeLimit);
+      .order('id', { ascending: false });
 
     if (type === 'users') {
       query = query.eq('is_creator', true);
@@ -340,13 +339,12 @@ export class HandleService {
       query = query.ilike('username', `%${search}%`);
     }
 
-    if (next) {
-      query = query.lt('id', next);
-    }
-
     if (prev) {
       query = query.gt('id', prev);
+    } else if (next) {
+      query = query.lt('id', next);
     }
+    query = query.range(initialRange, safeLimit - 1);
 
     const { data, error } = await query;
 
@@ -357,10 +355,31 @@ export class HandleService {
       );
     }
 
-    const nextCursor = data.length > 0 ? data[data.length - 1].id : null;
-    const prevCursor = data.length > 0 ? data[0].id : null;
+    if (prev) {
+      data.reverse();
+    }
 
-    return { data, nextCursor, prevCursor };
+    let isFirstPage = false;
+    if (initialRange === 0) {
+      isFirstPage = true;
+    }
+    const isLastPage = data.length < safeLimit;
+    const prevCursor = isFirstPage
+      ? null
+      : prev
+        ? data[data.length - 1]?.id
+        : data[0]?.id;
+    const nextCursor = isLastPage
+      ? null
+      : data.length > 0
+        ? data[data.length - 1]?.id
+        : null;
+
+    return {
+      data,
+      nextCursor,
+      prevCursor,
+    };
   }
 
   async getHandle(username: string): Promise<any[]> {

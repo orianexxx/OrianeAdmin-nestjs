@@ -20,6 +20,17 @@ import { ProtectedContentService } from './protected.service';
 export class ProtectedContentController {
   constructor(private readonly contentService: ProtectedContentService) {}
 
+  @Get('/count')
+  async countProtectedContent() {
+    try {
+      return await this.contentService.countProtectedContent();
+    } catch (error) {
+      throw new HttpException(
+        `Error fetching watched content: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
   @Get('/all')
   async getAllProtectedContentPaginated(
     @Query('limit') limit: string,

@@ -13,6 +13,20 @@ export class WatchedContentService {
     private readonly contentScheduler: ContentSchedulerService,
   ) {}
 
+  async countWatchedContent(): Promise<number> {
+    const supabase = this.supabase.getClient();
+    const { error, count } = await supabase
+      .from('watched_content')
+      .select('*', { count: 'exact', head: true });
+
+    if (error) {
+      throw new Error(`Error updating watched content: ${error.message}`);
+    }
+
+    const totalCount = count;
+
+    return totalCount;
+  }
   async getAllWatchedContent(
     limit: number,
     prev?: string,
@@ -29,35 +43,45 @@ export class WatchedContentService {
       .getClient()
       .from('watched_content')
       .select(
-        'id, username, coauthor_producers, code, is_monitorized, thumbnail_url, caption, created_at, ig_play_count, monitorized_by, reshare_count, comment_count, like_count',
-        { count: 'estimated' },
+        'id, username, coauthor_producers, updated_at, status, caption, code, is_monitorized, thumbnail_url, caption, created_at, ig_play_count, monitorized_by, reshare_count, comment_count, like_count',
       )
-      .order('created_at', { ascending: false })
-      .limit(safeLimit);
+      .order('created_at', { ascending: false });
 
     if (search && search.trim() !== '') {
       query = query.ilike('username', `%${search}%`);
     }
 
-    if (next) {
+    if (prev) {
+      query = query.gt('created_at', prev);
+    } else if (next) {
       query = query.lt('created_at', next);
     }
 
-    if (prev) {
-      query = query.gt('created_at', prev);
-    }
+    query = query.range(0, safeLimit - 1);
 
     const { data, error } = await query;
 
     if (error) {
-      throw new Error(`Error fetching combined content: ${error.message}`);
+      throw new HttpException(
+        `Failed to list handles: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
 
-    const nextCursor =
-      data.length > 0 ? data[data.length - 1].created_at : null;
-    const prevCursor = data.length > 0 ? data[0].created_at : null;
+    const isFirstPage = !prev && !next;
+    const isLastPage = data.length < safeLimit;
+    const prevCursor = isFirstPage
+      ? null
+      : data.length === 0
+        ? null
+        : data[0].created_at;
+    const nextCursor = isLastPage ? null : data[data.length - 1]?.created_at;
 
-    return { data, nextCursor, prevCursor };
+    return {
+      data,
+      nextCursor,
+      prevCursor,
+    };
   }
 
   async updateWatchedContentById(id: string, content: any): Promise<any> {
