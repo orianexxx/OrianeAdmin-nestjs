@@ -7,7 +7,6 @@ import {
   Patch,
   HttpException,
   HttpStatus,
-  BadRequestException,
   UseInterceptors,
   UploadedFile,
   Logger,
@@ -23,7 +22,7 @@ export class HandleController {
   private readonly logger = new Logger(HandleController.name);
   constructor(private readonly handleService: HandleService) {}
 
-  @Post('add')
+  @Post('add-user')
   @ApiOperation({ summary: 'Add a new user' })
   @ApiResponse({ status: 201, description: 'User successfully added.' })
   @ApiResponse({ status: 400, description: 'Invalid input.' })
@@ -37,37 +36,31 @@ export class HandleController {
         environment: { type: 'string', example: 'production' },
         is_creator: { type: 'boolean', example: true },
       },
-      required: [
-        'username',
-        'check_frequency',
-        'priority',
-        'environment',
-        'is_creator',
-      ],
+      required: ['username', 'priority', 'environment'],
     },
   })
-  async addHandle(
+  async addUser(
     @Body('username') username: string,
-    @Body('check_frequency') checkFrequency: number,
     @Body('priority') priority: string,
     @Body('environment') environment: string,
-    @Body('is_creator') isCreator: boolean,
-    @Body('is_watched') isWatched: boolean,
   ): Promise<any> {
-    if (!isCreator && !isWatched) {
-      throw new BadRequestException(
-        'Handle must be a creator, watched, or both.',
-      );
-    }
-
-    return this.handleService.addHandle(
-      username,
-      checkFrequency,
-      priority,
-      environment,
-      isCreator,
-      isWatched,
-    );
+    return this.handleService.addUser(username, priority, environment);
+  }
+  @Post('add-watched')
+  @ApiOperation({ summary: 'Add a new user' })
+  @ApiResponse({ status: 201, description: 'User successfully added.' })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        username: { type: 'string', example: 'john_doe' },
+      },
+      required: ['username', 'priority', 'environment'],
+    },
+  })
+  async addWatchedHandle(@Body('username') username: string): Promise<any> {
+    return this.handleService.addWatchedHandle(username);
   }
   @Post('upload')
   @ApiOperation({ summary: 'Upload a CSV file with usernames' })
@@ -187,6 +180,30 @@ export class HandleController {
   })
   async activateHandle(@Body('id') id: string): Promise<any> {
     return this.handleService.activateHandle(id);
+  }
+
+  @Get('/count-users')
+  async countUsers() {
+    try {
+      return await this.handleService.countUsers();
+    } catch (error) {
+      throw new HttpException(
+        `Error fetching watched content: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  @Get('/count-watched')
+  async countWatchedHandles() {
+    try {
+      return await this.handleService.countWatchedHandles();
+    } catch (error) {
+      throw new HttpException(
+        `Error fetching watched content: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
   @Get('paginated')

@@ -1,4 +1,4 @@
-import { Controller, Post, Query, Body } from '@nestjs/common';
+import { Controller, Post, Query } from '@nestjs/common';
 import { ProfileCollectorService } from './profileCollector.service';
 
 @Controller('profiles')
@@ -7,10 +7,7 @@ export class ProfileCollectorController {
     private readonly profileCollectorService: ProfileCollectorService,
   ) {}
   @Post('collect')
-  async collectUserProfile(
-    @Query('username') username: string,
-    @Body('is_creator') isCreator: boolean,
-  ) {
-    return this.profileCollectorService.collectProfile(username, isCreator);
+  async collectUserProfile(@Query('username') username: string) {
+    return this.profileCollectorService.collectProfile(username);
   }
 }

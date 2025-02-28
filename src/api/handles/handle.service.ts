@@ -1,17 +1,13 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { SupabaseService } from '../../database/supabase.service';
-import { ProfileCollectorService } from '../../tasks/profile/profileCollector.service';
 import * as Papa from 'papaparse';
 
 @Injectable()
 export class HandleService {
   private readonly logger = new Logger(HandleService.name);
 
-  constructor(
-    private readonly supabase: SupabaseService,
-    private readonly profileCollectorService: ProfileCollectorService,
-  ) {}
+  constructor(private readonly supabase: SupabaseService) {}
 
   private getNextMonthStart(): string {
     const now = new Date();
@@ -69,7 +65,7 @@ export class HandleService {
     for (const username of usernames) {
       try {
         this.logger.log(`🟡 Processing username: ${username}`);
-        await this.addHandle(username, 43200, 'medium', 'dev', false, true);
+        await this.addWatchedHandle(username);
         this.logger.log(`✅ Successfully processed username: ${username}`);
       } catch (error) {
         this.logger.error(
@@ -81,13 +77,10 @@ export class HandleService {
     this.logger.log('✅ Finished processing all usernames.');
   }
 
-  async addHandle(
+  async addUser(
     username: string,
-    check_frequency: number,
     priority: string,
     environment: string,
-    is_creator: boolean,
-    is_watched: boolean,
   ): Promise<any> {
     this.logger.log(
       `🟡 Adding handle: ${username}, Priority: ${priority}, Env: ${environment}`,
@@ -139,10 +132,9 @@ export class HandleService {
         .from('oriane_users')
         .insert({
           username,
-          check_frequency: check_frequency || 60,
+          check_frequency: 43200,
           priority: priority || 'medium',
-          is_creator: is_creator,
-          is_watched: is_watched,
+          is_creator: true,
           is_deactivated: false,
           state_error: false,
           account_status: 'Pending',
@@ -151,6 +143,93 @@ export class HandleService {
           last_checked: null,
           last_cursor: null,
           next_check_at: new Date().toISOString(),
+          created_at: new Date().toISOString(),
+          first_fetched: null,
+        })
+        .select()
+        .single();
+
+      if (saveError) {
+        this.logger.error(`❌ Failed to save handle: ${saveError.message}`);
+        throw new HttpException(
+          `Failed to save handle: ${saveError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      this.logger.log(
+        `✅ User '${username}' added. Profile collection will be scheduled.`,
+      );
+      return {
+        message: `User '${username}' has been successfully added. Profile collection will be scheduled.`,
+        data,
+      };
+    } catch (error) {
+      this.logger.error(
+        `❌ Unexpected error adding handle '${username}': ${error.message || error}`,
+      );
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      throw new HttpException(
+        `Unexpected error: ${error.message || 'Unknown error occurred.'}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  async addWatchedHandle(username: string): Promise<any> {
+    try {
+      if (!username) {
+        this.logger.error('❌ Username is required.');
+        throw new HttpException(
+          'Username is required.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      const { data: existingHandles, error: fetchError } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .select('username')
+        .eq('username', username);
+
+      if (fetchError) {
+        this.logger.error(
+          `❌ Database error checking existing handles: ${fetchError.message}`,
+        );
+        throw new HttpException(
+          `Database error while checking existing handles: ${fetchError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      if (existingHandles && existingHandles.length > 0) {
+        this.logger.warn(`⚠️ Username '${username}' already exists.`);
+        throw new HttpException(
+          `The username '${username}' already exists in the database.`,
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const { data, error: saveError } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .insert({
+          username,
+          check_frequency: 43200,
+          priority: 'medium',
+          is_watched: true,
+          is_deactivated: false,
+          state_error: false,
+          account_status: 'Pending',
+          error_message: '',
+          environment: 'dev',
+          last_checked: null,
+          last_cursor: null,
+          next_check_at: new Date().toISOString(),
+          created_at: new Date().toISOString(),
+          first_fetched: null,
         })
         .select()
         .single();
@@ -222,7 +301,6 @@ export class HandleService {
 
     const updatedData = {
       ...updates,
-      account_status: 'Checked',
       state_error: false,
       error_message: '',
     };
@@ -300,6 +378,38 @@ export class HandleService {
     }
 
     return data;
+  }
+
+  async countUsers(): Promise<number> {
+    const supabase = this.supabase.getClient();
+    const { error, count } = await supabase
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_creator', true);
+
+    if (error) {
+      throw new Error(`Error updating watched content: ${error.message}`);
+    }
+
+    const totalCount = count;
+
+    return totalCount;
+  }
+
+  async countWatchedHandles(): Promise<number> {
+    const supabase = this.supabase.getClient();
+    const { error, count } = await supabase
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true);
+
+    if (error) {
+      throw new Error(`Error updating watched content: ${error.message}`);
+    }
+
+    const totalCount = count;
+
+    return totalCount;
   }
   async listHandles(
     environment: string,

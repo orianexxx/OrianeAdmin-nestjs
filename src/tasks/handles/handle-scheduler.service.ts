@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../../database/supabase.service';
 import { ProfileCollectorService } from '../profile/profileCollector.service';
-import { retry } from '../../utils';
 import { Cron, CronExpression } from '@nestjs/schedule';
 
 @Injectable()
@@ -24,7 +23,7 @@ export class HandleSchedulerService {
   //}
 
   @Cron(CronExpression.EVERY_DAY_AT_1AM)
-  async scheduleHandles(): Promise<void> {
+  async scheduleHandles(): Promise<any> {
     const now = new Date();
 
     const { data: handlesDueForCheck, error } = await this.supabase
@@ -48,74 +47,8 @@ export class HandleSchedulerService {
     }
 
     for (const handle of handlesDueForCheck) {
-      if (handle.is_creator === undefined || handle.is_creator === null) {
-        this.logger.warn(
-          `Skipping handle ${handle.username} due to missing is_creator flag.`,
-        );
-        continue;
-      }
-
-      try {
-        const profile = await retry(() =>
-          this.profileCollectorService.collectProfile(
-            handle.username,
-            handle.is_creator,
-            handle.environment,
-          ),
-        );
-
-        if (!profile) {
-          await this.supabase
-            .getClient()
-            .from('oriane_users')
-            .update({
-              account_status: 'Error',
-              state_error: true,
-              error_message: `Failed to scrape this profile. ${handle.username} does not exist in Instagram database.`,
-            })
-            .eq('id', handle.id);
-
-          this.logger.warn(
-            `Failed to scrape profile for handle ${handle.username}
-            ${handle.username} does not exist in Instagram database.`,
-          );
-          continue;
-        }
-
-        // const nextCheckAt = this.calculateNextCheckAt(handle.check_frequency);
-
-        const { error: updateError } = await this.supabase
-          .getClient()
-          .from('oriane_users')
-          .update({
-            last_checked: now.toISOString(),
-            next_check_at: this.getNextMonthStart(),
-            account_status: 'Checked',
-            state_error: false,
-            error_message: '',
-          })
-          .eq('id', handle.id);
-
-        if (updateError) {
-          this.logger.error(
-            `Failed to update handle ${handle.username}: ${updateError.message}`,
-          );
-        }
-      } catch (err) {
-        await this.supabase
-          .getClient()
-          .from('oriane_users')
-          .update({
-            account_status: 'Error',
-            state_error: true,
-            error_message: err.message || 'Unknown error occurred',
-          })
-          .eq('id', handle.id);
-
-        this.logger.error(
-          `Error processing handle ${handle.username}: ${err.message}`,
-        );
-      }
+      const result = await this.processSingleUser(handle.username);
+      this.logger.log(result.message);
     }
 
     this.logger.log(
@@ -151,7 +84,6 @@ export class HandleSchedulerService {
     try {
       const profile = await this.profileCollectorService.collectProfile(
         user.username,
-        user.is_creator,
         user.environment,
       );
 
@@ -169,7 +101,7 @@ export class HandleSchedulerService {
         return {
           success: false,
           message: `Failed to scrape this profile.
-          ${username} does not exist in Instagram database.`,
+            ${username} does not exist in Instagram database.`,
         };
       }
 

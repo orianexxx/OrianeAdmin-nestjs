@@ -221,13 +221,9 @@ export class ProtectedContentService {
 
     const { data: existingWatched, error: watchedError } = await supabase
       .from('watched_content')
-      .select('*')
+      .select('id , code, monitorized_by, is_monitorized')
       .eq('code', code)
       .single();
-    console.log(
-      '🟠 Consulta SQL ejecutada: SELECT * FROM watched_content WHERE media_id =',
-      mediaId,
-    );
     console.log('🔴 Error en la consulta:', watchedError);
     console.log('🟠 Watched Content Fetch Result:', existingWatched);
 
