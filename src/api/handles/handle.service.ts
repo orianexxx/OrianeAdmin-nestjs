@@ -492,26 +492,29 @@ export class HandleService {
     };
   }
 
-  async getHandle(username: string): Promise<any[]> {
-    const { data, error } = await this.supabase
+  async getHandle(
+    environment: string,
+    user_type: 'users' | 'watched',
+    offset: number,
+    limit: number,
+    search?: string,
+  ) {
+    const { data, error, count } = await this.supabase
       .getClient()
       .from('oriane_users')
-      .select('*')
-      .eq('username', username)
-      .single();
+      .select('*', { count: 'exact' })
+      .eq('environment', environment)
+      .eq('is_creator', String(user_type === 'users').toUpperCase())
+      .eq('is_watched', String(user_type === 'watched').toUpperCase())
+      .range(offset, offset + limit - 1);
 
     if (error) {
-      if (error.code === 'PGRST116') {
-        throw new HttpException(
-          `User with username '${username}' not found.`,
-          HttpStatus.NOT_FOUND,
-        );
-      }
-      throw new HttpException(
-        `Failed to get handle: ${error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-    return data;
+
+    return {
+      data,
+      total: count,
+    };
   }
 }

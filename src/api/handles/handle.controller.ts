@@ -206,44 +206,16 @@ export class HandleController {
     }
   }
 
-  @Get('paginated')
-  async listHandlesPaginated(
-    @Query('environment') environment: string,
-    @Query('limit') limit: string,
-    @Query('prev') prev?: string,
-    @Query('next') next?: string,
-    @Query('search') search?: string,
-    @Query('type') type?: 'users' | 'watched',
-  ): Promise<{
-    data: any[];
-    nextCursor: string | null;
-    prevCursor: string | null;
-  }> {
-    if (!environment) {
-      throw new HttpException(
-        'Environment query parameter is required.',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    const limitNumber = limit ? parseInt(limit, 10) : 50;
-
-    return await this.handleService.listHandles(
-      environment,
-      limitNumber,
-      prev,
-      next,
-      search,
-      type,
-    );
-  }
-
   @Get('get')
-  async getHandle(@Query('username') username: string): Promise<any[]> {
-    if (!username) {
-      throw new HttpException('Username is required.', HttpStatus.BAD_REQUEST);
-    }
-
-    return this.handleService.getHandle(username);
+  @ApiOperation({ summary: 'Get handles with pagination' })
+  @ApiResponse({ status: 200, description: 'Handles retrieved successfully.' })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async getHandle(
+    @Query('enviroment') enviroment: string = 'dev',
+    @Query('user_type') user_type: 'users' | 'watched' = 'users',
+    @Query('offset') offset: number = 0,
+    @Query('limit') limit: number = 50,
+  ): Promise<{ data: any[]; total: number }> {
+    return this.handleService.getHandle(enviroment, user_type, +offset, +limit);
   }
 }

@@ -34,7 +34,7 @@ export class WatcherService {
   }
 
   /**
-   * This cron job runs every day at 02:00am UTC. It:
+   * This cron job runs every day at 03:00am UTC. It:
    *   1. Fetches all protected content and watched content.
    *   2. For each pair, builds a codeCombination.
    *   3. Checks if the combination exists in ai_results (skip if exists).
