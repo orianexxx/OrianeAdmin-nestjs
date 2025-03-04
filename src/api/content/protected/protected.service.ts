@@ -19,7 +19,7 @@ export class ProtectedContentService {
       )
       .order('created_at', { ascending: false });
 
-    if (search && search.trim() !== '') {
+    if (search) {
       query = query.ilike('username', `%${search}%`);
     }
 
