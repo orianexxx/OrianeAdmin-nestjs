@@ -499,22 +499,44 @@ export class HandleService {
     limit: number,
     search?: string,
   ) {
-    const { data, error, count } = await this.supabase
+    let query = this.supabase
       .getClient()
       .from('oriane_users')
       .select('*', { count: 'exact' })
-      .eq('environment', environment)
-      .eq('is_creator', String(user_type === 'users').toUpperCase())
-      .eq('is_watched', String(user_type === 'watched').toUpperCase())
-      .range(offset, offset + limit - 1);
+      .eq('environment', environment);
 
+    if (user_type === 'users') {
+      query = query.eq('is_creator', true);
+    }
+    if (user_type === 'watched') {
+      query = query.eq('is_watched', true);
+    }
+    if (search) {
+      query = query.ilike('username', `%${search}%`);
+    }
+
+    const { count, error: countError } = await query;
+    if (countError) {
+      throw new HttpException(
+        countError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    if (offset >= count) {
+      return { data: [], total: count };
+    }
+
+    query = query.range(offset, Math.min(offset + limit - 1, count - 1));
+
+    const { data, error } = await query;
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
     return {
       data,
-      total: count,
+      total: count ?? 0,
     };
   }
 }

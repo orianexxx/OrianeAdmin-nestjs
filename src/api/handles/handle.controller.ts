@@ -211,11 +211,25 @@ export class HandleController {
   @ApiResponse({ status: 200, description: 'Handles retrieved successfully.' })
   @ApiResponse({ status: 400, description: 'Invalid input.' })
   async getHandle(
-    @Query('enviroment') enviroment: string = 'dev',
+    @Query('environment') environment: string = 'dev',
     @Query('user_type') user_type: 'users' | 'watched' = 'users',
     @Query('offset') offset: number = 0,
     @Query('limit') limit: number = 50,
+    @Query('search') search?: string,
   ): Promise<{ data: any[]; total: number }> {
-    return this.handleService.getHandle(enviroment, user_type, +offset, +limit);
+    if (!environment) {
+      throw new HttpException(
+        'Environment is required.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    return this.handleService.getHandle(
+      environment,
+      user_type,
+      +offset,
+      +limit,
+      search,
+    );
   }
 }
