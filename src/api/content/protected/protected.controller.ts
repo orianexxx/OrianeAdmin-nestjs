@@ -20,42 +20,16 @@ import { ProtectedContentService } from './protected.service';
 export class ProtectedContentController {
   constructor(private readonly contentService: ProtectedContentService) {}
 
-  @Get('/count')
-  async countProtectedContent() {
-    try {
-      return await this.contentService.countProtectedContent();
-    } catch (error) {
-      throw new HttpException(
-        `Error fetching watched content: ${error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
   @Get('/all')
   async getAllProtectedContentPaginated(
-    @Query('limit') limit: string,
-    @Query('prev') prev?: string,
-    @Query('next') next?: string,
+    @Query('offset') offset: number = 0,
+    @Query('limit') limit: number = 25,
     @Query('search') search?: string,
   ): Promise<{
     data: any[];
-    nextCursor: string | null;
-    prevCursor: string | null;
+    total: number;
   }> {
-    try {
-      const limitNumber = limit ? parseInt(limit, 10) : 25;
-      return await this.contentService.getProtectedContent(
-        limitNumber,
-        prev,
-        next,
-        search,
-      );
-    } catch (error) {
-      throw new HttpException(
-        `Error fetching watched content: ${error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
+    return this.contentService.getProtectedContent(+offset, +limit, search);
   }
 
   @Get()

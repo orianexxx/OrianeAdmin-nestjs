@@ -10,32 +10,7 @@ export class ProtectedContentService {
     private readonly db: SupabaseService,
     private readonly hikerApiService: HikerApiClientService,
   ) {}
-  async countProtectedContent(): Promise<number> {
-    const supabase = this.db.getClient();
-    const { error, count } = await supabase
-      .from('protected_content')
-      .select('*', { count: 'exact', head: true });
-
-    if (error) {
-      throw new Error(`Error updating watched content: ${error.message}`);
-    }
-
-    const totalCount = count;
-
-    return totalCount;
-  }
-  async getProtectedContent(
-    limit: number,
-    prev?: string,
-    next?: string,
-    search?: string,
-  ): Promise<{
-    data: any[];
-    nextCursor: string | null;
-    prevCursor: string | null;
-  }> {
-    const safeLimit = Math.max(10, Number(limit) || 25);
-
+  async getProtectedContent(offset: number, limit: number, search?: string) {
     let query = this.db
       .getClient()
       .from('protected_content')
@@ -48,36 +23,28 @@ export class ProtectedContentService {
       query = query.ilike('username', `%${search}%`);
     }
 
-    if (prev) {
-      query = query.gt('created_at', prev);
-    } else if (next) {
-      query = query.lt('created_at', next);
-    }
-
-    query = query.range(0, safeLimit - 1);
-
-    const { data, error } = await query;
-
-    if (error) {
+    const { count, error: countError } = await query;
+    if (countError) {
       throw new HttpException(
-        `Failed to list handles: ${error.message}`,
+        countError.message,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
 
-    const isFirstPage = !prev && !next;
-    const isLastPage = data.length < safeLimit;
-    const prevCursor = isFirstPage
-      ? null
-      : data.length === 0
-        ? null
-        : data[0].created_at;
-    const nextCursor = isLastPage ? null : data[data.length - 1]?.created_at;
+    if (offset >= count) {
+      return { data: [], total: count };
+    }
+
+    query = query.range(offset, Math.min(offset + limit - 1, count - 1));
+
+    const { data, error } = await query;
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
 
     return {
       data,
-      nextCursor,
-      prevCursor,
+      total: count ?? 0,
     };
   }
 

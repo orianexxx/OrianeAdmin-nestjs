@@ -21,41 +21,18 @@ export class WatchedContentController {
 
   @Get('/all')
   async getAllWatchedContentPaginated(
-    @Query('limit') limit: string,
-    @Query('prev') prev?: string,
-    @Query('next') next?: string,
+    @Query('offset') offset: number = 0,
+    @Query('limit') limit: number = 25,
     @Query('search') search?: string,
   ): Promise<{
     data: any[];
-    nextCursor: string | null;
-    prevCursor: string | null;
+    total: number;
   }> {
-    try {
-      const limitNumber = limit ? parseInt(limit, 10) : 25;
-      return await this.watchedContentService.getAllWatchedContent(
-        limitNumber,
-        prev,
-        next,
-        search,
-      );
-    } catch (error) {
-      throw new HttpException(
-        `Error fetching watched content: ${error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
-  @Get('/count')
-  async countWatchedContent() {
-    try {
-      return await this.watchedContentService.countWatchedContent();
-    } catch (error) {
-      throw new HttpException(
-        `Error fetching watched content: ${error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
+    return this.watchedContentService.getAllWatchedContent(
+      +offset,
+      +limit,
+      search,
+    );
   }
 
   @Get(':username')

@@ -182,30 +182,6 @@ export class HandleController {
     return this.handleService.activateHandle(id);
   }
 
-  @Get('/count-users')
-  async countUsers() {
-    try {
-      return await this.handleService.countUsers();
-    } catch (error) {
-      throw new HttpException(
-        `Error fetching watched content: ${error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
-  @Get('/count-watched')
-  async countWatchedHandles() {
-    try {
-      return await this.handleService.countWatchedHandles();
-    } catch (error) {
-      throw new HttpException(
-        `Error fetching watched content: ${error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
   @Get('get')
   @ApiOperation({ summary: 'Get handles with pagination' })
   @ApiResponse({ status: 200, description: 'Handles retrieved successfully.' })
