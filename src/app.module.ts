@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, MiddlewareConsumer, RequestMethod } from '@nestjs/common';
 import { AuthModule } from './auth/auth.module';
 import { LoginModule } from './api/auth/login/login.module';
 import { LogoutModule } from './api/auth/logout/logout.module';
@@ -9,10 +9,16 @@ import { MatchedModule } from './api/content/matched/matched.module';
 import { TasksModule } from './tasks/tasks.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule } from '@nestjs/config';
+import { MulterModule } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import { LoggerMiddleware } from './middleware/logger.middleware';
 
 @Module({
   imports: [
     ScheduleModule.forRoot(),
+    MulterModule.register({
+      storage: memoryStorage(),
+    }),
     ConfigModule.forRoot({
       isGlobal: true,
     }),
@@ -26,4 +32,10 @@ import { ConfigModule } from '@nestjs/config';
     TasksModule,
   ],
 })
-export class AppModule {}
+export class AppModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer
+      .apply(LoggerMiddleware)
+      .forRoutes({ path: 'handles/upload', method: RequestMethod.POST });
+  }
+}

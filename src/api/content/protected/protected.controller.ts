@@ -11,6 +11,8 @@ import {
   BadRequestException,
   HttpException,
   HttpStatus,
+  HttpCode,
+  Response,
 } from '@nestjs/common';
 import { ProtectedContentService } from './protected.service';
 
@@ -18,13 +20,39 @@ import { ProtectedContentService } from './protected.service';
 export class ProtectedContentController {
   constructor(private readonly contentService: ProtectedContentService) {}
 
-  @Get('/all')
-  async getAllProtectedContent() {
+  @Get('/count')
+  async countProtectedContent() {
     try {
-      return await this.contentService.getAllProtectedContent();
+      return await this.contentService.countProtectedContent();
     } catch (error) {
       throw new HttpException(
-        `Error fetching protected content: ${error.message}`,
+        `Error fetching watched content: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+  @Get('/all')
+  async getAllProtectedContentPaginated(
+    @Query('limit') limit: string,
+    @Query('prev') prev?: string,
+    @Query('next') next?: string,
+    @Query('search') search?: string,
+  ): Promise<{
+    data: any[];
+    nextCursor: string | null;
+    prevCursor: string | null;
+  }> {
+    try {
+      const limitNumber = limit ? parseInt(limit, 10) : 25;
+      return await this.contentService.getProtectedContent(
+        limitNumber,
+        prev,
+        next,
+        search,
+      );
+    } catch (error) {
+      throw new HttpException(
+        `Error fetching watched content: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
@@ -40,14 +68,37 @@ export class ProtectedContentController {
   }
 
   @Post()
-  async createProtectedContent(@Body() content: any) {
-    if (!content || !content.user_id || !content.caption) {
-      throw new BadRequestException('Content must include user_id and caption');
-    }
-
-    return await this.contentService.createProtectedContent(content);
+  async addProtectedContent(
+    @Body() body: { url: string; username: string; environment: string },
+  ) {
+    return this.contentService.addProtectedContent(body.url, body.username);
   }
 
+  @Post('update-thumbnails')
+  @HttpCode(HttpStatus.OK)
+  async updateThumbnailsManually(): Promise<{ message: string }> {
+    await this.contentService.updateThumbnails();
+    return { message: 'Thumbnails updated successfully' };
+  }
+  @Post('test-add')
+  async testAddProtectedContent(
+    @Query('url') url: string,
+    @Query('username') username: string,
+    @Response() res,
+  ) {
+    try {
+      const result = await this.contentService.addProtectedContent(
+        url,
+        username,
+      );
+      return res.status(HttpStatus.OK).json({ success: true, result });
+    } catch (error) {
+      console.error('🔴 Error en testAddProtectedContent:', error);
+      return res
+        .status(HttpStatus.INTERNAL_SERVER_ERROR)
+        .json({ success: false, error: error.message });
+    }
+  }
   @Put(':id')
   async updateProtectedContent(
     @Param('media_id') mediaId: string,

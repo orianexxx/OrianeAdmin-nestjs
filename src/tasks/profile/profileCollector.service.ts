@@ -1,7 +1,6 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { HikerApiClientService } from '../../api/hiker-api-client/hikerApiClient.service';
 import { SupabaseService } from '../../database/supabase.service';
-import { retry } from '../../utils';
 import { EngagementService } from '../engagement/engagement.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { JobManagerService } from '../../api/logs/log-manager.service';
@@ -36,7 +35,6 @@ export class ProfileCollectorService {
 
   async collectProfile(
     username: string,
-    isCreator: boolean,
     environment: string = 'production',
   ): Promise<boolean> {
     this.logger.log(`Starting profile collection for ${username}`);
@@ -48,9 +46,8 @@ export class ProfileCollectorService {
     );
 
     try {
-      const userProfileResponse = await this.circuitBreaker.execute(() =>
-        retry(() => this.hikerApiClient.getUserByUsername(username)),
-      );
+      const userProfileResponse =
+        await this.hikerApiClient.getUserByUsername(username);
 
       const userProfile = userProfileResponse?.user;
 

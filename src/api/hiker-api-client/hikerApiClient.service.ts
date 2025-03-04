@@ -51,13 +51,15 @@ export class HikerApiClientService {
     );
   }
 
-  async getUserByUsername(username: string): Promise<HikerUserProfile> {
+  async getUserByUsername(username: string) {
     try {
-      const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/user/by/username`, {
-          params: { username },
+      const params: Record<string, string> = { username: username };
+      const response = await this.httpService.axiosRef.get(
+        `${this.baseUrl}/v2/user/by/username`,
+        {
+          params,
           headers: { 'x-access-key': this.apiKey },
-        }),
+        },
       );
       return response.data;
     } catch (error) {
@@ -162,11 +164,11 @@ export class HikerApiClientService {
       await this.handleApiError(error, 'getUserFollowing');
     }
   }
-  async getMediaById(mediaId: string) {
+  async getMediaById(id: string) {
     try {
       const response = await firstValueFrom(
         this.httpService.get(`${this.baseUrl}/v2/media/info/by/id`, {
-          params: { mediaId: mediaId },
+          params: { id: id },
           headers: { 'x-access-key': this.apiKey },
         }),
       );

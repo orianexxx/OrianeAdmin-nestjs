@@ -7,17 +7,22 @@ import {
   Patch,
   HttpException,
   HttpStatus,
-  BadRequestException,
+  UseInterceptors,
+  UploadedFile,
+  Logger,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { HandleService } from '../../api/handles/handle.service';
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
+import { FileLoggingInterceptor } from '../../middleware/file-logging.interceptor';
 
 @ApiTags('Oriane Users')
 @Controller('handles')
 export class HandleController {
+  private readonly logger = new Logger(HandleController.name);
   constructor(private readonly handleService: HandleService) {}
 
-  @Post('add')
+  @Post('add-user')
   @ApiOperation({ summary: 'Add a new user' })
   @ApiResponse({ status: 201, description: 'User successfully added.' })
   @ApiResponse({ status: 400, description: 'Invalid input.' })
@@ -31,37 +36,54 @@ export class HandleController {
         environment: { type: 'string', example: 'production' },
         is_creator: { type: 'boolean', example: true },
       },
-      required: [
-        'username',
-        'check_frequency',
-        'priority',
-        'environment',
-        'is_creator',
-      ],
+      required: ['username', 'priority', 'environment'],
     },
   })
-  async addHandle(
+  async addUser(
     @Body('username') username: string,
-    @Body('check_frequency') checkFrequency: number,
     @Body('priority') priority: string,
     @Body('environment') environment: string,
-    @Body('is_creator') isCreator: boolean,
-    @Body('is_watched') isWatched: boolean,
   ): Promise<any> {
-    if (!isCreator && !isWatched) {
-      throw new BadRequestException(
-        'Handle must be a creator, watched, or both.',
-      );
+    return this.handleService.addUser(username, priority, environment);
+  }
+  @Post('add-watched')
+  @ApiOperation({ summary: 'Add a new user' })
+  @ApiResponse({ status: 201, description: 'User successfully added.' })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        username: { type: 'string', example: 'john_doe' },
+      },
+      required: ['username', 'priority', 'environment'],
+    },
+  })
+  async addWatchedHandle(@Body('username') username: string): Promise<any> {
+    return this.handleService.addWatchedHandle(username);
+  }
+  @Post('upload')
+  @ApiOperation({ summary: 'Upload a CSV file with usernames' })
+  @ApiResponse({
+    status: 200,
+    description: 'CSV successfully processed.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid file or processing error.',
+  })
+  @UseInterceptors(FileInterceptor('file'), FileLoggingInterceptor)
+  async uploadCSV(@UploadedFile() file: Express.Multer.File): Promise<any> {
+    this.logger.log(
+      `📥 Received file in controller: ${file?.originalname || 'No file received'}`,
+    );
+
+    if (!file) {
+      this.logger.error('❌ No file uploaded');
+      throw new HttpException('No file uploaded', HttpStatus.BAD_REQUEST);
     }
 
-    return this.handleService.addHandle(
-      username,
-      checkFrequency,
-      priority,
-      environment,
-      isCreator,
-      isWatched,
-    );
+    return this.handleService.uploadCSV(file);
   }
 
   @Patch('update')
@@ -160,41 +182,54 @@ export class HandleController {
     return this.handleService.activateHandle(id);
   }
 
-  @Get('list')
-  @ApiOperation({ summary: 'List all handles' })
-  @ApiResponse({
-    status: 200,
-    description: 'Return a list of handles.',
-    schema: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          username: { type: 'string', example: 'john_doe' },
-          priority: { type: 'string', example: 'low' },
-          environment: { type: 'string', example: 'production' },
-          is_creator: { type: 'boolean', example: true },
-        },
-      },
-    },
-  })
-  async listHandles(@Query('environment') environment: string): Promise<any[]> {
+  @Get('/count-users')
+  async countUsers() {
+    try {
+      return await this.handleService.countUsers();
+    } catch (error) {
+      throw new HttpException(
+        `Error fetching watched content: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  @Get('/count-watched')
+  async countWatchedHandles() {
+    try {
+      return await this.handleService.countWatchedHandles();
+    } catch (error) {
+      throw new HttpException(
+        `Error fetching watched content: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  @Get('get')
+  @ApiOperation({ summary: 'Get handles with pagination' })
+  @ApiResponse({ status: 200, description: 'Handles retrieved successfully.' })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async getHandle(
+    @Query('environment') environment: string = 'dev',
+    @Query('user_type') user_type: 'users' | 'watched' = 'users',
+    @Query('offset') offset: number = 0,
+    @Query('limit') limit: number = 50,
+    @Query('search') search?: string,
+  ): Promise<{ data: any[]; total: number }> {
     if (!environment) {
       throw new HttpException(
-        'Environment query parameter is required.',
+        'Environment is required.',
         HttpStatus.BAD_REQUEST,
       );
     }
 
-    return this.handleService.listHandles(environment);
-  }
-
-  @Get('get')
-  async getHandle(@Query('username') username: string): Promise<any[]> {
-    if (!username) {
-      throw new HttpException('Username is required.', HttpStatus.BAD_REQUEST);
-    }
-
-    return this.handleService.getHandle(username);
+    return this.handleService.getHandle(
+      environment,
+      user_type,
+      +offset,
+      +limit,
+      search,
+    );
   }
 }

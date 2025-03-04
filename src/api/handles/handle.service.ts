@@ -1,33 +1,94 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { SupabaseService } from '../../database/supabase.service';
-import { ProfileCollectorService } from '../../tasks/profile/profileCollector.service';
+import * as Papa from 'papaparse';
 
 @Injectable()
 export class HandleService {
   private readonly logger = new Logger(HandleService.name);
 
-  constructor(
-    private readonly supabase: SupabaseService,
-    private readonly profileCollectorService: ProfileCollectorService,
-  ) {}
+  constructor(private readonly supabase: SupabaseService) {}
 
   private getNextMonthStart(): string {
     const now = new Date();
     const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
     return nextMonth.toISOString();
   }
+  async uploadCSV(file: Express.Multer.File): Promise<any> {
+    console.log(
+      '📥 Received file in service:',
+      file ? file.originalname : 'No file',
+    );
 
-  async addHandle(
+    if (!file) {
+      throw new HttpException('No file uploaded', HttpStatus.BAD_REQUEST);
+    }
+
+    console.log(
+      `📄 Processing file: ${file.originalname}, size: ${file.size} bytes.`,
+    );
+
+    const fileContent = file.buffer.toString('utf-8');
+
+    return new Promise((resolve, reject) => {
+      Papa.parse(fileContent, {
+        header: false,
+        skipEmptyLines: true,
+        complete: async (result) => {
+          console.log('✅ CSV parsed successfully. Rows:', result.data.length);
+
+          const usernames = result.data.flat();
+          console.log('🔹 Extracted usernames:', usernames);
+
+          setImmediate(() => {
+            this.processUsernames(usernames.map(String));
+          });
+
+          resolve({
+            success: true,
+            message: 'CSV received. Processing started in background.',
+          });
+        },
+        error: (err) => {
+          this.logger.error(`❌ Error parsing CSV: ${err.message}`);
+          reject({ success: false, message: err.message });
+        },
+      });
+    });
+  }
+
+  async processUsernames(usernames: string[]) {
+    this.logger.log(
+      `🔄 Starting processing for ${usernames.length} usernames.`,
+    );
+
+    for (const username of usernames) {
+      try {
+        this.logger.log(`🟡 Processing username: ${username}`);
+        await this.addWatchedHandle(username);
+        this.logger.log(`✅ Successfully processed username: ${username}`);
+      } catch (error) {
+        this.logger.error(
+          `❌ Error processing ${username}: ${error.message || error}`,
+        );
+      }
+    }
+
+    this.logger.log('✅ Finished processing all usernames.');
+  }
+
+  async addUser(
     username: string,
-    check_frequency: number,
     priority: string,
     environment: string,
-    is_creator: boolean,
-    is_watched: boolean,
   ): Promise<any> {
+    this.logger.log(
+      `🟡 Adding handle: ${username}, Priority: ${priority}, Env: ${environment}`,
+    );
+
     try {
       if (!username) {
+        this.logger.error('❌ Username is required.');
         throw new HttpException(
           'Username is required.',
           HttpStatus.BAD_REQUEST,
@@ -35,15 +96,9 @@ export class HandleService {
       }
 
       if (!['low', 'medium', 'high'].includes(priority)) {
+        this.logger.error(`❌ Invalid priority: ${priority}`);
         throw new HttpException(
           `Invalid priority value. Must be 'low', 'medium', or 'high'.`,
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-
-      if (typeof is_creator !== 'boolean') {
-        throw new HttpException(
-          'isCreator must be a boolean value.',
           HttpStatus.BAD_REQUEST,
         );
       }
@@ -55,6 +110,9 @@ export class HandleService {
         .eq('username', username);
 
       if (fetchError) {
+        this.logger.error(
+          `❌ Database error checking existing handles: ${fetchError.message}`,
+        );
         throw new HttpException(
           `Database error while checking existing handles: ${fetchError.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
@@ -62,6 +120,7 @@ export class HandleService {
       }
 
       if (existingHandles && existingHandles.length > 0) {
+        this.logger.warn(`⚠️ Username '${username}' already exists.`);
         throw new HttpException(
           `The username '${username}' already exists in the database.`,
           HttpStatus.CONFLICT,
@@ -73,89 +132,130 @@ export class HandleService {
         .from('oriane_users')
         .insert({
           username,
-          check_frequency: check_frequency || 60,
+          check_frequency: 43200,
           priority: priority || 'medium',
-          is_creator: is_creator,
-          is_watched: is_watched,
+          is_creator: true,
           is_deactivated: false,
           state_error: false,
           account_status: 'Pending',
           error_message: '',
           environment,
-          last_checked: new Date().toISOString(),
+          last_checked: null,
           last_cursor: null,
-          next_check_at: this.getNextMonthStart(),
+          next_check_at: new Date().toISOString(),
+          created_at: new Date().toISOString(),
+          first_fetched: null,
         })
         .select()
         .single();
 
       if (saveError) {
+        this.logger.error(`❌ Failed to save handle: ${saveError.message}`);
         throw new HttpException(
           `Failed to save handle: ${saveError.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
 
-      try {
-        const profile = await this.profileCollectorService.collectProfile(
-          username,
-          is_creator,
-          environment,
-        );
-
-        if (!profile) {
-          await this.supabase
-            .getClient()
-            .from('oriane_users')
-            .update({
-              account_status: 'Error',
-              state_error: true,
-              error_message: `Failed to scrape this profile. ${username} does not exist in Instagram database.`,
-            })
-            .eq('id', data.id);
-
-          this.logger.warn(
-            `Failed to scrape profile for handle ${username}. The profile does not exist in Instagram database.`,
-          );
-        } else {
-          await this.supabase
-            .getClient()
-            .from('oriane_users')
-            .update({
-              account_status: 'Checked',
-              state_error: false,
-              error_message: '',
-            })
-            .eq('id', data.id);
-
-          this.logger.log(`Profile scraped successfully for ${username}`);
-        }
-      } catch (err) {
-        await this.supabase
-          .getClient()
-          .from('oriane_users')
-          .update({
-            account_status: 'Error',
-            state_error: true,
-            error_message:
-              err.message || 'Unknown error occurred during scrape',
-          })
-          .eq('id', data.id);
-
-        this.logger.error(
-          `Error scraping profile for ${username}: ${err.message}`,
-        );
-      }
-
+      this.logger.log(
+        `✅ User '${username}' added. Profile collection will be scheduled.`,
+      );
       return {
-        message: `User '${username}' has been successfully added.`,
+        message: `User '${username}' has been successfully added. Profile collection will be scheduled.`,
         data,
       };
     } catch (error) {
+      this.logger.error(
+        `❌ Unexpected error adding handle '${username}': ${error.message || error}`,
+      );
       if (error instanceof HttpException) {
         throw error;
       }
+      throw new HttpException(
+        `Unexpected error: ${error.message || 'Unknown error occurred.'}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
 
+  async addWatchedHandle(username: string): Promise<any> {
+    try {
+      if (!username) {
+        this.logger.error('❌ Username is required.');
+        throw new HttpException(
+          'Username is required.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      const { data: existingHandles, error: fetchError } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .select('username')
+        .eq('username', username);
+
+      if (fetchError) {
+        this.logger.error(
+          `❌ Database error checking existing handles: ${fetchError.message}`,
+        );
+        throw new HttpException(
+          `Database error while checking existing handles: ${fetchError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      if (existingHandles && existingHandles.length > 0) {
+        this.logger.warn(`⚠️ Username '${username}' already exists.`);
+        throw new HttpException(
+          `The username '${username}' already exists in the database.`,
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const { data, error: saveError } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .insert({
+          username,
+          check_frequency: 43200,
+          priority: 'medium',
+          is_watched: true,
+          is_deactivated: false,
+          state_error: false,
+          account_status: 'Pending',
+          error_message: '',
+          environment: 'dev',
+          last_checked: null,
+          last_cursor: null,
+          next_check_at: new Date().toISOString(),
+          created_at: new Date().toISOString(),
+          first_fetched: null,
+        })
+        .select()
+        .single();
+
+      if (saveError) {
+        this.logger.error(`❌ Failed to save handle: ${saveError.message}`);
+        throw new HttpException(
+          `Failed to save handle: ${saveError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      this.logger.log(
+        `✅ User '${username}' added. Profile collection will be scheduled.`,
+      );
+      return {
+        message: `User '${username}' has been successfully added. Profile collection will be scheduled.`,
+        data,
+      };
+    } catch (error) {
+      this.logger.error(
+        `❌ Unexpected error adding handle '${username}': ${error.message || error}`,
+      );
+      if (error instanceof HttpException) {
+        throw error;
+      }
       throw new HttpException(
         `Unexpected error: ${error.message || 'Unknown error occurred.'}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -201,7 +301,6 @@ export class HandleService {
 
     const updatedData = {
       ...updates,
-      account_status: 'Checked',
       state_error: false,
       error_message: '',
     };
@@ -281,24 +380,83 @@ export class HandleService {
     return data;
   }
 
-  async listHandles(environment: string): Promise<any[]> {
+  async countUsers(): Promise<number> {
+    const supabase = this.supabase.getClient();
+    const { error, count } = await supabase
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_creator', true);
+
+    if (error) {
+      throw new Error(`Error updating watched content: ${error.message}`);
+    }
+
+    const totalCount = count;
+
+    return totalCount;
+  }
+
+  async countWatchedHandles(): Promise<number> {
+    const supabase = this.supabase.getClient();
+    const { error, count } = await supabase
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true);
+
+    if (error) {
+      throw new Error(`Error updating watched content: ${error.message}`);
+    }
+
+    const totalCount = count;
+
+    return totalCount;
+  }
+  async listHandles(
+    environment: string,
+    limit: number,
+    prev?: string,
+    next?: string,
+    search?: string,
+    type?: 'users' | 'watched',
+  ): Promise<{
+    data: any[];
+    nextCursor: string | null;
+    prevCursor: string | null;
+  }> {
     if (!environment) {
       throw new HttpException(
         'Environment is required.',
         HttpStatus.BAD_REQUEST,
       );
     }
+    const safeLimit = Math.max(10, Number(limit) || 50);
+    const initialRange = 0;
 
-    const { data, error } = await this.supabase
+    let query = this.supabase
       .getClient()
       .from('oriane_users')
-      .select(
-        `
-        *,
-        insta_profiles (id, username)
-      `,
-      )
-      .eq('environment', environment);
+      .select('*')
+      .eq('environment', environment)
+      .order('id', { ascending: false });
+
+    if (type === 'users') {
+      query = query.eq('is_creator', true);
+    } else if (type === 'watched') {
+      query = query.eq('is_watched', true);
+    }
+
+    if (search && search.trim() !== '') {
+      query = query.ilike('username', `%${search}%`);
+    }
+
+    if (prev) {
+      query = query.gt('id', prev);
+    } else if (next) {
+      query = query.lt('id', next);
+    }
+    query = query.range(initialRange, safeLimit - 1);
+
+    const { data, error } = await query;
 
     if (error) {
       throw new HttpException(
@@ -307,29 +465,78 @@ export class HandleService {
       );
     }
 
-    return data;
+    if (prev) {
+      data.reverse();
+    }
+
+    let isFirstPage = false;
+    if (initialRange === 0) {
+      isFirstPage = true;
+    }
+    const isLastPage = data.length < safeLimit;
+    const prevCursor = isFirstPage
+      ? null
+      : prev
+        ? data[data.length - 1]?.id
+        : data[0]?.id;
+    const nextCursor = isLastPage
+      ? null
+      : data.length > 0
+        ? data[data.length - 1]?.id
+        : null;
+
+    return {
+      data,
+      nextCursor,
+      prevCursor,
+    };
   }
 
-  async getHandle(username: string): Promise<any[]> {
-    const { data, error } = await this.supabase
+  async getHandle(
+    environment: string,
+    user_type: 'users' | 'watched',
+    offset: number,
+    limit: number,
+    search?: string,
+  ) {
+    let query = this.supabase
       .getClient()
       .from('oriane_users')
-      .select('*')
-      .eq('username', username)
-      .single();
+      .select('*', { count: 'exact' })
+      .eq('environment', environment);
 
-    if (error) {
-      if (error.code === 'PGRST116') {
-        throw new HttpException(
-          `User with username '${username}' not found.`,
-          HttpStatus.NOT_FOUND,
-        );
-      }
+    if (user_type === 'users') {
+      query = query.eq('is_creator', true);
+    }
+    if (user_type === 'watched') {
+      query = query.eq('is_watched', true);
+    }
+    if (search) {
+      query = query.ilike('username', `%${search}%`);
+    }
+
+    const { count, error: countError } = await query;
+    if (countError) {
       throw new HttpException(
-        `Failed to get handle: ${error.message}`,
+        countError.message,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    return data;
+
+    if (offset >= count) {
+      return { data: [], total: count };
+    }
+
+    query = query.range(offset, Math.min(offset + limit - 1, count - 1));
+
+    const { data, error } = await query;
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    return {
+      data,
+      total: count ?? 0,
+    };
   }
 }

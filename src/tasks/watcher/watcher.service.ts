@@ -1,10 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { type AxiosResponse } from 'axios';
 import { firstValueFrom } from 'rxjs';
-import { cleanURL, sleep } from 'src/utils';
-import { SupabaseService } from 'src/database/supabase.service';
+import { cleanURL, sleep } from '../../utils';
+import { SupabaseService } from '../../database/supabase.service';
 
 @Injectable()
 export class WatcherService {
@@ -34,7 +34,7 @@ export class WatcherService {
   }
 
   /**
-   * This cron job runs every day at 02:00am UTC. It:
+   * This cron job runs every day at 03:00am UTC. It:
    *   1. Fetches all protected content and watched content.
    *   2. For each pair, builds a codeCombination.
    *   3. Checks if the combination exists in ai_results (skip if exists).
@@ -42,7 +42,7 @@ export class WatcherService {
    *   5. If the API returns an error, store the error in ai_errors.
    *   6. Otherwise, store the result in ai_results.
    */
-  @Cron('0 * * * *', { timeZone: 'UTC' })
+  @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async handleCron() {
     try {
       const { data: protectedContent, error: protectedError } =

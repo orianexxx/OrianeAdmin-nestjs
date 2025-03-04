@@ -43,7 +43,7 @@ export class ContentSchedulerService {
     const { data: reactivatedUsers, error } = await this.supabase
       .getClient()
       .from('oriane_users')
-      .select('username, last_checked')
+      .select('username, last_cursor')
       .eq('is_watched', true)
       .eq('is_deactivated', false);
 
@@ -55,7 +55,7 @@ export class ContentSchedulerService {
     }
 
     for (const user of reactivatedUsers) {
-      const deactivationDate = new Date(user.last_checked);
+      const deactivationDate = new Date(user.last_cursor);
       const sixMonthsAgo = new Date();
       sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
 
@@ -66,7 +66,7 @@ export class ContentSchedulerService {
     }
   }
 
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronExpression.EVERY_WEEKEND)
   async fetchReelsForNewWatchedUsers(): Promise<void> {
     this.logger.log(
       '🔄 Running scheduled task: Fetch reels for new watched users',
@@ -77,7 +77,7 @@ export class ContentSchedulerService {
       .from('oriane_users')
       .select('username')
       .eq('is_watched', true)
-      .is('last_checked', null);
+      .is('first_fetched', null);
 
     if (error) {
       this.logger.error(
@@ -87,12 +87,19 @@ export class ContentSchedulerService {
     }
 
     for (const user of newWatchedUsers) {
-      await this.contentCollector.collectReels(user.username);
-      await this.supabase
-        .getClient()
-        .from('oriane_users')
-        .update({ last_checked: new Date().toISOString() })
-        .eq('username', user.username);
+      try {
+        await this.contentCollector.collectReels(user.username);
+
+        await this.supabase
+          .getClient()
+          .from('oriane_users')
+          .update({ first_fetched: new Date().toISOString() })
+          .eq('username', user.username);
+      } catch (error) {
+        this.logger.error(
+          `❌ Error fetching reels for ${user.username}: ${error.message}`,
+        );
+      }
     }
   }
 }

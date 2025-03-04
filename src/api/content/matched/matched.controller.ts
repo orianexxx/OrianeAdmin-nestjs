@@ -5,7 +5,7 @@ import { MatchedContentService } from './matched.service';
 export class MatchedContentController {
   constructor(private readonly contentService: MatchedContentService) {}
 
-  @Get()
+  @Get('all')
   async getAllMatches() {
     return await this.contentService.getAllMatches();
   }
