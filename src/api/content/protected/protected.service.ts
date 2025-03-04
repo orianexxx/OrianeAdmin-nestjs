@@ -16,6 +16,7 @@ export class ProtectedContentService {
       .from('protected_content')
       .select(
         'id, username, coauthor_producers, caption, updated_at, status, code, is_watched, thumbnail_url, created_at, ig_play_count, protected_by, reshare_count, comment_count, like_count',
+        { count: 'exact' },
       )
       .order('created_at', { ascending: false });
 
