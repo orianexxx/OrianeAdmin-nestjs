@@ -162,7 +162,7 @@ export class ContentCollectorService {
       const { data: existingReel } = await this.supabase
         .getClient()
         .from('watched_content')
-        .select('id')
+        .select('code')
         .eq('code', code)
         .single();
 
@@ -216,14 +216,14 @@ export class ContentCollectorService {
             coauthor_producers,
             user_id,
           })
-          .eq('id', existingReel.id);
+          .eq('code', existingReel.code);
         return;
       }
 
       const { data: protectedContent } = await this.supabase
         .getClient()
         .from('protected_content')
-        .select('id')
+        .select('code')
         .eq('code', code)
         .single();
 
@@ -236,7 +236,7 @@ export class ContentCollectorService {
           .getClient()
           .from('protected_content')
           .update({ is_watched: true })
-          .eq('id', protectedContent.id);
+          .eq('code', protectedContent.code);
 
         return;
       }

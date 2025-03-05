@@ -19,7 +19,7 @@ export class WatchedContentService {
       .from('watched_content')
       .select(
         'id, username, coauthor_producers, updated_at, status, caption, code, is_monitorized, thumbnail_url, caption, created_at, ig_play_count, monitorized_by, reshare_count, comment_count, like_count',
-        { count: 'exact' },
+        { count: 'estimated' },
       )
       .order('created_at', { ascending: false });
 
