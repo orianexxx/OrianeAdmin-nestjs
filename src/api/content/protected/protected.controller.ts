@@ -41,7 +41,7 @@ export class ProtectedContentController {
     return await this.contentService.getAllProtectedContentById(userId);
   }
 
-  @Post()
+  @Post('add')
   async addProtectedContent(
     @Body() body: { url: string; username: string; environment: string },
   ) {

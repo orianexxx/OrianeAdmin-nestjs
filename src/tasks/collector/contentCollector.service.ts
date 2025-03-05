@@ -162,7 +162,7 @@ export class ContentCollectorService {
       const { data: existingReel } = await this.supabase
         .getClient()
         .from('watched_content')
-        .select('code')
+        .select('*')
         .eq('code', code)
         .single();
 
@@ -223,7 +223,7 @@ export class ContentCollectorService {
       const { data: protectedContent } = await this.supabase
         .getClient()
         .from('protected_content')
-        .select('code')
+        .select('*')
         .eq('code', code)
         .single();
 

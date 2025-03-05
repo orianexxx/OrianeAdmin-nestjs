@@ -176,20 +176,22 @@ export class ProtectedContentService {
     );
 
     if (!userInDb) {
-      throw new Error(
-        `This handle "${username}" does not exist in Oriane database.`,
-      );
+      return {
+        success: false,
+        message: `This handle "${username}" does not exist in Oriane database.`,
+      };
     }
 
     if (!userInDb.is_creator) {
-      throw new Error(
-        `This handle "${username}" exists in the database, but needs to be User or Both role.`,
-      );
+      return {
+        success: false,
+        message: `This handle "${username}" exists in the database, but needs to be User or Both role.`,
+      };
     }
 
     const { data: existingWatched, error: watchedError } = await supabase
       .from('watched_content')
-      .select('id , code, monitorized_by, is_monitorized')
+      .select('*')
       .eq('code', code)
       .single();
     console.log('🔴 Error en la consulta:', watchedError);
@@ -255,7 +257,10 @@ export class ProtectedContentService {
 
     if (existingProtected) {
       if (existingProtected.protected_by.includes(username)) {
-        throw new Error(`This reel has already been protected by ${username}.`);
+        return {
+          success: false,
+          message: `This reel has already been protected by ${username}.`,
+        };
       }
 
       const updatedProtectedBy = [
