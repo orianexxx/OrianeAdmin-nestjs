@@ -380,6 +380,20 @@ export class HandleService {
     return data;
   }
 
+  async getHandleByUsername(username: string): Promise<{
+    data: any[];
+  }> {
+    const { data, error } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('username')
+      .eq('username', username);
+
+    return {
+      data,
+    };
+  }
+
   async getHandle(
     environment: string,
     user_type: 'users' | 'watched',

@@ -208,4 +208,14 @@ export class HandleController {
       search,
     );
   }
+
+  @Get('get/username')
+  @ApiOperation({ summary: 'Get handles with pagination' })
+  @ApiResponse({ status: 200, description: 'Handles retrieved successfully.' })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async getHandleByUsername(
+    @Query('username') username: string,
+  ): Promise<{ data: any[] }> {
+    return this.handleService.getHandleByUsername(username);
+  }
 }
