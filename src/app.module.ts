@@ -1,16 +1,18 @@
+import { ScheduleModule } from '@nestjs/schedule';
+import { ConfigModule } from '@nestjs/config';
+import { MulterModule } from '@nestjs/platform-express';
 import { Module, MiddlewareConsumer, RequestMethod } from '@nestjs/common';
+import { memoryStorage } from 'multer';
 import { AuthModule } from './auth/auth.module';
 import { LoginModule } from './api/auth/login/login.module';
 import { LogoutModule } from './api/auth/logout/logout.module';
 import { InstagramUserModule } from './api/users/instagram/insta_profile.module';
 import { ProtectedContentModule } from './api/content/protected/protected.module';
 import { WatchedContentModule } from './api/content/watched/watched.module';
-import { MatchedModule } from './api/content/matched/matched.module';
+import { AiJobsModule } from './api/ai/jobs/ai-jobs.module';
+import { AiResultsModule } from './api/ai/results/ai-results.module';
+import { AiErrorsModule } from './api/ai/errors/ai-errors.module';
 import { TasksModule } from './tasks/tasks.module';
-import { ScheduleModule } from '@nestjs/schedule';
-import { ConfigModule } from '@nestjs/config';
-import { MulterModule } from '@nestjs/platform-express';
-import { memoryStorage } from 'multer';
 import { LoggerMiddleware } from './middleware/logger.middleware';
 
 @Module({
@@ -28,7 +30,9 @@ import { LoggerMiddleware } from './middleware/logger.middleware';
     InstagramUserModule,
     ProtectedContentModule,
     WatchedContentModule,
-    MatchedModule,
+    AiJobsModule,
+    AiResultsModule,
+    AiErrorsModule,
     TasksModule,
   ],
 })
