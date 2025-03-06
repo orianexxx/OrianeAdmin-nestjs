@@ -7,7 +7,7 @@ export class AiErrorsService {
   constructor(private readonly db: SupabaseService) {}
 
   async getAiErrors(offset: number, limit: number, search?: string): Promise<{ data: AiErrors; total: number }> {
-    let query = this.db.getClient().from('ai_jobs').select('*', { count: 'estimated' }).order('created_at', { ascending: false });
+    let query = this.db.getClient().from('ai_errors').select('*', { count: 'estimated' }).order('created_at', { ascending: false });
 
     if (search) {
       query = query.ilike('name', `%${search}%`);
@@ -36,7 +36,7 @@ export class AiErrorsService {
 
   async getAiError(id: string): Promise<AiError | null> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase.from('ai_jobs').select('*').eq('id', id).single();
+    const { data, error } = await supabase.from('ai_errors').select('*').eq('id', id).single();
     if (error) {
       if (error.code === 'PGRST116') {
         throw new NotFoundException(`Error with ID ${id} not found`);
@@ -48,14 +48,14 @@ export class AiErrorsService {
 
   async postAiError(job: AiErrorPost): Promise<AiError | null> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase.from('ai_jobs').insert(job).select().single();
+    const { data, error } = await supabase.from('ai_errors').insert(job).select().single();
     if (error) throw new Error(error.message);
     return data;
   }
 
   async putAiError(job: AiError): Promise<AiError> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase.from('ai_jobs').update(job).eq('id', job.id).select().single();
+    const { data, error } = await supabase.from('ai_errors').update(job).eq('id', job.id).select().single();
     if (error) throw new Error(error.message);
     if (!data) throw new NotFoundException(`Error with ID ${job.id} not found`);
     return data;
@@ -63,7 +63,7 @@ export class AiErrorsService {
 
   async deleteAiError(id: string): Promise<void> {
     const supabase = this.db.getClient();
-    const { error } = await supabase.from('ai_jobs').delete().eq('id', id);
+    const { error } = await supabase.from('ai_errors').delete().eq('id', id);
     if (error) throw new Error(error.message);
   }
 }
