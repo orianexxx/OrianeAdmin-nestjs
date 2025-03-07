@@ -22,6 +22,70 @@ export class HandleSchedulerService {
   //return nextCheckDate.toISOString();
   //}
 
+  async reRunSchedule(): Promise<void> {
+    this.logger.log(
+      '🔄 Running scheduled task: Processing unverified/error users',
+    );
+
+    const BATCH_SIZE = 500; // Tamaño de cada bloque de usuarios
+    const CONCURRENT_LIMIT = 10; // Máximo de peticiones simultáneas
+    const DELAY_MS = 500; // Pequeño delay entre lotes para evitar rate limits
+    let start = 0;
+
+    while (true) {
+      // Fetch en bloques de usuarios cuyo `account_status` no sea "Checked"
+      const { data: usersBatch, error } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .select('*')
+        .neq('account_status', 'Checked')
+        .eq('is_deactivated', false) // Asegura que el usuario sigue activo
+        .order('priority', { ascending: false })
+        .order('next_check_at', { ascending: true })
+        .range(start, start + BATCH_SIZE - 1);
+
+      if (error) {
+        this.logger.error(`❌ Failed to fetch users: ${error.message}`);
+        return;
+      }
+
+      if (!usersBatch || usersBatch.length === 0) {
+        this.logger.log('✅ No more users to process.');
+        break;
+      }
+
+      this.logger.log(`Processing batch of ${usersBatch.length} users...`);
+
+      // Procesar en lotes más pequeños con concurrencia controlada
+      for (let i = 0; i < usersBatch.length; i += CONCURRENT_LIMIT) {
+        const batch = usersBatch.slice(i, i + CONCURRENT_LIMIT);
+
+        await Promise.all(
+          batch.map(async (user) => {
+            try {
+              const result = await this.processSingleUser(user.username);
+              this.logger.log(
+                `✅ Processed ${user.username}: ${result.message}`,
+              );
+            } catch (error) {
+              this.logger.error(
+                `❌ Error processing ${user.username}: ${error.message}`,
+              );
+            }
+          }),
+        );
+
+        // Pequeño delay entre lotes para evitar saturar la API
+        await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
+      }
+
+      // Avanzar al siguiente bloque de usuarios
+      start += BATCH_SIZE;
+    }
+
+    this.logger.log('✅ Finished processing all pending users.');
+  }
+
   @Cron(CronExpression.EVERY_DAY_AT_1PM)
   async scheduleHandles(): Promise<void> {
     const now = new Date();
