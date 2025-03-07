@@ -26,6 +26,8 @@ export class HandleSchedulerService {
   async scheduleHandles(): Promise<void> {
     const now = new Date();
     const BATCH_SIZE = 500;
+    const CONCURRENT_LIMIT = 10;
+    const DELAY_MS = 500;
     let start = 0;
 
     while (true) {
@@ -51,12 +53,24 @@ export class HandleSchedulerService {
 
       this.logger.log(`Processing batch of ${handlesBatch.length} handles...`);
 
-      await Promise.all(
-        handlesBatch.map(async (handle) => {
-          const result = await this.processSingleUser(handle.username);
-          this.logger.log(result.message);
-        }),
-      );
+      for (let i = 0; i < handlesBatch.length; i += CONCURRENT_LIMIT) {
+        const batch = handlesBatch.slice(i, i + CONCURRENT_LIMIT);
+
+        await Promise.all(
+          batch.map(async (handle) => {
+            try {
+              const result = await this.processSingleUser(handle.username);
+              this.logger.log(result.message);
+            } catch (error) {
+              this.logger.error(
+                `Error processing ${handle.username}: ${error.message}`,
+              );
+            }
+          }),
+        );
+
+        await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
+      }
 
       start += BATCH_SIZE;
     }
