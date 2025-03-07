@@ -11,7 +11,7 @@ export class ProtectedContentService {
     private readonly hikerApiService: HikerApiClientService,
   ) {}
   async getProtectedContent(offset: number, limit: number, search?: string) {
-    let query = this.db
+    let protectedQuery = this.db
       .getClient()
       .from('protected_content')
       .select(
@@ -21,10 +21,10 @@ export class ProtectedContentService {
       .order('created_at', { ascending: false });
 
     if (search) {
-      query = query.ilike('username', `%${search}%`);
+      protectedQuery = protectedQuery.ilike('username', `%${search}%`);
     }
 
-    const { count, error: countError } = await query;
+    const { count: protectedCount, error: countError } = await protectedQuery;
     if (countError) {
       throw new HttpException(
         countError.message,
@@ -32,20 +32,56 @@ export class ProtectedContentService {
       );
     }
 
-    if (offset >= count) {
-      return { data: [], total: count };
+    if (offset >= protectedCount) {
+      return { data: [], total: protectedCount };
     }
 
-    query = query.range(offset, Math.min(offset + limit - 1, count - 1));
+    protectedQuery = protectedQuery.range(
+      offset,
+      Math.min(offset + limit - 1, protectedCount - 1),
+    );
 
-    const { data, error } = await query;
+    const { data: protectedData, error } = await protectedQuery;
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
+    let watchedQuery = this.db
+      .getClient()
+      .from('watched_content')
+      .select(
+        'id, username, coauthor_producers, caption, updated_at, status, code, is_monitorized, thumbnail_url, created_at, ig_play_count, monitorized_by, reshare_count, comment_count, like_count',
+        { count: 'exact' },
+      )
+      .eq('is_monitorized', true)
+      .order('created_at', { ascending: false });
+
+    const { count: watchedCount, error: watchedCountError } =
+      await watchedQuery;
+    if (watchedCountError) {
+      throw new HttpException(
+        watchedCountError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    watchedQuery = watchedQuery.range(
+      offset,
+      Math.min(offset + limit - 1, watchedCount - 1),
+    );
+
+    const { data: watchedData, error: watchedError } = await watchedQuery;
+    if (watchedError) {
+      throw new HttpException(
+        watchedError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    const combinedData = [...protectedData, ...watchedData];
 
     return {
-      data,
-      total: count ?? 0,
+      data: combinedData,
+      total: (protectedCount ?? 0) + (watchedCount ?? 0),
     };
   }
 
