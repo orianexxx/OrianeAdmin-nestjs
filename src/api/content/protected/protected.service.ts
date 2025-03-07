@@ -45,43 +45,10 @@ export class ProtectedContentService {
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-    let watchedQuery = this.db
-      .getClient()
-      .from('watched_content')
-      .select(
-        'id, username, coauthor_producers, caption, updated_at, status, code, is_monitorized, thumbnail_url, created_at, ig_play_count, monitorized_by, reshare_count, comment_count, like_count',
-        { count: 'exact' },
-      )
-      .eq('is_monitorized', true)
-      .order('created_at', { ascending: false });
-
-    const { count: watchedCount, error: watchedCountError } =
-      await watchedQuery;
-    if (watchedCountError) {
-      throw new HttpException(
-        watchedCountError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    watchedQuery = watchedQuery.range(
-      offset,
-      Math.min(offset + limit - 1, watchedCount - 1),
-    );
-
-    const { data: watchedData, error: watchedError } = await watchedQuery;
-    if (watchedError) {
-      throw new HttpException(
-        watchedError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    const combinedData = [...protectedData, ...watchedData];
 
     return {
-      data: combinedData,
-      total: (protectedCount ?? 0) + (watchedCount ?? 0),
+      data: protectedData,
+      total: protectedCount ?? 0,
     };
   }
 

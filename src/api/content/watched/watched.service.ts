@@ -49,43 +49,9 @@ export class WatchedContentService {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
-    let protectedQuery = this.supabase
-      .getClient()
-      .from('protected_content')
-      .select(
-        'id, username, coauthor_producers, caption, updated_at, status, code, is_watched, thumbnail_url, created_at, ig_play_count, protected_by, reshare_count, comment_count, like_count',
-        { count: 'exact' },
-      )
-      .eq('is_watched', true)
-      .order('created_at', { ascending: false });
-
-    const { count: protectedCount, error: protectedCountError } =
-      await protectedQuery;
-    if (protectedCountError) {
-      throw new HttpException(
-        protectedCountError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    protectedQuery = protectedQuery.range(
-      offset,
-      Math.min(offset + limit - 1, watchedCount - 1),
-    );
-
-    const { data: protectedData, error: watchedError } = await protectedQuery;
-    if (watchedError) {
-      throw new HttpException(
-        watchedError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    const combinedData = [...watchedData, ...protectedData];
-
     return {
-      data: combinedData,
-      total: (watchedCount ?? 0) + (protectedCount ?? 0),
+      data: watchedData,
+      total: watchedCount ?? 0,
     };
   }
 
