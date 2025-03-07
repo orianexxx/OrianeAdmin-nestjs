@@ -23,36 +23,45 @@ export class HandleSchedulerService {
   //}
 
   @Cron(CronExpression.EVERY_DAY_AT_1PM)
-  async scheduleHandles(): Promise<any> {
+  async scheduleHandles(): Promise<void> {
     const now = new Date();
+    const BATCH_SIZE = 500;
+    let start = 0;
 
-    const { data: handlesDueForCheck, error } = await this.supabase
-      .getClient()
-      .from('oriane_users')
-      .select('*')
-      .lte('next_check_at', now.toISOString())
-      .eq('is_deactivated', false)
-      .order('priority', { ascending: false })
-      .order('next_check_at', { ascending: true });
+    while (true) {
+      const { data: handlesBatch, error } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .select('*')
+        .lte('next_check_at', now.toISOString())
+        .eq('is_deactivated', false)
+        .order('priority', { ascending: false })
+        .order('next_check_at', { ascending: true })
+        .range(start, start + BATCH_SIZE - 1);
 
-    if (error) {
-      this.logger.error('Failed to fetch handles:', error.message);
-      return;
+      if (error) {
+        this.logger.error('Failed to fetch handles:', error.message);
+        return;
+      }
+
+      if (!handlesBatch || handlesBatch.length === 0) {
+        this.logger.log('No more handles to process.');
+        break;
+      }
+
+      this.logger.log(`Processing batch of ${handlesBatch.length} handles...`);
+
+      await Promise.all(
+        handlesBatch.map(async (handle) => {
+          const result = await this.processSingleUser(handle.username);
+          this.logger.log(result.message);
+        }),
+      );
+
+      start += BATCH_SIZE;
     }
 
-    if (!handlesDueForCheck || handlesDueForCheck.length === 0) {
-      this.logger.log('No handles due for processing at this time.');
-      return;
-    }
-
-    for (const handle of handlesDueForCheck) {
-      const result = await this.processSingleUser(handle.username);
-      this.logger.log(result.message);
-    }
-
-    this.logger.log(
-      `Processed ${handlesDueForCheck.length} handles successfully.`,
-    );
+    this.logger.log(`All handles processed successfully.`);
   }
 
   @Cron('0 0 1 * *')
