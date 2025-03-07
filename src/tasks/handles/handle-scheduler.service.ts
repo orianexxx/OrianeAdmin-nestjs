@@ -33,8 +33,7 @@ export class HandleSchedulerService {
       .lte('next_check_at', now.toISOString())
       .eq('is_deactivated', false)
       .order('priority', { ascending: false })
-      .order('next_check_at', { ascending: true })
-      .limit(100);
+      .order('next_check_at', { ascending: true });
 
     if (error) {
       this.logger.error('Failed to fetch handles:', error.message);
