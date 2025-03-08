@@ -22,7 +22,6 @@ import { ProtectedContentController } from '../api/content/protected/protected.c
 import { SupabaseService } from '../database/supabase.service';
 import { WatchedContentService } from '../api/content/watched/watched.service';
 import { WatchedContentController } from '../api/content/watched/watched.controller';
-import { WatcherService } from './watcher/watcher.service';
 import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.service';
 
 @Module({
@@ -50,7 +49,6 @@ import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.s
     ContentCollectorService,
     WatchedContentService,
     ProtectedContentService,
-    WatcherService,
   ],
   controllers: [
     HandleSchedulerController,

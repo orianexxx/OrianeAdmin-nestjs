@@ -12,9 +12,11 @@ import {
   Logger,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { HandleService } from '../../api/handles/handle.service';
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
+import { HandleService } from '../../api/handles/handle.service';
 import { FileLoggingInterceptor } from '../../middleware/file-logging.interceptor';
+import { type ApiFilter } from '../../utils/api';
+
 
 @ApiTags('Oriane Users')
 @Controller('handles')
@@ -192,6 +194,7 @@ export class HandleController {
     @Query('offset') offset: number = 0,
     @Query('limit') limit: number = 50,
     @Query('search') search?: string,
+    @Query('filters') filters?: ApiFilter[],
   ): Promise<{ data: any[]; total: number }> {
     if (!environment) {
       throw new HttpException(
@@ -206,6 +209,7 @@ export class HandleController {
       +offset,
       +limit,
       search,
+      filters,
     );
   }
 
@@ -221,5 +225,37 @@ export class HandleController {
     }
 
     return this.handleService.getHandleByUsername(username);
+  }
+
+  @Post('get/usernames-with-video-numbers')
+  @ApiOperation({ summary: 'Get number of videos by usernames' })
+  @ApiResponse({ status: 200, description: 'Handles with video counts retrieved successfully.' })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async getHandlesWithVideoNumberPost(
+    @Body() body: {
+      user_type: 'users' | 'watched';
+      offset: number;
+      limit: number;
+      search?: string;
+    }
+  ): Promise<{ data: { username: string; number_of_videos: number }[]; total: number }> {
+    const { user_type, offset, limit, search } = body;
+    return this.handleService.getHandlesWithVideoNumbers(user_type, offset, limit, search);
+  }
+
+  @Post('get/usernames-with-video-codes')
+  @ApiOperation({ summary: 'Get video codes by usernames' })
+  @ApiResponse({ status: 200, description: 'Handles with video counts retrieved successfully.' })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async getHandlesWithVideoCodesPost(
+    @Body() body: {
+      user_type: 'users' | 'watched';
+      offset: number;
+      limit: number;
+      search?: string;
+    }
+  ): Promise<{ data: { username: string; video_codes: string[] }[]; total: number }> {
+    const { user_type, offset, limit, search } = body;
+    return this.handleService.getHandlesWithVideoCodes(user_type, offset, limit, search);
   }
 }

@@ -6,6 +6,7 @@ import { proxyInstagram } from './proxy';
 import * as dotenv from 'dotenv';
 import * as crypto from 'crypto';
 import * as express from 'express';
+import { join } from 'path';
 
 dotenv.config();
 
@@ -21,6 +22,7 @@ const CORS_MC = process.env.CORS_MC || 'https://manychat.com';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const logger = new Logger('Bootstrap');
+  
   app.setGlobalPrefix(BASE_PATH.replace(/\/$/, ''));
 
   app.enableCors({
@@ -50,13 +52,18 @@ async function bootstrap() {
   proxyInstagram(app);
 
   const config = new DocumentBuilder()
-    .setTitle('Oriane API')
-    .setDescription('API documentation for the Oriane platform')
-    .setVersion('1.0')
+    .setTitle('Oriane Admin API')
+    .setDescription('API documentation for the Oriane Admin API')
+    .setVersion('0.1')
     .addBearerAuth()
     .build();
+
   const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup(`${BASE_PATH}/docs`, app, document);
+
+  SwaggerModule.setup(`${BASE_PATH}/docs`, app, document, {
+    customSiteTitle: 'Oriane API Admin Docs',
+    customfavIcon: '/public/favicon.ico',
+  });
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port, '0.0.0.0');

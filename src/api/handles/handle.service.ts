@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
-import { SupabaseService } from '../../database/supabase.service';
 import * as Papa from 'papaparse';
+import { SupabaseService } from '../../database/supabase.service';
+import { type ApiFilter, applyFilters } from '../../utils/api';
 
 @Injectable()
 export class HandleService {
@@ -409,13 +410,14 @@ export class HandleService {
     offset: number,
     limit: number,
     search?: string,
+    filters?: ApiFilter[]
   ) {
     let query = this.supabase
       .getClient()
       .from('oriane_users')
       .select('*', { count: 'exact' })
       .eq('environment', environment);
-
+  
     if (user_type === 'users') {
       query = query.eq('is_creator', true);
     }
@@ -425,7 +427,9 @@ export class HandleService {
     if (search) {
       query = query.ilike('username', `%${search}%`);
     }
-
+  
+    query = applyFilters(query, filters);
+  
     const { count, error: countError } = await query;
     if (countError) {
       throw new HttpException(
@@ -433,21 +437,149 @@ export class HandleService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-
+  
     if (offset >= count) {
       return { data: [], total: count };
     }
-
+  
     query = query.range(offset, Math.min(offset + limit - 1, count - 1));
-
+  
     const { data, error } = await query;
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-
+  
     return {
       data,
       total: count ?? 0,
     };
+  }
+
+  async getHandlesWithVideoNumbers(
+    user_type: 'users' | 'watched',
+    offset: number,
+    limit: number,
+    search?: string,
+    filters?: ApiFilter[]
+  ) {
+    let query = this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('username', { count: 'exact' });
+    if (user_type === 'users') {
+      query = query.eq('is_creator', true);
+    }
+    if (user_type === 'watched') {
+      query = query.eq('is_watched', true);
+    }
+    if (search) {
+      query = query.ilike('username', `%${search}%`);
+    }
+    query = applyFilters(query, filters);
+    const { count, error: countError } = await query;
+    if (countError) {
+      throw new HttpException(
+        countError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    if (offset >= count) {
+      return { data: [], total: count };
+    }
+    query = query.range(offset, Math.min(offset + limit - 1, count - 1));
+    const { data: users, error } = await query;
+    if (error) {
+      throw new HttpException(
+        error.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    const table = user_type === 'users' ? 'protected_content' : 'watched_content';
+    const usernames = users.map(user => user.username);
+    let videosData = [];
+    if (usernames?.length > 0) {
+      const { data: videosDataResult, error: videosError } = await this.supabase
+        .getClient()
+        .from(table)
+        .select('code, username')
+        .in('username', usernames);
+      if (videosError) {
+        throw new HttpException(
+          videosError.message,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      videosData = videosDataResult;
+    }
+    const countsMap = videosData.reduce((acc: { [key: string]: number }, video) => {
+      const key = video.username;
+      acc[key] = (acc[key] || 0) + 1;
+      return acc;
+    }, {});
+    const usersWithVideoCounts = users.map(user => ({
+      username: user.username,
+      number_of_videos: countsMap[user.username] || 0,
+    }));
+    return {
+      data: usersWithVideoCounts,
+      total: count ?? 0,
+    };
+  }
+  
+  async getHandlesWithVideoCodes(
+    user_type: 'users' | 'watched',
+    offset: number,
+    limit: number,
+    search?: string,
+  ) {
+    let query = this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('username', { count: 'exact' });
+    if (user_type === 'users') {
+      query = query.eq('is_creator', true);
+    }
+    if (user_type === 'watched') {
+      query = query.eq('is_creator', false);
+    }
+    if (search) {
+      query = query.ilike('username', `%${search}%`);
+    }
+    const { data: users, count, error: countError } = await query;
+    if (countError) {
+      throw new HttpException(countError.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    if (users.length === 0 || !users) {
+      return { data: [], total: count };
+    }
+    const usernames = users.map(user => user.username);
+    const table = user_type === 'users' ? 'oriane_users_videos' : 'oriane_watched_videos';
+    const { data: videosData, error: videosError } = await this.supabase
+      .getClient()
+      .from(table)
+      .select('username, video_code')
+      .in('username', usernames);
+    if (videosError) {
+      throw new HttpException(
+        videosError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    const videoCodesByUser = videosData.reduce((acc, video) => {
+      const key = video.username;
+      if (!acc[key]) {
+        acc[key] = [];
+      }
+      acc[key].push(video.video_code);
+      return acc;
+    }, {});
+    const usersWithVideoCodes = users.map(user => ({
+      username: user.username,
+      video_codes: videoCodesByUser[user.username] || [],
+    }));
+    return {
+      data: usersWithVideoCodes.slice(offset, offset + limit),
+      total: count,
+    };  
   }
 }
