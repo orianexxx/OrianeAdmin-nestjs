@@ -5,8 +5,8 @@ import { SupabaseService } from '../../database/supabase.service';
 import { type ApiFilter, applyFilters } from '../../utils/api';
 
 @Injectable()
-export class HandleService {
-  private readonly logger = new Logger(HandleService.name);
+export class HandlesService {
+  private readonly logger = new Logger(HandlesService.name);
 
   constructor(private readonly supabase: SupabaseService) {}
 
@@ -455,7 +455,7 @@ export class HandleService {
     };
   }
 
-  async getHandlesWithVideoNumbers(
+  async getHandlesWithVideoCounts(
     user_type: 'users' | 'watched',
     offset: number,
     limit: number,

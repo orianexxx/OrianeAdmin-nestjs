@@ -13,16 +13,16 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
-import { HandleService } from '../../api/handles/handle.service';
+import { HandlesService } from './handles.service';
 import { FileLoggingInterceptor } from '../../middleware/file-logging.interceptor';
 import { type ApiFilter } from '../../utils/api';
 
 
 @ApiTags('Oriane Users')
 @Controller('handles')
-export class HandleController {
-  private readonly logger = new Logger(HandleController.name);
-  constructor(private readonly handleService: HandleService) {}
+export class HandlesController {
+  private readonly logger = new Logger(HandlesController.name);
+  constructor(private readonly handlesService: HandlesService) {}
 
   @Post('add-user')
   @ApiOperation({ summary: 'Add a new user' })
@@ -46,7 +46,7 @@ export class HandleController {
     @Body('priority') priority: string,
     @Body('environment') environment: string,
   ): Promise<any> {
-    return this.handleService.addUser(username, priority, environment);
+    return this.handlesService.addUser(username, priority, environment);
   }
   @Post('add-watched')
   @ApiOperation({ summary: 'Add a new user' })
@@ -62,7 +62,7 @@ export class HandleController {
     },
   })
   async addWatchedHandle(@Body('username') username: string): Promise<any> {
-    return this.handleService.addWatchedHandle(username);
+    return this.handlesService.addWatchedHandle(username);
   }
   @Post('upload')
   @ApiOperation({ summary: 'Upload a CSV file with usernames' })
@@ -85,7 +85,7 @@ export class HandleController {
       throw new HttpException('No file uploaded', HttpStatus.BAD_REQUEST);
     }
 
-    return this.handleService.uploadCSV(file);
+    return this.handlesService.uploadCSV(file);
   }
 
   @Patch('update')
@@ -129,7 +129,7 @@ export class HandleController {
         error_message: '',
       };
 
-      return await this.handleService.updateHandle(
+      return await this.handlesService.updateHandle(
         currentUsername,
         updatedData,
       );
@@ -160,7 +160,7 @@ export class HandleController {
     },
   })
   async deactivateHandle(@Body('id') id: string): Promise<any> {
-    return this.handleService.deactivateHandle(id);
+    return this.handlesService.deactivateHandle(id);
   }
 
   @Patch('activate')
@@ -181,7 +181,7 @@ export class HandleController {
     },
   })
   async activateHandle(@Body('id') id: string): Promise<any> {
-    return this.handleService.activateHandle(id);
+    return this.handlesService.activateHandle(id);
   }
 
   @Get('get')
@@ -203,7 +203,7 @@ export class HandleController {
       );
     }
 
-    return this.handleService.getHandle(
+    return this.handlesService.getHandle(
       environment,
       user_type,
       +offset,
@@ -224,14 +224,14 @@ export class HandleController {
       throw new HttpException('Username is required.', HttpStatus.BAD_REQUEST);
     }
 
-    return this.handleService.getHandleByUsername(username);
+    return this.handlesService.getHandleByUsername(username);
   }
 
-  @Post('get/usernames-with-video-numbers')
+  @Post('get/usernames-with-video-counts')
   @ApiOperation({ summary: 'Get number of videos by usernames' })
   @ApiResponse({ status: 200, description: 'Handles with video counts retrieved successfully.' })
   @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async getHandlesWithVideoNumberPost(
+  async getHandlesWithVideoCountsPost(
     @Body() body: {
       user_type: 'users' | 'watched';
       offset: number;
@@ -240,7 +240,7 @@ export class HandleController {
     }
   ): Promise<{ data: { username: string; number_of_videos: number }[]; total: number }> {
     const { user_type, offset, limit, search } = body;
-    return this.handleService.getHandlesWithVideoNumbers(user_type, offset, limit, search);
+    return this.handlesService.getHandlesWithVideoCounts(user_type, offset, limit, search);
   }
 
   @Post('get/usernames-with-video-codes')
@@ -256,6 +256,6 @@ export class HandleController {
     }
   ): Promise<{ data: { username: string; video_codes: string[] }[]; total: number }> {
     const { user_type, offset, limit, search } = body;
-    return this.handleService.getHandlesWithVideoCodes(user_type, offset, limit, search);
+    return this.handlesService.getHandlesWithVideoCodes(user_type, offset, limit, search);
   }
 }
