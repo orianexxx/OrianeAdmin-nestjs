@@ -11,8 +11,8 @@ import { JobManagerService } from '../api/logs/log-manager.service';
 import { HandleSchedulerController } from './handles/handle-scheduler.controller';
 import { HandleSchedulerService } from './handles/handle-scheduler.service';
 import { ProfileCollectorController } from './profile/profileCollector.controller';
-import { HandleController } from '../api/handles/handles.controller';
-import { HandleService } from '../api/handles/handles.service';
+import { HandlesController } from '../api/handles/handles.controller';
+import { HandlesService } from '../api/handles/handles.service';
 import { ProtectedContentService } from '../api/content/protected/protected.service';
 import { ContentSchedulerService } from './content/content-scheduler.service';
 import { ContentSchedulerController } from './content/content-scheduler.controller';
@@ -44,7 +44,7 @@ import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.s
     OnboardingUtilsService,
     JobManagerService,
     HandleSchedulerService,
-    HandleService,
+    HandlesService,
     ContentSchedulerService,
     ContentCollectorService,
     WatchedContentService,
@@ -53,7 +53,7 @@ import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.s
   controllers: [
     HandleSchedulerController,
     ProfileCollectorController,
-    HandleController,
+    HandlesController,
     ContentSchedulerController,
     ContentCollectorController,
     ProtectedContentController,
@@ -68,7 +68,7 @@ import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.s
     OnboardingUtilsService,
     JobManagerService,
     HandleSchedulerService,
-    HandleService,
+    HandlesService,
     ContentSchedulerService,
     ContentCollectorService,
     WatchedContentService,
