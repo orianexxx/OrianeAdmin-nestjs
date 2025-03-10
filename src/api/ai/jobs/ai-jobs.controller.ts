@@ -6,7 +6,7 @@ import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
 export class AiJobsController {
   constructor(private readonly aiJobsService: AiJobsService) {}
 
-  @Get('all')
+  @Get()
   async getAiJobs(
     @Query('offset', ParseIntPipe) offset: number,
     @Query('limit', ParseIntPipe) limit: number,

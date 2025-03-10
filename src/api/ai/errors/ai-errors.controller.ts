@@ -6,7 +6,7 @@ import type { AiError, AiErrorPost, AiErrors } from './ai-errors.interface';
 export class AiErrorsController {
   constructor(private readonly aiErrorsService: AiErrorsService) {}
 
-  @Get('all')
+  @Get()
   async getAiErrors(
     @Query('offset', ParseIntPipe) offset: number,
     @Query('limit', ParseIntPipe) limit: number,

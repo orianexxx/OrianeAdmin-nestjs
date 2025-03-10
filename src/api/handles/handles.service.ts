@@ -535,7 +535,8 @@ export class HandlesService {
     let query = this.supabase
       .getClient()
       .from('oriane_users')
-      .select('username', { count: 'exact' });
+      .select('id, username', { count: 'exact' });
+  
     if (user_type === 'users') {
       query = query.eq('is_creator', true);
     }
@@ -545,41 +546,48 @@ export class HandlesService {
     if (search) {
       query = query.ilike('username', `%${search}%`);
     }
-    const { data: users, count, error: countError } = await query;
+  
+    const { data: users = [], count, error: countError } = await query;
     if (countError) {
       throw new HttpException(countError.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-    if (users.length === 0 || !users) {
-      return { data: [], total: count };
+    if (users.length === 0) {
+      return { data: [], total: count ?? 0 };
     }
-    const usernames = users.map(user => user.username);
-    const table = user_type === 'users' ? 'oriane_users_videos' : 'oriane_watched_videos';
-    const { data: videosData, error: videosError } = await this.supabase
-      .getClient()
-      .from(table)
-      .select('username, video_code')
-      .in('username', usernames);
-    if (videosError) {
-      throw new HttpException(
-        videosError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    const videoCodesByUser = videosData.reduce((acc, video) => {
-      const key = video.username;
-      if (!acc[key]) {
-        acc[key] = [];
+  
+    const usernames = users.map((user) => user.username);
+    const table = user_type === 'users' ? 'protected_content' : 'watched_content';
+  
+    let videosData = [];
+    if (usernames.length > 0) {
+      const { data: videosDataResult, error: videosError } = await this.supabase
+        .getClient()
+        .from(table)
+        .select('username, code')
+        .in('username', usernames);
+  
+      if (videosError) {
+        throw new HttpException(videosError.message, HttpStatus.INTERNAL_SERVER_ERROR);
       }
-      acc[key].push(video.video_code);
+  
+      videosData = videosDataResult;
+    }
+  
+    const videoCodesByUser = videosData.reduce((acc, video) => {
+      if (!acc[video.username]) acc[video.username] = [];
+      acc[video.username].push(video.code);
       return acc;
     }, {});
-    const usersWithVideoCodes = users.map(user => ({
+  
+    const usersWithVideoCodes = users.map((user) => ({
+      id: user.id,
       username: user.username,
       video_codes: videoCodesByUser[user.username] || [],
     }));
+  
     return {
-      data: usersWithVideoCodes.slice(offset, offset + limit),
-      total: count,
+      data: usersWithVideoCodes,
+      total: count ?? 0,
     };  
   }
 }

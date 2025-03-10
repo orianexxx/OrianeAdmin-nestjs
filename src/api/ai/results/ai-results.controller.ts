@@ -6,7 +6,7 @@ import type { AiResult, AiResultPost, AiResults } from './ai-results.interface';
 export class AiResultsController {
   constructor(private readonly aiResultsService: AiResultsService) {}
 
-  @Get('all')
+  @Get()
   async getAiResults(
     @Query('offset', ParseIntPipe) offset: number,
     @Query('limit', ParseIntPipe) limit: number,
