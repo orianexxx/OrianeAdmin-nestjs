@@ -49,43 +49,60 @@ export class AiJobsService {
   }
 
   async postAiJob(job: AiJobPost): Promise<AiJob | null> {
+    let jobId = '';
     try {
       const supabase = this.db.getClient();
       const { data, error } = await supabase.from('ai_jobs').insert(job).select().single();
       if (error) throw new Error(error.message);
-      const url = `${AI_SERVER}/instagram/jobs/async?job_id=${data.id}`;
-      axios.post(
-        url,
-        {
-          shortcode1_list: job.monitored_videos || [],
-          shortcode2_list: job.watched_videos || [],
-          params: {
-            model: job.model,
-            variant: job.variant,
-            frames_splitting: {
-              split_frames: Number(job.params?.splitFrames) || 0,
-            },
-            frames_window: {
-              start_frame: Number(job.params?.startFrame) || 0,
-              end_frame: Number(job.params?.endFrame) || 0,
-            }
-          },
+      jobId = data.id;
+      const url = `${AI_SERVER}/instagram/jobs/async?job_id=${jobId}`;
+      const monitoredVideos: string[] = Array.isArray(job.monitored_videos) ? job.monitored_videos : [];
+      const watchedVideos: string[] = Array.isArray(job.watched_videos) ? job.watched_videos : [];
+      const filteredShortcode1List = monitoredVideos.filter((item) => typeof item === 'string' && item !== null);
+      const filteredShortcode2List = watchedVideos.filter((item) => typeof item === 'string' && item !== null);
+      const params: {
+        model: string;
+        variant: string;
+        frames_splitting?: { split_frames: number };
+        frames_window?: { start_frame: number; end_frame: number };
+      } = {
+        model: job.model,
+        variant: job.variant,
+      };
+      if (job.variant === "frames_splitting") {
+        params.frames_splitting = { split_frames: Number(job.params?.splitFrames) || 8 };
+      }
+      if (job.variant === "frames_window") {
+        params.frames_window = {
+          start_frame: Number(job.params?.startFrame) || 0,
+          end_frame: Number(job.params?.endFrame) || 32,
+        };
+      }
+      const payload = {
+        shortcode1_list: filteredShortcode1List,
+        shortcode2_list: filteredShortcode2List,
+        params,
+        metadata: false,
+      };  
+      axios.post(url, payload, {
+        auth: {
+          username: AI_SERVER_USER,
+          password: AI_SERVER_PASS,
         },
-        {
-          auth: {
-            username: AI_SERVER_USER,
-            password: AI_SERVER_PASS,
-          },
-          httpsAgent: AI_SERVER.startsWith('https') ? agent : undefined,
-        }
-      );
+        httpsAgent: AI_SERVER.startsWith('https') ? agent : undefined,
+      });  
       return data;
     } catch (error) {
       console.error('Error during job creation:', error.response?.data || error.message);
+      const supabase = this.db.getClient();
+      const res = await supabase.from('ai_jobs').update({ state: 'FAILED' }).eq("id", jobId);
+      if (res.error) {
+        console.error('Error updating job state:', res.error.message);
+      }
       throw new Error(`AI Server Error: ${error.response?.status} ${error.response?.statusText}`);
     }
   }
-
+  
   async putAiJob(job: AiJob): Promise<AiJob> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
