@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
-import { SupabaseService } from '../../database/supabase.service';
 import * as Papa from 'papaparse';
+import { SupabaseService } from '../../database/supabase.service';
+import { type ApiFilter, applyFilters } from '../../utils/api';
 
 @Injectable()
-export class HandleService {
-  private readonly logger = new Logger(HandleService.name);
+export class HandlesService {
+  private readonly logger = new Logger(HandlesService.name);
 
   constructor(private readonly supabase: SupabaseService) {}
 
@@ -409,13 +410,14 @@ export class HandleService {
     offset: number,
     limit: number,
     search?: string,
+    filters?: ApiFilter[]
   ) {
     let query = this.supabase
       .getClient()
       .from('oriane_users')
       .select('*', { count: 'exact' })
       .eq('environment', environment);
-
+  
     if (user_type === 'users') {
       query = query.eq('is_creator', true);
     }
@@ -425,7 +427,9 @@ export class HandleService {
     if (search) {
       query = query.ilike('username', `%${search}%`);
     }
-
+  
+    query = applyFilters(query, filters);
+  
     const { count, error: countError } = await query;
     if (countError) {
       throw new HttpException(
@@ -433,21 +437,89 @@ export class HandleService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-
+  
     if (offset >= count) {
       return { data: [], total: count };
     }
-
+  
     query = query.range(offset, Math.min(offset + limit - 1, count - 1));
-
+  
     const { data, error } = await query;
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-
+  
     return {
       data,
       total: count ?? 0,
     };
   }
+
+  async getVideoCodesByUsername(
+    user_type: 'users' | 'watched',
+    offset: number,
+    limit: number,
+    search?: string
+  ) {
+    const table = user_type === 'users' ? 'protected_content' : 'watched_content';
+  
+    let query = this.supabase
+      .getClient()
+      .from(table)
+      .select('id, username, code');
+  
+    if (search) {
+      query = query.ilike('username', `%${search}%`);
+    }
+  
+    query = query.range(offset, offset + limit - 1);
+  
+    const { data: videosData, error: videosError } = await query;
+  
+    if (videosError) {
+      throw new HttpException(videosError.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  
+    const groupedVideos = Object.values(
+      videosData.reduce((acc, { id, username, code }) => {
+        if (!acc[username]) {
+          acc[username] = { id, username, video_codes: [] };
+        }
+        acc[username].video_codes.push(code);
+        return acc;
+      }, {} as Record<string, { id: string; username: string; video_codes: string[] }>)
+    );
+  
+    const { count, error: countError } = await this.supabase
+      .getClient()
+      .from(table)
+      .select('*', { count: 'exact', head: true });
+  
+    if (countError) {
+      throw new HttpException(countError.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  
+    return {
+      data: groupedVideos,
+      total: count ?? 0,
+    };
+  }
+  
+  async getAllVideoCodes(user_type: 'users' | 'watched') {
+    const table = user_type === 'users' ? 'protected_content' : 'watched_content';
+  
+    const { data: videosData, error: videosError } = await this.supabase
+      .getClient()
+      .from(table)
+      .select('code')
+      .not('code', 'is', null);
+  
+    if (videosError) {
+      throw new HttpException(videosError.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  
+    const videoCodes = videosData.map(({ code }) => code);
+  
+    return videoCodes;
+  }  
 }

@@ -10,17 +10,20 @@ import {
   UseInterceptors,
   UploadedFile,
   Logger,
+  BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { HandleService } from '../../api/handles/handle.service';
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
+import { HandlesService } from './handles.service';
 import { FileLoggingInterceptor } from '../../middleware/file-logging.interceptor';
+import { type ApiFilter } from '../../utils/api';
+
 
 @ApiTags('Oriane Users')
 @Controller('handles')
-export class HandleController {
-  private readonly logger = new Logger(HandleController.name);
-  constructor(private readonly handleService: HandleService) {}
+export class HandlesController {
+  private readonly logger = new Logger(HandlesController.name);
+  constructor(private readonly handlesService: HandlesService) {}
 
   @Post('add-user')
   @ApiOperation({ summary: 'Add a new user' })
@@ -44,7 +47,7 @@ export class HandleController {
     @Body('priority') priority: string,
     @Body('environment') environment: string,
   ): Promise<any> {
-    return this.handleService.addUser(username, priority, environment);
+    return this.handlesService.addUser(username, priority, environment);
   }
   @Post('add-watched')
   @ApiOperation({ summary: 'Add a new user' })
@@ -60,7 +63,7 @@ export class HandleController {
     },
   })
   async addWatchedHandle(@Body('username') username: string): Promise<any> {
-    return this.handleService.addWatchedHandle(username);
+    return this.handlesService.addWatchedHandle(username);
   }
   @Post('upload')
   @ApiOperation({ summary: 'Upload a CSV file with usernames' })
@@ -83,7 +86,7 @@ export class HandleController {
       throw new HttpException('No file uploaded', HttpStatus.BAD_REQUEST);
     }
 
-    return this.handleService.uploadCSV(file);
+    return this.handlesService.uploadCSV(file);
   }
 
   @Patch('update')
@@ -127,7 +130,7 @@ export class HandleController {
         error_message: '',
       };
 
-      return await this.handleService.updateHandle(
+      return await this.handlesService.updateHandle(
         currentUsername,
         updatedData,
       );
@@ -158,7 +161,7 @@ export class HandleController {
     },
   })
   async deactivateHandle(@Body('id') id: string): Promise<any> {
-    return this.handleService.deactivateHandle(id);
+    return this.handlesService.deactivateHandle(id);
   }
 
   @Patch('activate')
@@ -179,7 +182,7 @@ export class HandleController {
     },
   })
   async activateHandle(@Body('id') id: string): Promise<any> {
-    return this.handleService.activateHandle(id);
+    return this.handlesService.activateHandle(id);
   }
 
   @Get('get')
@@ -192,6 +195,7 @@ export class HandleController {
     @Query('offset') offset: number = 0,
     @Query('limit') limit: number = 50,
     @Query('search') search?: string,
+    @Query('filters') filters?: ApiFilter[],
   ): Promise<{ data: any[]; total: number }> {
     if (!environment) {
       throw new HttpException(
@@ -200,12 +204,13 @@ export class HandleController {
       );
     }
 
-    return this.handleService.getHandle(
+    return this.handlesService.getHandle(
       environment,
       user_type,
       +offset,
       +limit,
       search,
+      filters,
     );
   }
 
@@ -219,7 +224,32 @@ export class HandleController {
     if (!username) {
       throw new HttpException('Username is required.', HttpStatus.BAD_REQUEST);
     }
-    console.log(username);
-    return this.handleService.getHandleByUsername(username);
+    return this.handlesService.getHandleByUsername(username);
+  }
+
+  @Get('video-codes-by-username')
+  @ApiOperation({ summary: 'Get video codes by usernames' })
+  @ApiResponse({ status: 200, description: 'Handles with video counts retrieved successfully.' })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async getHandlesVideoCodes(
+    @Query('user_type') user_type: 'users' | 'watched',
+    @Query('offset') offset: string,
+    @Query('limit') limit: string,
+    @Query('search') search?: string
+  ): Promise<{ data: { username: string; video_codes: string[] }[]; total: number }> {
+    const parsedOffset = parseInt(offset, 10) || 0;
+    const parsedLimit = parseInt(limit, 10) || 500
+    if (!user_type || (user_type !== 'users' && user_type !== 'watched')) {
+      throw new BadRequestException('Invalid user_type. Must be "users" or "watched".');
+    }
+    return this.handlesService.getVideoCodesByUsername(user_type, parsedOffset, parsedLimit, search);
+  }
+
+  @Get('all-video-codes')
+  async getAllVideoCodes(@Query('user_type') user_type: 'users' | 'watched') {
+    if (!user_type || (user_type !== 'users' && user_type !== 'watched')) {
+      throw new BadRequestException('Invalid user_type. Must be "users" or "watched".');
+    }
+    return await this.handlesService.getAllVideoCodes(user_type);
   }
 }

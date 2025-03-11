@@ -14,6 +14,8 @@ if (!globalThis.crypto) {
 }
 
 export const AI_SERVER = process.env.AI_SERVER || '';
+export const AI_SERVER_USER = process.env.AI_SERVER_USER || '';
+export const AI_SERVER_PASS = process.env.AI_SERVER_PASS || '';
 export const BASE_PATH = process.env.BASE_PATH || '/';
 const CORS_FRONT = process.env.CORS_FRONT || 'http://localhost:3000';
 const CORS_MC = process.env.CORS_MC || 'https://manychat.com';
@@ -21,6 +23,7 @@ const CORS_MC = process.env.CORS_MC || 'https://manychat.com';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const logger = new Logger('Bootstrap');
+  
   app.setGlobalPrefix(BASE_PATH.replace(/\/$/, ''));
 
   app.enableCors({
@@ -50,13 +53,18 @@ async function bootstrap() {
   proxyInstagram(app);
 
   const config = new DocumentBuilder()
-    .setTitle('Oriane API')
-    .setDescription('API documentation for the Oriane platform')
-    .setVersion('1.0')
+    .setTitle('Oriane Admin API')
+    .setDescription('API documentation for the Oriane Admin API')
+    .setVersion('0.1')
     .addBearerAuth()
     .build();
+
   const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup(`${BASE_PATH}/docs`, app, document);
+
+  SwaggerModule.setup(`${BASE_PATH}/docs`, app, document, {
+    customSiteTitle: 'Oriane API Admin Docs',
+    customfavIcon: '/public/favicon.ico',
+  });
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port, '0.0.0.0');
