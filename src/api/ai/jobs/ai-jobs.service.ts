@@ -97,7 +97,7 @@ export class AiJobsService {
       const supabase = this.db.getClient();
       const res = await supabase.from('ai_jobs').update({ state: 'FAILED' }).eq("id", jobId);
       if (res.error) {
-        console.error('Error updating job state:', res.error.message);
+        console.error('Error updating FAILED job state:', res.error.message);
       }
       throw new Error(`AI Server Error: ${error.response?.status} ${error.response?.statusText}`);
     }
