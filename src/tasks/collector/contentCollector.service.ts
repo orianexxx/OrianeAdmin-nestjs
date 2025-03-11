@@ -77,12 +77,6 @@ export class ContentCollectorService {
 
         this.logger.log(`➡️ Fetching next page: ${nextPageId}`);
       }
-
-      await this.supabase
-        .getClient()
-        .from('oriane_users')
-        .update({ first_fetched: new Date().toISOString() })
-        .eq('username', username);
     } catch (error) {
       this.logger.error(
         `❌ Error collecting reels for ${username}: ${error.message}`,
