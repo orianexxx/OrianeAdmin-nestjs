@@ -18,7 +18,7 @@ export class ProtectedContentService {
         'id, username, coauthor_producers, caption, updated_at, status, code, is_watched, thumbnail_url, created_at, ig_play_count, protected_by, reshare_count, comment_count, like_count',
         { count: 'exact' },
       )
-      .order('created_at', { ascending: false });
+      .order('updated_at', { ascending: false });
 
     if (search) {
       protectedQuery = protectedQuery.ilike('username', `%${search}%`);
@@ -45,43 +45,10 @@ export class ProtectedContentService {
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-    let watchedQuery = this.db
-      .getClient()
-      .from('watched_content')
-      .select(
-        'id, username, coauthor_producers, caption, updated_at, status, code, is_monitorized, thumbnail_url, created_at, ig_play_count, monitorized_by, reshare_count, comment_count, like_count',
-        { count: 'exact' },
-      )
-      .eq('is_monitorized', true)
-      .order('created_at', { ascending: false });
-
-    const { count: watchedCount, error: watchedCountError } =
-      await watchedQuery;
-    if (watchedCountError) {
-      throw new HttpException(
-        watchedCountError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    watchedQuery = watchedQuery.range(
-      offset,
-      Math.min(offset + limit - 1, watchedCount - 1),
-    );
-
-    const { data: watchedData, error: watchedError } = await watchedQuery;
-    if (watchedError) {
-      throw new HttpException(
-        watchedError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    const combinedData = [...protectedData, ...watchedData];
 
     return {
-      data: combinedData,
-      total: (protectedCount ?? 0) + (watchedCount ?? 0),
+      data: protectedData,
+      total: protectedCount ?? 0,
     };
   }
 
@@ -189,6 +156,32 @@ export class ProtectedContentService {
   async addProtectedContent(url: string, username: string): Promise<any> {
     const supabase = this.db.getClient();
 
+    const { data: orianeUser, error: usersError } = await supabase
+      .from('oriane_users')
+      .select('*')
+      .eq('username', username)
+      .single();
+
+    console.log({ orianeUser });
+
+    if (usersError) {
+      throw new Error('Error fetching Oriane users.');
+    }
+
+    if (!orianeUser) {
+      return {
+        success: false,
+        message: `This handle "${username}" does not exist in Oriane database.`,
+      };
+    }
+
+    if (!orianeUser.is_creator) {
+      return {
+        success: false,
+        message: `This handle "${username}" exists in the database, but needs to be User or Both role.`,
+      };
+    }
+
     const mediaData = await this.hikerApiService?.getMediaInfoByUrl(url);
 
     if (!mediaData?.media_or_ad?.pk) {
@@ -199,39 +192,11 @@ export class ProtectedContentService {
     const mediaId = String(mediaOrAd.pk);
     const code = mediaOrAd.code;
 
-    const { data: orianeUsers, error: usersError } = await supabase
-      .from('oriane_users')
-      .select('*');
-
-    if (usersError) {
-      throw new Error('Error fetching Oriane users.');
-    }
-
-    const userInDb = orianeUsers.find(
-      (user: any) => user.username === username,
-    );
-
-    if (!userInDb) {
-      return {
-        success: false,
-        message: `This handle "${username}" does not exist in Oriane database.`,
-      };
-    }
-
-    if (!userInDb.is_creator) {
-      return {
-        success: false,
-        message: `This handle "${username}" exists in the database, but needs to be User or Both role.`,
-      };
-    }
-
     const { data: existingWatched, error: watchedError } = await supabase
       .from('watched_content')
       .select('*')
       .eq('code', code)
       .single();
-    console.log('🔴 Error en la consulta:', watchedError);
-    console.log('🟠 Watched Content Fetch Result:', existingWatched);
 
     if (watchedError && watchedError.code !== 'PGRST116') {
       console.error(
