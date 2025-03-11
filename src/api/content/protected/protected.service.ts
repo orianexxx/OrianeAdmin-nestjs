@@ -18,7 +18,7 @@ export class ProtectedContentService {
         'id, username, coauthor_producers, caption, updated_at, status, code, is_watched, thumbnail_url, created_at, ig_play_count, protected_by, reshare_count, comment_count, like_count',
         { count: 'exact' },
       )
-      .order('created_at', { ascending: false });
+      .order('updated_at', { ascending: false });
 
     if (search) {
       protectedQuery = protectedQuery.ilike('username', `%${search}%`);
@@ -156,6 +156,32 @@ export class ProtectedContentService {
   async addProtectedContent(url: string, username: string): Promise<any> {
     const supabase = this.db.getClient();
 
+    const { data: orianeUser, error: usersError } = await supabase
+      .from('oriane_users')
+      .select('*')
+      .eq('username', username)
+      .single();
+
+    console.log({ orianeUser });
+
+    if (usersError) {
+      throw new Error('Error fetching Oriane users.');
+    }
+
+    if (!orianeUser) {
+      return {
+        success: false,
+        message: `This handle "${username}" does not exist in Oriane database.`,
+      };
+    }
+
+    if (!orianeUser.is_creator) {
+      return {
+        success: false,
+        message: `This handle "${username}" exists in the database, but needs to be User or Both role.`,
+      };
+    }
+
     const mediaData = await this.hikerApiService?.getMediaInfoByUrl(url);
 
     if (!mediaData?.media_or_ad?.pk) {
@@ -166,35 +192,11 @@ export class ProtectedContentService {
     const mediaId = String(mediaOrAd.pk);
     const code = mediaOrAd.code;
 
-    const { data: users, error: usersError } = await supabase
-      .from('oriane_users')
-      .select('*')
-      .eq('username', username)
-      .maybeSingle();
-
-    if (usersError) {
-      throw new Error('Error fetching Oriane users.');
-    }
-
-    if (!users) {
-      throw new Error(
-        `This handle "${username}" does not exist in the Oriane database.`,
-      );
-    }
-
-    if (!users.is_creator) {
-      throw new Error(
-        `This handle "${username}" exists in the database but needs to be a User or have Both roles.`,
-      );
-    }
-
     const { data: existingWatched, error: watchedError } = await supabase
       .from('watched_content')
       .select('*')
       .eq('code', code)
       .single();
-    console.log('🔴 Error en la consulta:', watchedError);
-    console.log('🟠 Watched Content Fetch Result:', existingWatched);
 
     if (watchedError && watchedError.code !== 'PGRST116') {
       console.error(
