@@ -145,8 +145,6 @@ export class ContentSchedulerService {
     );
 
     const BATCH_SIZE = 500;
-    const CONCURRENT_LIMIT = 10;
-    const DELAY_MS = 500;
     let start = 0;
 
     while (true) {
@@ -172,24 +170,18 @@ export class ContentSchedulerService {
 
       this.logger.log(`Processing batch of ${newWatchedUsers.length} users...`);
 
-      for (let i = 0; i < newWatchedUsers.length; i += CONCURRENT_LIMIT) {
-        const batch = newWatchedUsers.slice(i, i + CONCURRENT_LIMIT);
-
-        await Promise.all(
-          batch.map(async (user) => {
-            try {
-              await this.contentCollector.collectReels(user.username);
-              this.logger.log(`✅ Processed user: ${user.username}`);
-            } catch (error) {
+      await Promise.allSettled(
+        newWatchedUsers.map((user) =>
+          this.contentCollector
+            .collectReels(user.username)
+            .then(() => this.logger.log(`✅ Processed user: ${user.username}`))
+            .catch((error) =>
               this.logger.error(
                 `❌ Error fetching reels for ${user.username}: ${error.message}`,
-              );
-            }
-          }),
-        );
-
-        await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
-      }
+              ),
+            ),
+        ),
+      );
 
       const usernames = newWatchedUsers.map((user) => user.username);
       const { error: updateError } = await this.supabase
