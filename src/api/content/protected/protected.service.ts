@@ -166,30 +166,26 @@ export class ProtectedContentService {
     const mediaId = String(mediaOrAd.pk);
     const code = mediaOrAd.code;
 
-    const { data: orianeUsers, error: usersError } = await supabase
+    const { data: users, error: usersError } = await supabase
       .from('oriane_users')
-      .select('*');
+      .select('*')
+      .eq('username', username)
+      .maybeSingle();
 
     if (usersError) {
       throw new Error('Error fetching Oriane users.');
     }
 
-    const userInDb = orianeUsers.find(
-      (user: any) => user.username === username,
-    );
-
-    if (!userInDb) {
-      return {
-        success: false,
-        message: `This handle "${username}" does not exist in Oriane database.`,
-      };
+    if (!users) {
+      throw new Error(
+        `This handle "${username}" does not exist in the Oriane database.`,
+      );
     }
 
-    if (!userInDb.is_creator) {
-      return {
-        success: false,
-        message: `This handle "${username}" exists in the database, but needs to be User or Both role.`,
-      };
+    if (!users.is_creator) {
+      throw new Error(
+        `This handle "${username}" exists in the database but needs to be a User or have Both roles.`,
+      );
     }
 
     const { data: existingWatched, error: watchedError } = await supabase
