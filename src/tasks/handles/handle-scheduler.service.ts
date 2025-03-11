@@ -27,19 +27,18 @@ export class HandleSchedulerService {
       '🔄 Running scheduled task: Processing unverified/error users',
     );
 
-    const BATCH_SIZE = 500; // Tamaño de cada bloque de usuarios
-    const CONCURRENT_LIMIT = 10; // Máximo de peticiones simultáneas
-    const DELAY_MS = 500; // Pequeño delay entre lotes para evitar rate limits
+    const BATCH_SIZE = 500;
+    const CONCURRENT_LIMIT = 10;
+    const DELAY_MS = 500;
     let start = 0;
 
     while (true) {
-      // Fetch en bloques de usuarios cuyo `account_status` no sea "Checked"
       const { data: usersBatch, error } = await this.supabase
         .getClient()
         .from('oriane_users')
         .select('*')
         .neq('account_status', 'Checked')
-        .eq('is_deactivated', false) // Asegura que el usuario sigue activo
+        .eq('is_deactivated', false)
         .order('priority', { ascending: false })
         .order('next_check_at', { ascending: true })
         .range(start, start + BATCH_SIZE - 1);
@@ -56,7 +55,6 @@ export class HandleSchedulerService {
 
       this.logger.log(`Processing batch of ${usersBatch.length} users...`);
 
-      // Procesar en lotes más pequeños con concurrencia controlada
       for (let i = 0; i < usersBatch.length; i += CONCURRENT_LIMIT) {
         const batch = usersBatch.slice(i, i + CONCURRENT_LIMIT);
 
@@ -75,11 +73,9 @@ export class HandleSchedulerService {
           }),
         );
 
-        // Pequeño delay entre lotes para evitar saturar la API
         await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
       }
 
-      // Avanzar al siguiente bloque de usuarios
       start += BATCH_SIZE;
     }
 

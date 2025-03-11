@@ -68,7 +68,7 @@ export class ContentSchedulerService {
     this.logger.log('✅ Finished processing all watched users.');
   }
 
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  @Cron(CronExpression.EVERY_WEEKEND)
   async fetchReelsForReactivatedUsers(): Promise<void> {
     this.logger.log(
       '🔄 Running scheduled task: Fetch reels for reactivated users',
