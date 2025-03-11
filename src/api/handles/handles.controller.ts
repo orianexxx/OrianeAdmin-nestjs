@@ -224,7 +224,6 @@ export class HandlesController {
     if (!username) {
       throw new HttpException('Username is required.', HttpStatus.BAD_REQUEST);
     }
-
     return this.handlesService.getHandleByUsername(username);
   }
 

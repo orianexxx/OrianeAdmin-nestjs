@@ -22,7 +22,7 @@ export class HandleSchedulerService {
   //return nextCheckDate.toISOString();
   //}
 
-  @Cron(CronExpression.EVERY_DAY_AT_1AM)
+  @Cron(CronExpression.EVERY_DAY_AT_1PM)
   async scheduleHandles(): Promise<any> {
     const now = new Date();
 
