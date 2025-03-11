@@ -1,36 +1,38 @@
 import { Injectable, NotFoundException, HttpException, HttpStatus } from '@nestjs/common';
+import axios from 'axios';
+import * as https from 'https';
 import { SupabaseService } from '../../../database/supabase.service';
 import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
+import { AI_SERVER, AI_SERVER_USER, AI_SERVER_PASS } from 'src/main';
+
+const agent = new https.Agent({
+  rejectUnauthorized: false,
+});
 
 @Injectable()
 export class AiJobsService {
   constructor(private readonly db: SupabaseService) {}
 
   async getAiJobs(offset: number, limit: number, search?: string): Promise<{ data: AiJobs; total: number }> {
-    let query = this.db.getClient().from('ai_jobs').select('*', { count: 'estimated' }).order('created_at', { ascending: false });
-
+    let query = this.db.getClient()
+      .from('ai_jobs')
+      .select('*', { count: 'estimated' })
+      .order('created_at', { ascending: false });
     if (search) {
       query = query.ilike('name', `%${search}%`);
     }
-
     const { count, error: countError } = await query;
-
     if (countError) {
       throw new HttpException(countError.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-
     if (offset >= count) {
       return { data: [], total: count };
     }
-
     query = query.range(offset, Math.min(offset + limit - 1, count - 1));
-
     const { data, error } = await query;
-
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-
     return { data, total: count ?? 0 };
   }
 
@@ -47,15 +49,51 @@ export class AiJobsService {
   }
 
   async postAiJob(job: AiJobPost): Promise<AiJob | null> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase.from('ai_jobs').insert(job).select().single();
-    if (error) throw new Error(error.message);
-    return data;
+    try {
+      const supabase = this.db.getClient();
+      const { data, error } = await supabase.from('ai_jobs').insert(job).select().single();
+      if (error) throw new Error(error.message);
+      const url = `${AI_SERVER}/instagram/jobs/async?job_id=${data.id}`;
+      axios.post(
+        url,
+        {
+          shortcode1_list: job.monitored_videos || [],
+          shortcode2_list: job.watched_videos || [],
+          params: {
+            model: job.model,
+            variant: job.variant,
+            frames_splitting: {
+              split_frames: Number(job.params?.splitFrames) || 0,
+            },
+            frames_window: {
+              start_frame: Number(job.params?.startFrame) || 0,
+              end_frame: Number(job.params?.endFrame) || 0,
+            }
+          },
+        },
+        {
+          auth: {
+            username: AI_SERVER_USER,
+            password: AI_SERVER_PASS,
+          },
+          httpsAgent: AI_SERVER.startsWith('https') ? agent : undefined,
+        }
+      );
+      return data;
+    } catch (error) {
+      console.error('Error during job creation:', error.response?.data || error.message);
+      throw new Error(`AI Server Error: ${error.response?.status} ${error.response?.statusText}`);
+    }
   }
 
   async putAiJob(job: AiJob): Promise<AiJob> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase.from('ai_jobs').update(job).eq('id', job.id).select().single();
+    const { data, error } = await supabase
+      .from('ai_jobs')
+      .update(job)
+      .eq('id', job.id)
+      .select()
+      .single();
     if (error) throw new Error(error.message);
     if (!data) throw new NotFoundException(`Job with ID ${job.id} not found`);
     return data;

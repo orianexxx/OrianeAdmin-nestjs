@@ -4,7 +4,11 @@ export interface AiJob {
   description: string | null;
   model: string;
   variant: string;
-  params: JSON;
+  params: {
+    splitFrames: number;
+    startFrame: number;
+    endFrame: number;
+  };
   monitored_videos: JSON;
   watched_videos: JSON;
   state: 'PENDING' | 'DONE' | 'STOPPED'

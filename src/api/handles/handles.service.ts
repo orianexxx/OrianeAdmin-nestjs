@@ -455,139 +455,71 @@ export class HandlesService {
     };
   }
 
-  async getHandlesWithVideoCounts(
+  async getVideoCodesByUsername(
     user_type: 'users' | 'watched',
     offset: number,
     limit: number,
-    search?: string,
-    filters?: ApiFilter[]
+    search?: string
   ) {
+    const table = user_type === 'users' ? 'protected_content' : 'watched_content';
+  
     let query = this.supabase
       .getClient()
-      .from('oriane_users')
-      .select('username', { count: 'exact' });
-    if (user_type === 'users') {
-      query = query.eq('is_creator', true);
-    }
-    if (user_type === 'watched') {
-      query = query.eq('is_watched', true);
-    }
+      .from(table)
+      .select('id, username, code');
+  
     if (search) {
       query = query.ilike('username', `%${search}%`);
     }
-    query = applyFilters(query, filters);
-    const { count, error: countError } = await query;
+  
+    query = query.range(offset, offset + limit - 1);
+  
+    const { data: videosData, error: videosError } = await query;
+  
+    if (videosError) {
+      throw new HttpException(videosError.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  
+    const groupedVideos = Object.values(
+      videosData.reduce((acc, { id, username, code }) => {
+        if (!acc[username]) {
+          acc[username] = { id, username, video_codes: [] };
+        }
+        acc[username].video_codes.push(code);
+        return acc;
+      }, {} as Record<string, { id: string; username: string; video_codes: string[] }>)
+    );
+  
+    const { count, error: countError } = await this.supabase
+      .getClient()
+      .from(table)
+      .select('*', { count: 'exact', head: true });
+  
     if (countError) {
-      throw new HttpException(
-        countError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw new HttpException(countError.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-    if (offset >= count) {
-      return { data: [], total: count };
-    }
-    query = query.range(offset, Math.min(offset + limit - 1, count - 1));
-    const { data: users, error } = await query;
-    if (error) {
-      throw new HttpException(
-        error.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    const table = user_type === 'users' ? 'protected_content' : 'watched_content';
-    const usernames = users.map(user => user.username);
-    let videosData = [];
-    if (usernames?.length > 0) {
-      const { data: videosDataResult, error: videosError } = await this.supabase
-        .getClient()
-        .from(table)
-        .select('code, username')
-        .in('username', usernames);
-      if (videosError) {
-        throw new HttpException(
-          videosError.message,
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      videosData = videosDataResult;
-    }
-    const countsMap = videosData.reduce((acc: { [key: string]: number }, video) => {
-      const key = video.username;
-      acc[key] = (acc[key] || 0) + 1;
-      return acc;
-    }, {});
-    const usersWithVideoCounts = users.map(user => ({
-      username: user.username,
-      number_of_videos: countsMap[user.username] || 0,
-    }));
+  
     return {
-      data: usersWithVideoCounts,
+      data: groupedVideos,
       total: count ?? 0,
     };
   }
   
-  async getHandlesWithVideoCodes(
-    user_type: 'users' | 'watched',
-    offset: number,
-    limit: number,
-    search?: string,
-  ) {
-    let query = this.supabase
-      .getClient()
-      .from('oriane_users')
-      .select('id, username', { count: 'exact' });
-  
-    if (user_type === 'users') {
-      query = query.eq('is_creator', true);
-    }
-    if (user_type === 'watched') {
-      query = query.eq('is_creator', false);
-    }
-    if (search) {
-      query = query.ilike('username', `%${search}%`);
-    }
-  
-    const { data: users = [], count, error: countError } = await query;
-    if (countError) {
-      throw new HttpException(countError.message, HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-    if (users.length === 0) {
-      return { data: [], total: count ?? 0 };
-    }
-  
-    const usernames = users.map((user) => user.username);
+  async getAllVideoCodes(user_type: 'users' | 'watched') {
     const table = user_type === 'users' ? 'protected_content' : 'watched_content';
   
-    let videosData = [];
-    if (usernames.length > 0) {
-      const { data: videosDataResult, error: videosError } = await this.supabase
-        .getClient()
-        .from(table)
-        .select('username, code')
-        .in('username', usernames);
+    const { data: videosData, error: videosError } = await this.supabase
+      .getClient()
+      .from(table)
+      .select('code')
+      .not('code', 'is', null);
   
-      if (videosError) {
-        throw new HttpException(videosError.message, HttpStatus.INTERNAL_SERVER_ERROR);
-      }
-  
-      videosData = videosDataResult;
+    if (videosError) {
+      throw new HttpException(videosError.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
   
-    const videoCodesByUser = videosData.reduce((acc, video) => {
-      if (!acc[video.username]) acc[video.username] = [];
-      acc[video.username].push(video.code);
-      return acc;
-    }, {});
+    const videoCodes = videosData.map(({ code }) => code);
   
-    const usersWithVideoCodes = users.map((user) => ({
-      id: user.id,
-      username: user.username,
-      video_codes: videoCodesByUser[user.username] || [],
-    }));
-  
-    return {
-      data: usersWithVideoCodes,
-      total: count ?? 0,
-    };  
-  }
+    return videoCodes;
+  }  
 }

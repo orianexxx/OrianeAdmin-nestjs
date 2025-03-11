@@ -6,7 +6,6 @@ import { proxyInstagram } from './proxy';
 import * as dotenv from 'dotenv';
 import * as crypto from 'crypto';
 import * as express from 'express';
-import { join } from 'path';
 
 dotenv.config();
 
@@ -15,6 +14,8 @@ if (!globalThis.crypto) {
 }
 
 export const AI_SERVER = process.env.AI_SERVER || '';
+export const AI_SERVER_USER = process.env.AI_SERVER_USER || '';
+export const AI_SERVER_PASS = process.env.AI_SERVER_PASS || '';
 export const BASE_PATH = process.env.BASE_PATH || '/';
 const CORS_FRONT = process.env.CORS_FRONT || 'http://localhost:3000';
 const CORS_MC = process.env.CORS_MC || 'https://manychat.com';

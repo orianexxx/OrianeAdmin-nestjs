@@ -10,6 +10,7 @@ import {
   UseInterceptors,
   UploadedFile,
   Logger,
+  BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
@@ -227,35 +228,29 @@ export class HandlesController {
     return this.handlesService.getHandleByUsername(username);
   }
 
-  @Post('get/usernames-with-video-counts')
-  @ApiOperation({ summary: 'Get number of videos by usernames' })
-  @ApiResponse({ status: 200, description: 'Handles with video counts retrieved successfully.' })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async getHandlesWithVideoCountsPost(
-    @Body() body: {
-      user_type: 'users' | 'watched';
-      offset: number;
-      limit: number;
-      search?: string;
-    }
-  ): Promise<{ data: { username: string; number_of_videos: number }[]; total: number }> {
-    const { user_type, offset, limit, search } = body;
-    return this.handlesService.getHandlesWithVideoCounts(user_type, offset, limit, search);
-  }
-
-  @Post('get/usernames-with-video-codes')
+  @Get('video-codes-by-username')
   @ApiOperation({ summary: 'Get video codes by usernames' })
   @ApiResponse({ status: 200, description: 'Handles with video counts retrieved successfully.' })
   @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async getHandlesWithVideoCodesPost(
-    @Body() body: {
-      user_type: 'users' | 'watched';
-      offset: number;
-      limit: number;
-      search?: string;
-    }
+  async getHandlesVideoCodes(
+    @Query('user_type') user_type: 'users' | 'watched',
+    @Query('offset') offset: string,
+    @Query('limit') limit: string,
+    @Query('search') search?: string
   ): Promise<{ data: { username: string; video_codes: string[] }[]; total: number }> {
-    const { user_type, offset, limit, search } = body;
-    return this.handlesService.getHandlesWithVideoCodes(user_type, offset, limit, search);
+    const parsedOffset = parseInt(offset, 10) || 0;
+    const parsedLimit = parseInt(limit, 10) || 500
+    if (!user_type || (user_type !== 'users' && user_type !== 'watched')) {
+      throw new BadRequestException('Invalid user_type. Must be "users" or "watched".');
+    }
+    return this.handlesService.getVideoCodesByUsername(user_type, parsedOffset, parsedLimit, search);
+  }
+
+  @Get('all-video-codes')
+  async getAllVideoCodes(@Query('user_type') user_type: 'users' | 'watched') {
+    if (!user_type || (user_type !== 'users' && user_type !== 'watched')) {
+      throw new BadRequestException('Invalid user_type. Must be "users" or "watched".');
+    }
+    return await this.handlesService.getAllVideoCodes(user_type);
   }
 }
