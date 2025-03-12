@@ -18,12 +18,12 @@ export class ContentSchedulerService {
     this.logger.log('🔄 Running scheduled task: Fetch weekly reels');
 
     const BATCH_SIZE = 500;
-    const CONCURRENT_LIMIT = 10;
-    const DELAY_MS = 500;
     let start = 0;
+    const CONCURRENT_LIMIT = 10; // Procesamos solo 10 usuarios a la vez
+    const API_DELAY_MS = 100;
 
     while (true) {
-      const { data: users, error } = await this.supabase
+      const { data: newWatchedUsers, error } = await this.supabase
         .getClient()
         .from('oriane_users')
         .select('username')
@@ -32,34 +32,37 @@ export class ContentSchedulerService {
         .range(start, start + BATCH_SIZE - 1);
 
       if (error) {
-        this.logger.error(`❌ Error fetching watched users: ${error.message}`);
+        this.logger.error(
+          `❌ Error fetching new watched users: ${error.message}`,
+        );
         return;
       }
 
-      if (!users || users.length === 0) {
-        this.logger.log('✅ No more users to process.');
+      if (!newWatchedUsers || newWatchedUsers.length === 0) {
+        this.logger.log('✅ No more new watched users to process.');
         break;
       }
 
-      this.logger.log(`Processing batch of ${users.length} users...`);
+      this.logger.log(`Processing batch of ${newWatchedUsers.length} users...`);
 
-      for (let i = 0; i < users.length; i += CONCURRENT_LIMIT) {
-        const batch = users.slice(i, i + CONCURRENT_LIMIT);
+      for (let i = 0; i < newWatchedUsers.length; i += CONCURRENT_LIMIT) {
+        const batch = newWatchedUsers.slice(i, i + CONCURRENT_LIMIT);
 
-        await Promise.all(
+        await Promise.allSettled(
           batch.map(async (user) => {
             try {
               await this.contentCollector.collectReels(user.username);
               this.logger.log(`✅ Processed user: ${user.username}`);
             } catch (error) {
               this.logger.error(
-                `❌ Error processing ${user.username}: ${error.message}`,
+                `❌ Error fetching reels for ${user.username}: ${error.message}`,
               );
             }
           }),
         );
 
-        await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
+        // Esperamos 100ms entre cada grupo de 10 usuarios
+        await new Promise((resolve) => setTimeout(resolve, API_DELAY_MS));
       }
 
       start += BATCH_SIZE;
