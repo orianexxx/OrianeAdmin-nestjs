@@ -19,6 +19,8 @@ export class ContentSchedulerService {
 
     const BATCH_SIZE = 500;
     let start = 0;
+    const CONCURRENT_LIMIT = 10; // Procesamos solo 10 usuarios a la vez
+    const API_DELAY_MS = 100;
 
     while (true) {
       const { data: newWatchedUsers, error } = await this.supabase
@@ -43,18 +45,25 @@ export class ContentSchedulerService {
 
       this.logger.log(`Processing batch of ${newWatchedUsers.length} users...`);
 
-      await Promise.allSettled(
-        newWatchedUsers.map((user) =>
-          this.contentCollector
-            .collectReels(user.username)
-            .then(() => this.logger.log(`✅ Processed user: ${user.username}`))
-            .catch((error) =>
+      for (let i = 0; i < newWatchedUsers.length; i += CONCURRENT_LIMIT) {
+        const batch = newWatchedUsers.slice(i, i + CONCURRENT_LIMIT);
+
+        await Promise.allSettled(
+          batch.map(async (user) => {
+            try {
+              await this.contentCollector.collectReels(user.username);
+              this.logger.log(`✅ Processed user: ${user.username}`);
+            } catch (error) {
               this.logger.error(
                 `❌ Error fetching reels for ${user.username}: ${error.message}`,
-              ),
-            ),
-        ),
-      );
+              );
+            }
+          }),
+        );
+
+        // Esperamos 100ms entre cada grupo de 10 usuarios
+        await new Promise((resolve) => setTimeout(resolve, API_DELAY_MS));
+      }
 
       start += BATCH_SIZE;
     }

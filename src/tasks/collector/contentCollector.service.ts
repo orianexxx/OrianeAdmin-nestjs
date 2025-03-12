@@ -35,12 +35,32 @@ export class ContentCollectorService {
       sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
 
       let nextPageId: string | undefined = undefined;
+      const CONCURRENT_LIMIT = 5;
 
       while (true) {
-        const response = await this.hikerApiClient.getUserClips(
-          userId,
-          nextPageId,
-        );
+        let response;
+        let retries = 0;
+        let delay = 200; // Tiempo base para backoff exponencial
+
+        while (retries < 5) {
+          try {
+            response = await this.hikerApiClient.getUserClips(
+              userId,
+              nextPageId,
+            );
+            if (response && response.response?.items) break; // Salir si la respuesta es válida
+            this.logger.warn(`⚠️ Empty response for ${username}, retrying...`);
+            // eslint-disable-next-line @typescript-eslint/no-unused-vars
+          } catch (error) {
+            this.logger.error(
+              `❌ API Error for ${username}, retrying in ${delay}ms...`,
+            );
+          }
+
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          delay *= 2; // Incrementa el tiempo de espera exponencialmente
+          retries++;
+        }
 
         if (!response || !response.response?.items) {
           this.logger.warn(`No media found for ${username}. Stopping.`);
@@ -48,23 +68,34 @@ export class ContentCollectorService {
         }
 
         const reels = response.response.items;
-        let stopFetching = false;
 
-        for (const reel of reels) {
-          const reelDate = new Date(reel.media.taken_at * 1000);
-
-          if (reelDate < sixMonthsAgo) {
-            this.logger.log(
-              `🛑 Stopping fetch: Found reel older than 6 months -> ${reelDate.toISOString()}`,
-            );
-            stopFetching = true;
-            break;
-          }
-
-          await this.saveReel(reel);
+        // Detiene si encuentra un reel con más de 6 meses de antigüedad
+        const outdatedReel = reels.find(
+          (reel) => new Date(reel.media.taken_at * 1000) < sixMonthsAgo,
+        );
+        if (outdatedReel) {
+          this.logger.log(
+            `🛑 Stopping fetch: Found reel older than 6 months -> ${new Date(outdatedReel.media.taken_at * 1000).toISOString()}`,
+          );
+          break;
         }
 
-        if (stopFetching) break;
+        // Procesar reels en paralelo con un límite de concurrencia
+        for (let i = 0; i < reels.length; i += CONCURRENT_LIMIT) {
+          const batch = reels.slice(i, i + CONCURRENT_LIMIT);
+
+          await Promise.all(
+            batch.map(async (reel) => {
+              try {
+                await this.saveReel(reel);
+              } catch (error) {
+                this.logger.error(
+                  `❌ Error saving reel ${reel.media.pk}: ${error.message}`,
+                );
+              }
+            }),
+          );
+        }
 
         nextPageId = response.next_page_id;
 
@@ -92,204 +123,107 @@ export class ContentCollectorService {
       }
 
       const media = reelData.media;
-
-      console.log(
-        `🟢 Processing reel: ${media.pk} from ${media.user?.username} handle`,
-      );
-
       const media_id = media.pk;
       const video_url = media.video_url;
-      const caption = media?.caption;
-      const taken_at = media.taken_at;
+      const caption = media?.caption?.text || '';
+      const created_at = new Date(media.taken_at * 1000).toISOString();
       const like_count = media?.like_count;
       const comment_count = media?.comment_count;
       const play_count = media?.play_count;
       const duration = media.video_duration;
-      const fb_play_count = media?.fb_play_count;
-      const ig_play_count = media?.ig_play_count;
-      const reshare_count = media?.reshare_count;
-      const user = media.user;
-      const media_type = media.media_type;
-      const image_versions2 = media.image_versions2;
-      const location = media.location;
+      const username = media.user?.username || '';
       const code = media.code;
-      const music_metadata = media.music_metadata;
-      const clips_metadata = media.clips_metadata;
-      const video_type = media.video_type;
-      const video_width = media.original_width;
-      const video_height = media.original_height;
-      const video_dash_manifest = media.video_dash_manifest;
-      const mezql_token = media.mezql_token;
-      const integrity_review_decision = media.integrity_review_decision;
-      const is_visual_reply_commenter_notice_enabled =
-        media.is_visual_reply_commenter_notice_enabled;
-      const scrubber_spritesheet_info_candidates =
-        media.scrubber_spritesheet_info_candidates;
-      const coauthor_producers = media.coauthor_producers;
-      const thumbnail_url = image_versions2?.candidates?.[0]?.url || null;
-      const music_canonical_id = music_metadata?.music_canonical_id || null;
-      const music_audio_type = music_metadata?.music_info?.audio_type || null;
-      const music_artist =
-        music_metadata?.music_info?.music_asset_info?.display_artist || null;
-      const music_album =
-        music_metadata?.music_info?.music_asset_info?.title || null;
-      const music_is_explicit =
-        music_metadata?.music_info?.music_asset_info?.is_explicit || false;
-      const clips_duration_ms = clips_metadata?.clips_duration_ms || null;
-      const clips_audio_asset_id = clips_metadata?.clips_audio_asset_id || null;
-      const created_at = new Date(taken_at * 1000).toISOString();
+      const thumbnail_url = media.image_versions2?.candidates?.[0]?.url || null;
+      const user_id = media.user.pk;
 
-      const { data: profile, error: profileError } = await this.supabase
-        .getClient()
-        .from('insta_profiles')
-        .select('user_id')
-        .eq('username', media.user?.username)
-        .single();
+      const [profileRes, existingReelRes, protectedContentRes] =
+        await Promise.all([
+          this.supabase
+            .getClient()
+            .from('insta_profiles')
+            .select('user_id')
+            .eq('username', username)
+            .single(),
 
-      if (profileError || !profile) {
-        console.error(`⚠️ User_id from ${user?.username} handle not found.`);
+          this.supabase
+            .getClient()
+            .from('watched_content')
+            .select('*')
+            .eq('code', code)
+            .single(),
+
+          this.supabase
+            .getClient()
+            .from('protected_content')
+            .select('*')
+            .eq('code', code)
+            .single(),
+        ]);
+
+      if (profileRes.error || !profileRes.data) {
+        console.error(`⚠️ User_id for ${username} not found.`);
         return;
       }
 
-      const user_id = media.user.pk;
-
-      const { data: existingReel } = await this.supabase
-        .getClient()
-        .from('watched_content')
-        .select('*')
-        .eq('code', code)
-        .single();
-
-      if (existingReel) {
+      if (protectedContentRes.data) {
         console.log(
-          `🔄 This reel already exists in watched_content, upgrading...`,
+          `🛡️ Media ${media_id} is already protected. Updating is_watched=true.`,
         );
+        await this.supabase
+          .getClient()
+          .from('protected_content')
+          .update({ is_watched: true })
+          .eq('code', code);
+        return;
+      }
+
+      if (existingReelRes.data) {
+        console.log(
+          `🔄 This reel already exists in watched_content, checking for updates...`,
+        );
+
         await this.supabase
           .getClient()
           .from('watched_content')
           .update({
             media_id,
             video_url,
-            caption: caption?.text || '',
+            caption,
             created_at,
             updated_at: new Date().toISOString(),
             like_count,
-            username: user?.username,
             comment_count,
-            status: 'Active',
             play_count,
             duration,
-            fb_play_count,
-            ig_play_count,
-            reshare_count,
-            owner_full_name: user?.full_name,
-            owner_is_verified: user?.is_verified,
-            owner_is_private: user?.is_private,
             thumbnail_url,
-            location_pk: location?.pk || null,
-            location_name: location?.name || null,
-            location_address: location?.address || null,
-            location_city: location?.city || null,
             code,
-            music_canonical_id,
-            media_type,
-            music_audio_type,
-            music_artist,
-            music_album,
-            music_is_explicit,
-            clips_duration_ms,
-            clips_audio_asset_id,
-            video_type,
-            video_width,
-            video_height,
-            video_dash_manifest,
-            mezql_token,
-            integrity_review_decision,
-            is_visual_reply_commenter_notice_enabled,
-            scrubber_spritesheet_info_candidates,
-            coauthor_producers,
+            username,
             user_id,
           })
-          .eq('code', existingReel.code);
-        return;
-      }
-
-      const { data: protectedContent } = await this.supabase
-        .getClient()
-        .from('protected_content')
-        .select('*')
-        .eq('code', code)
-        .single();
-
-      if (protectedContent) {
-        console.log(
-          `🛡️ Media ${media_id} is already protected. Updating is_watched=true in protected_content.`,
-        );
-
-        await this.supabase
-          .getClient()
-          .from('protected_content')
-          .update({ is_watched: true })
-          .eq('code', protectedContent.code);
-
+          .eq('code', code)
+          .neq('thumbnail_url', thumbnail_url);
         return;
       }
 
       console.log(`🆕 Inserting new reel in watched_content: ${media_id}`);
-      const { error, status } = await this.supabase
-        .getClient()
-        .from('watched_content')
-        .insert({
+      await this.supabase.getClient().from('watched_content').upsert(
+        {
           media_id,
           video_url,
-          caption: caption?.text || '',
+          caption,
           created_at,
           updated_at: new Date().toISOString(),
           like_count,
-          username: user?.username || '',
           comment_count,
-          status: 'Active',
           play_count,
           duration,
-          fb_play_count,
-          ig_play_count,
-          reshare_count,
-          owner_full_name: user?.full_name,
-          owner_is_verified: user.is_verified,
-          owner_is_private: user.is_private,
           thumbnail_url,
-          location_pk: location?.pk || null,
-          location_name: location?.name || null,
-          location_address: location?.address || null,
-          location_city: location?.city || null,
           code,
-          music_canonical_id,
-          media_type,
-          music_audio_type,
-          music_artist,
-          music_album,
-          music_is_explicit,
-          clips_duration_ms,
-          clips_audio_asset_id,
-          video_type,
-          video_width,
-          video_height,
-          video_dash_manifest,
-          mezql_token,
-          integrity_review_decision,
-          is_visual_reply_commenter_notice_enabled,
-          scrubber_spritesheet_info_candidates,
-          coauthor_producers,
+          username,
           user_id,
-        });
-
-      if (error) {
-        this.logger.error(`❌ Error inserting new reel ${media_id}:`, error);
-      } else if (status === 201) {
-        this.logger.log(
-          `✅ Reel ${media_id} correctly stored in watched_content.`,
-        );
-      }
+        },
+        { onConflict: 'code' },
+      );
     } catch (error) {
       console.error(
         `❌ Error storing reel ${reelData.media?.pk}: ${error.message}`,
