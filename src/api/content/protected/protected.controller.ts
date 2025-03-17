@@ -20,7 +20,7 @@ import { ProtectedContentService } from './protected.service';
 export class ProtectedContentController {
   constructor(private readonly contentService: ProtectedContentService) {}
 
-  @Get('/all')
+  @Get('all')
   async getAllProtectedContentPaginated(
     @Query('offset') offset: number = 0,
     @Query('limit') limit: number = 25,

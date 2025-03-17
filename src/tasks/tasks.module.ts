@@ -24,6 +24,10 @@ import { WatchedContentService } from '../api/content/watched/watched.service';
 import { WatchedContentController } from '../api/content/watched/watched.controller';
 import { WatcherService } from './watcher/watcher.service';
 import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.service';
+import { ContentService } from 'src/api/content/content.service';
+import { ContentController } from 'src/api/content/content.controller';
+import { ContentCollectorTestService } from './collector/contentCollectorTest.service';
+import { ContentCollectorTestController } from './collector/contentCollectorTest.controller';
 
 @Module({
   imports: [
@@ -39,6 +43,7 @@ import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.s
     HikerApiClientService,
     SupabaseService,
     ProtectedContentService,
+    ContentService,
     ProfileCollectorService,
     MetricsService,
     EngagementService,
@@ -48,6 +53,7 @@ import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.s
     HandleService,
     ContentSchedulerService,
     ContentCollectorService,
+    ContentCollectorTestService,
     WatchedContentService,
     ProtectedContentService,
     WatcherService,
@@ -58,6 +64,8 @@ import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.s
     HandleController,
     ContentSchedulerController,
     ContentCollectorController,
+    ContentCollectorTestController,
+    ContentController,
     ProtectedContentController,
     WatchedContentController,
   ],
@@ -72,8 +80,10 @@ import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.s
     HandleSchedulerService,
     HandleService,
     ContentSchedulerService,
+    ContentCollectorTestService,
     ContentCollectorService,
     WatchedContentService,
+    ContentService,
   ],
 })
 export class TasksModule {}
