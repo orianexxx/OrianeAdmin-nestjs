@@ -1,0 +1,347 @@
+import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { SupabaseService } from '../../database/supabase.service';
+import { ContentCollectorService } from '../../tasks/collector/contentCollector.service';
+import { ContentSchedulerService } from '../../tasks/content/content-scheduler.service';
+import { HikerApiClientService } from '../../api/hiker-api-client/hikerApiClient.service';
+
+@Injectable()
+export class ContentService {
+  private readonly logger = new Logger(ContentService.name);
+
+  constructor(
+    private readonly db: SupabaseService,
+    private readonly contentCollector: ContentCollectorService,
+    private readonly contentScheduler: ContentSchedulerService,
+    private readonly hikerApiService: HikerApiClientService,
+  ) {}
+  async getAllContent(
+    content_type: 'monitored' | 'watched',
+    offset: number,
+    limit: number,
+    search?: string,
+  ) {
+    let query = this.db
+      .getClient()
+      .from('insta_content')
+      .select('*', { count: 'estimated' })
+      .order('created_at', { ascending: false });
+
+    if (content_type === 'monitored') {
+      query = query.eq('is_monitored', true);
+    }
+    if (content_type === 'watched') {
+      query = query.eq('is_watched', true);
+    }
+    if (search) {
+      query = query.ilike('username', `%${search}%`);
+    }
+
+    const { count, error: countError } = await query;
+    if (countError) {
+      throw new HttpException(
+        countError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    if (offset >= count) {
+      return { data: [], total: count };
+    }
+
+    query = query.range(offset, Math.min(offset + limit - 1, count - 1));
+
+    const { data, error } = await query;
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    return {
+      data,
+      total: count ?? 0,
+    };
+  }
+
+  async triggerScheduler(): Promise<void> {
+    this.logger.log(`📅 Manually triggering scheduled content collection`);
+
+    await this.contentScheduler.fetchWeeklyReels();
+    await this.contentScheduler.fetchReelsForReactivatedUsers();
+    await this.contentScheduler.fetchReelsForNewWatchedUsers();
+  }
+
+  async triggerContentCollection(username: string): Promise<void> {
+    this.logger.log(
+      `🚀 Manually triggering content collection for ${username}`,
+    );
+
+    const { data: user, error } = await this.db
+      .getClient()
+      .from('oriane_users')
+      .select('is_watched, is_deactivated')
+      .eq('username', username)
+      .single();
+
+    if (error || !user) {
+      throw new HttpException(
+        `User not found: ${username}`,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (user.is_deactivated) {
+      throw new HttpException(
+        `User ${username} is deactivated, cannot collect content`,
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    await this.contentCollector.collectReels(username);
+  }
+
+  async updateProtectedParams(): Promise<void> {
+    const supabase = this.db.getClient();
+
+    const { data: protectedContent, error } = await supabase
+      .from('insta_content')
+      .select('media_id, thumbnail_url, code, video_url')
+      .eq('is_monitored', true)
+      .order('created_at');
+
+    if (error) {
+      this.logger.error(
+        `❌ Error fetching protected content: ${error.message}`,
+      );
+      return;
+    }
+
+    this.logger.log(
+      `🔍 Found ${protectedContent.length} protected content items.`,
+    );
+
+    for (const content of protectedContent) {
+      try {
+        this.logger.log(
+          `🔄 Fetching updated thumbnail for media ID: ${content.media_id}`,
+        );
+        if (!content.code) {
+          this.logger.warn(
+            `⚠️ No shortcode found for media ID: ${content.media_id}`,
+          );
+          continue;
+        }
+        const postUrl = `https://www.instagram.com/reel/${content.code}/`;
+        const mediaData = await this.hikerApiService.getMediaInfoByUrl(postUrl);
+        if (!mediaData?.media_or_ad?.video_versions?.candidates?.[0]?.url) {
+          this.logger.warn(
+            `⚠️ No new thumbnail found for media ID: ${content.media_id}`,
+          );
+          continue;
+        }
+        const video_url =
+          mediaData.media_or_ad.video_versions.candidates[0].url;
+
+        if (!mediaData?.media_or_ad?.image_versions2?.candidates?.[0]?.url) {
+          this.logger.warn(
+            `⚠️ No new thumbnail found for media ID: ${content.media_id}`,
+          );
+          continue;
+        }
+
+        const updatedThumbnail =
+          mediaData.media_or_ad.image_versions2.candidates[0].url;
+
+        if (updatedThumbnail === content.thumbnail_url) {
+          this.logger.log(
+            `✅ Thumbnail is already up-to-date for media ID: ${content.media_id}`,
+          );
+          continue;
+        }
+
+        const { error: updateError } = await supabase
+          .from('insta_content')
+          .update({
+            thumbnail_url: updatedThumbnail,
+            video_url: video_url,
+          })
+          .eq('code', content.code);
+
+        if (updateError) {
+          this.logger.error(
+            `❌ Error updating thumbnail for ${content.media_id}: ${updateError.message}`,
+          );
+        } else {
+          this.logger.log(
+            `✅ Thumbnail updated for media ID: ${content.media_id}`,
+          );
+        }
+      } catch (err) {
+        this.logger.error(
+          `❌ Error processing media ID ${content.media_id}: ${err.message}`,
+        );
+      }
+    }
+  }
+  async addProtectedContent(url: string, username: string): Promise<any> {
+    const supabase = this.db.getClient();
+
+    const { data: orianeUser, error: usersError } = await supabase
+      .from('oriane_users')
+      .select('*')
+      .eq('username', username)
+      .single();
+
+    console.log({ orianeUser });
+
+    if (usersError) {
+      throw new Error('Error fetching Oriane users.');
+    }
+
+    if (!orianeUser) {
+      return {
+        success: false,
+        message: `This handle "${username}" does not exist in Oriane database.`,
+      };
+    }
+
+    if (!orianeUser.is_creator) {
+      return {
+        success: false,
+        message: `This handle "${username}" exists in the database, but needs to be User or Both role.`,
+      };
+    }
+
+    const mediaData = await this.hikerApiService?.getMediaInfoByUrl(url);
+
+    if (!mediaData?.media_or_ad?.pk) {
+      throw new Error('No valid media found from the provided URL.');
+    }
+
+    const mediaOrAd = mediaData.media_or_ad;
+    const mediaId = String(mediaOrAd.pk);
+    const code = mediaOrAd.code;
+
+    const { data: existingWatched, error: watchedError } = await supabase
+      .from('insta_content')
+      .select('*')
+      .eq('code', code)
+      .eq('is_watched', true)
+      .single();
+
+    if (watchedError && watchedError.code !== 'PGRST116') {
+      console.error(
+        `❌ Error checking watched content: ${watchedError.message}`,
+      );
+      throw new Error(
+        `Error checking watched content: ${watchedError.message}`,
+      );
+    }
+
+    if (existingWatched) {
+      if (existingWatched.monitored_by.includes(username)) {
+        return {
+          success: false,
+          message: `This content is already monitored by ${username}.`,
+        };
+      }
+
+      const updatedMonitorizedBy = [
+        ...new Set([...(existingWatched.monitored_by || []), username]),
+      ];
+
+      const { error: updateError } = await supabase
+        .from('insta_content')
+        .update({
+          is_monitored: true,
+          monitored_by: updatedMonitorizedBy,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('code', code);
+
+      if (updateError) {
+        throw new Error(
+          `Error updating watched content: ${updateError.message}`,
+        );
+      }
+
+      return {
+        success: true,
+        message: `Content marked as monitored.`,
+      };
+    } else {
+      console.log(
+        '⚠️ Content NOT found as watched, proceeding to monitoring...',
+      );
+    }
+
+    const { data: existingProtected, error: protectedError } = await supabase
+      .from('insta_content')
+      .select('*')
+      .eq('code', code)
+      .eq('is_monitored', true)
+      .single();
+
+    if (protectedError && protectedError.code !== 'PGRST116') {
+      throw new Error(
+        `Error checking protected content: ${protectedError.message}`,
+      );
+    }
+
+    if (existingProtected) {
+      if (existingProtected.monitored_by.includes(username)) {
+        return {
+          success: false,
+          message: `This reel has already been protected by ${username}.`,
+        };
+      }
+
+      const updatedProtectedBy = [
+        ...new Set([...existingProtected.monitored_by, username]),
+      ];
+
+      const { error: updateError } = await supabase
+        .from('insta_content')
+        .update({ monitored_by: updatedProtectedBy })
+        .eq('code', code);
+
+      if (updateError) {
+        throw new Error(
+          `Error updating protected content: ${updateError.message}`,
+        );
+      }
+
+      return { message: `Content updated: ${username} added as protector.` };
+    }
+
+    const contentToSave = {
+      user_id: mediaOrAd?.user?.pk || null,
+      username: mediaOrAd?.user?.username || '',
+      media_id: mediaId,
+      caption: mediaOrAd?.caption?.text || '',
+      thumbnail_url: mediaOrAd?.image_versions2?.candidates?.[0]?.url || '',
+      like_count: mediaOrAd?.like_count || 0,
+      comment_count: mediaOrAd?.comment_count || 0,
+      publish_date: new Date(mediaOrAd?.taken_at * 1000).toISOString(),
+      updated_at: new Date().toISOString(),
+      video_url: mediaOrAd?.video_versions?.[0]?.url || null,
+      reshare_count: mediaOrAd?.reshare_count || 0,
+      ig_play_count: mediaOrAd?.ig_play_count || 0,
+      coauthor_producers: mediaOrAd?.coauthor_producers || [],
+      status: mediaOrAd?.status || 'Active',
+      code: mediaOrAd?.code || '',
+      is_watched: false,
+      is_monitored: true,
+      monitored_by: [username],
+    };
+
+    const { data, error } = await supabase
+      .from('insta_content')
+      .insert(contentToSave)
+      .single();
+
+    if (error) {
+      throw new Error(`Error creating protected content: ${error.message}`);
+    }
+
+    return data;
+  }
+}

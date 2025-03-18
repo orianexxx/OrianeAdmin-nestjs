@@ -23,7 +23,7 @@ const CORS_MC = process.env.CORS_MC || 'https://manychat.com';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const logger = new Logger('Bootstrap');
-  
+
   app.setGlobalPrefix(BASE_PATH.replace(/\/$/, ''));
 
   app.enableCors({

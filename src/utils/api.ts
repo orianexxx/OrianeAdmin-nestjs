@@ -13,7 +13,7 @@ export interface ApiFilter {
  */
 export function applyFilters(query: any, filters?: ApiFilter[]): any {
   if (filters && filters.length > 0) {
-    filters.forEach(filter => {
+    filters.forEach((filter) => {
       switch (filter.operator) {
         case 'eq':
           query = query.eq(filter.field, filter.value);

@@ -410,14 +410,14 @@ export class HandlesService {
     offset: number,
     limit: number,
     search?: string,
-    filters?: ApiFilter[]
+    filters?: ApiFilter[],
   ) {
     let query = this.supabase
       .getClient()
       .from('oriane_users')
       .select('*', { count: 'exact' })
       .eq('environment', environment);
-  
+
     if (user_type === 'users') {
       query = query.eq('is_creator', true);
     }
@@ -427,9 +427,9 @@ export class HandlesService {
     if (search) {
       query = query.ilike('username', `%${search}%`);
     }
-  
+
     query = applyFilters(query, filters);
-  
+
     const { count, error: countError } = await query;
     if (countError) {
       throw new HttpException(
@@ -437,18 +437,18 @@ export class HandlesService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-  
+
     if (offset >= count) {
       return { data: [], total: count };
     }
-  
+
     query = query.range(offset, Math.min(offset + limit - 1, count - 1));
-  
+
     const { data, error } = await query;
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-  
+
     return {
       data,
       total: count ?? 0,
@@ -459,67 +459,84 @@ export class HandlesService {
     user_type: 'users' | 'watched',
     offset: number,
     limit: number,
-    search?: string
+    search?: string,
   ) {
-    const table = user_type === 'users' ? 'protected_content' : 'watched_content';
-  
+    const table =
+      user_type === 'users' ? 'protected_content' : 'watched_content';
+
     let query = this.supabase
       .getClient()
       .from(table)
       .select('id, username, code');
-  
+
     if (search) {
       query = query.ilike('username', `%${search}%`);
     }
-  
+
     query = query.range(offset, offset + limit - 1);
-  
+
     const { data: videosData, error: videosError } = await query;
-  
+
     if (videosError) {
-      throw new HttpException(videosError.message, HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        videosError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
-  
+
     const groupedVideos = Object.values(
-      videosData.reduce((acc, { id, username, code }) => {
-        if (!acc[username]) {
-          acc[username] = { id, username, video_codes: [] };
-        }
-        acc[username].video_codes.push(code);
-        return acc;
-      }, {} as Record<string, { id: string; username: string; video_codes: string[] }>)
+      videosData.reduce(
+        (acc, { id, username, code }) => {
+          if (!acc[username]) {
+            acc[username] = { id, username, video_codes: [] };
+          }
+          acc[username].video_codes.push(code);
+          return acc;
+        },
+        {} as Record<
+          string,
+          { id: string; username: string; video_codes: string[] }
+        >,
+      ),
     );
-  
+
     const { count, error: countError } = await this.supabase
       .getClient()
       .from(table)
       .select('*', { count: 'exact', head: true });
-  
+
     if (countError) {
-      throw new HttpException(countError.message, HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        countError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
-  
+
     return {
       data: groupedVideos,
       total: count ?? 0,
     };
   }
-  
+
   async getAllVideoCodes(user_type: 'users' | 'watched') {
-    const table = user_type === 'users' ? 'protected_content' : 'watched_content';
-  
+    const table =
+      user_type === 'users' ? 'protected_content' : 'watched_content';
+
     const { data: videosData, error: videosError } = await this.supabase
       .getClient()
       .from(table)
       .select('code')
       .not('code', 'is', null);
-  
+
     if (videosError) {
-      throw new HttpException(videosError.message, HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        videosError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
-  
+
     const videoCodes = videosData.map(({ code }) => code);
-  
+
     return videoCodes;
-  }  
+  }
 }

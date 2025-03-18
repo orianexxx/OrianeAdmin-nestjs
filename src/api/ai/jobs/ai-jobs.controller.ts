@@ -1,4 +1,14 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query, ParseIntPipe } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Param,
+  Body,
+  Query,
+  ParseIntPipe,
+} from '@nestjs/common';
 import { AiJobsService } from './ai-jobs.service';
 import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
 
@@ -26,7 +36,10 @@ export class AiJobsController {
   }
 
   @Put(':id')
-  async updateAiJob(@Param('id') id: string, @Body() jobData: AiJob): Promise<AiJob> {
+  async updateAiJob(
+    @Param('id') id: string,
+    @Body() jobData: AiJob,
+  ): Promise<AiJob> {
     jobData.id = id;
     return this.aiJobsService.putAiJob(jobData);
   }

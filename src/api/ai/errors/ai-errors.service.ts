@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, HttpException, HttpStatus } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  HttpException,
+  HttpStatus,
+} from '@nestjs/common';
 import { SupabaseService } from '../../../database/supabase.service';
 import type { AiError, AiErrorPost, AiErrors } from './ai-errors.interface';
 
@@ -6,8 +11,16 @@ import type { AiError, AiErrorPost, AiErrors } from './ai-errors.interface';
 export class AiErrorsService {
   constructor(private readonly db: SupabaseService) {}
 
-  async getAiErrors(offset: number, limit: number, search?: string): Promise<{ data: AiErrors; total: number }> {
-    let query = this.db.getClient().from('ai_errors').select('*', { count: 'estimated' }).order('created_at', { ascending: false });
+  async getAiErrors(
+    offset: number,
+    limit: number,
+    search?: string,
+  ): Promise<{ data: AiErrors; total: number }> {
+    let query = this.db
+      .getClient()
+      .from('ai_errors')
+      .select('*', { count: 'estimated' })
+      .order('created_at', { ascending: false });
 
     if (search) {
       query = query.ilike('name', `%${search}%`);
@@ -16,7 +29,10 @@ export class AiErrorsService {
     const { count, error: countError } = await query;
 
     if (countError) {
-      throw new HttpException(countError.message, HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        countError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
 
     if (offset >= count) {
@@ -36,7 +52,11 @@ export class AiErrorsService {
 
   async getAiError(id: string): Promise<AiError | null> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase.from('ai_errors').select('*').eq('id', id).single();
+    const { data, error } = await supabase
+      .from('ai_errors')
+      .select('*')
+      .eq('id', id)
+      .single();
     if (error) {
       if (error.code === 'PGRST116') {
         throw new NotFoundException(`Error with ID ${id} not found`);
@@ -48,14 +68,23 @@ export class AiErrorsService {
 
   async postAiError(job: AiErrorPost): Promise<AiError | null> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase.from('ai_errors').insert(job).select().single();
+    const { data, error } = await supabase
+      .from('ai_errors')
+      .insert(job)
+      .select()
+      .single();
     if (error) throw new Error(error.message);
     return data;
   }
 
   async putAiError(job: AiError): Promise<AiError> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase.from('ai_errors').update(job).eq('id', job.id).select().single();
+    const { data, error } = await supabase
+      .from('ai_errors')
+      .update(job)
+      .eq('id', job.id)
+      .select()
+      .single();
     if (error) throw new Error(error.message);
     if (!data) throw new NotFoundException(`Error with ID ${job.id} not found`);
     return data;

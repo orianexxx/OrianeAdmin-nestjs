@@ -11,7 +11,7 @@ export interface AiJob {
   };
   monitored_videos: JSON;
   watched_videos: JSON;
-  state: 'PENDING' | 'DONE' | 'STOPPED'
+  state: 'PENDING' | 'DONE' | 'STOPPED';
   number_of_permutations: number;
   permutations_processed: number;
   created_at: Date;

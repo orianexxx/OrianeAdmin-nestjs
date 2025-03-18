@@ -18,7 +18,6 @@ import { HandlesService } from './handles.service';
 import { FileLoggingInterceptor } from '../../middleware/file-logging.interceptor';
 import { type ApiFilter } from '../../utils/api';
 
-
 @ApiTags('Oriane Users')
 @Controller('handles')
 export class HandlesController {
@@ -229,26 +228,41 @@ export class HandlesController {
 
   @Get('video-codes-by-username')
   @ApiOperation({ summary: 'Get video codes by usernames' })
-  @ApiResponse({ status: 200, description: 'Handles with video counts retrieved successfully.' })
+  @ApiResponse({
+    status: 200,
+    description: 'Handles with video counts retrieved successfully.',
+  })
   @ApiResponse({ status: 400, description: 'Invalid input.' })
   async getHandlesVideoCodes(
     @Query('user_type') user_type: 'users' | 'watched',
     @Query('offset') offset: string,
     @Query('limit') limit: string,
-    @Query('search') search?: string
-  ): Promise<{ data: { username: string; video_codes: string[] }[]; total: number }> {
+    @Query('search') search?: string,
+  ): Promise<{
+    data: { username: string; video_codes: string[] }[];
+    total: number;
+  }> {
     const parsedOffset = parseInt(offset, 10) || 0;
-    const parsedLimit = parseInt(limit, 10) || 500
+    const parsedLimit = parseInt(limit, 10) || 500;
     if (!user_type || (user_type !== 'users' && user_type !== 'watched')) {
-      throw new BadRequestException('Invalid user_type. Must be "users" or "watched".');
+      throw new BadRequestException(
+        'Invalid user_type. Must be "users" or "watched".',
+      );
     }
-    return this.handlesService.getVideoCodesByUsername(user_type, parsedOffset, parsedLimit, search);
+    return this.handlesService.getVideoCodesByUsername(
+      user_type,
+      parsedOffset,
+      parsedLimit,
+      search,
+    );
   }
 
   @Get('all-video-codes')
   async getAllVideoCodes(@Query('user_type') user_type: 'users' | 'watched') {
     if (!user_type || (user_type !== 'users' && user_type !== 'watched')) {
-      throw new BadRequestException('Invalid user_type. Must be "users" or "watched".');
+      throw new BadRequestException(
+        'Invalid user_type. Must be "users" or "watched".',
+      );
     }
     return await this.handlesService.getAllVideoCodes(user_type);
   }

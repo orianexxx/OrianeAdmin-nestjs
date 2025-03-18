@@ -1,4 +1,14 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query, ParseIntPipe } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Param,
+  Body,
+  Query,
+  ParseIntPipe,
+} from '@nestjs/common';
 import { AiErrorsService } from './ai-errors.service';
 import type { AiError, AiErrorPost, AiErrors } from './ai-errors.interface';
 
@@ -26,7 +36,10 @@ export class AiErrorsController {
   }
 
   @Put(':id')
-  async updateAiError(@Param('id') id: string, @Body() jobData: AiError): Promise<AiError> {
+  async updateAiError(
+    @Param('id') id: string,
+    @Body() jobData: AiError,
+  ): Promise<AiError> {
     jobData.id = id;
     return this.aiErrorsService.putAiError(jobData);
   }
