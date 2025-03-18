@@ -11,8 +11,8 @@ import { JobManagerService } from '../api/logs/log-manager.service';
 import { HandleSchedulerController } from './handles/handle-scheduler.controller';
 import { HandleSchedulerService } from './handles/handle-scheduler.service';
 import { ProfileCollectorController } from './profile/profileCollector.controller';
-import { HandleController } from '../api/handles/handle.controller';
-import { HandleService } from '../api/handles/handle.service';
+import { HandlesController } from '../api/handles/handles.controller';
+import { HandlesService } from '../api/handles/handles.service';
 import { ProtectedContentService } from '../api/content/protected/protected.service';
 import { ContentSchedulerService } from './content/content-scheduler.service';
 import { ContentSchedulerController } from './content/content-scheduler.controller';
@@ -22,7 +22,6 @@ import { ProtectedContentController } from '../api/content/protected/protected.c
 import { SupabaseService } from '../database/supabase.service';
 import { WatchedContentService } from '../api/content/watched/watched.service';
 import { WatchedContentController } from '../api/content/watched/watched.controller';
-import { WatcherService } from './watcher/watcher.service';
 import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.service';
 import { ContentService } from 'src/api/content/content.service';
 import { ContentController } from 'src/api/content/content.controller';
@@ -50,18 +49,17 @@ import { ContentCollectorTestController } from './collector/contentCollectorTest
     OnboardingUtilsService,
     JobManagerService,
     HandleSchedulerService,
-    HandleService,
+    HandlesService,
     ContentSchedulerService,
     ContentCollectorService,
     ContentCollectorTestService,
     WatchedContentService,
     ProtectedContentService,
-    WatcherService,
   ],
   controllers: [
     HandleSchedulerController,
     ProfileCollectorController,
-    HandleController,
+    HandlesController,
     ContentSchedulerController,
     ContentCollectorController,
     ContentCollectorTestController,
@@ -78,7 +76,7 @@ import { ContentCollectorTestController } from './collector/contentCollectorTest
     OnboardingUtilsService,
     JobManagerService,
     HandleSchedulerService,
-    HandleService,
+    HandlesService,
     ContentSchedulerService,
     ContentCollectorTestService,
     ContentCollectorService,
