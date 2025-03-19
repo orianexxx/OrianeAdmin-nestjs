@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../../database/supabase.service';
 import { ProfileCollectorService } from '../profile/profileCollector.service';
-import { Cron, CronExpression } from '@nestjs/schedule';
 
 @Injectable()
 export class HandleSchedulerService {
@@ -82,7 +81,6 @@ export class HandleSchedulerService {
     this.logger.log('✅ Finished processing all pending users.');
   }
 
-  @Cron(CronExpression.EVERY_DAY_AT_1PM)
   async scheduleHandles(): Promise<void> {
     const now = new Date();
     const BATCH_SIZE = 500;
@@ -138,7 +136,6 @@ export class HandleSchedulerService {
     this.logger.log(`All handles processed successfully.`);
   }
 
-  @Cron('0 0 1 * *')
   handleCron() {
     this.logger.log(
       'Executing scheduleHandles() - Running on the 1st of each month at 00:00 UTC',

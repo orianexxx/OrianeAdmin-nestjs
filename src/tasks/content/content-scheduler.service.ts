@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { SupabaseService } from '../../database/supabase.service';
 import { ContentCollectorTestService } from '../collector/contentCollectorTest.service';
 
@@ -13,7 +12,6 @@ export class ContentSchedulerService {
     private readonly contentCollector: ContentCollectorTestService,
   ) {}
 
-  @Cron('0 1 * * 1')
   async fetchWeeklyReels(): Promise<any> {
     this.logger.log('🔄 Running scheduled task: Fetch weekly reels');
 
@@ -117,7 +115,6 @@ export class ContentSchedulerService {
     await Promise.allSettled(workerPool);
   }
 
-  @Cron(CronExpression.EVERY_WEEKEND)
   async fetchReelsForReactivatedUsers(): Promise<any> {
     this.logger.log(
       '🔄 Running scheduled task: Fetch reels for reactivated users',
@@ -187,7 +184,6 @@ export class ContentSchedulerService {
     this.logger.log('✅ Finished processing all reactivated users.');
   }
 
-  @Cron(CronExpression.EVERY_WEEKEND)
   async fetchReelsForNewWatchedUsers(): Promise<any> {
     this.logger.log(
       '🔄 Running scheduled task: Fetch reels for new watched users',

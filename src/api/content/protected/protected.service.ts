@@ -1,5 +1,4 @@
 import { Injectable, Logger, HttpStatus, HttpException } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { SupabaseService } from '../../../database/supabase.service';
 import { HikerApiClientService } from '../../../api/hiker-api-client/hikerApiClient.service';
 
@@ -74,7 +73,6 @@ export class ProtectedContentService {
     return { contents: data || [], total: count || 0 };
   }
 
-  @Cron(CronExpression.EVERY_6_HOURS)
   async updateThumbnailsCron(): Promise<void> {
     this.logger.log('⏳ Running scheduled thumbnail update...');
     await this.updateThumbnails();
