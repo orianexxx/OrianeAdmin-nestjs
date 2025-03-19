@@ -21,8 +21,13 @@ export class AiJobsController {
   }
 
   @Post()
-  async createAiJob(@Body() jobData: AiJobPost): Promise<AiJob> {
-    return this.aiJobsService.postAiJob(jobData);
+  async createAiJob(@Body() jobData: AiJobPost): Promise<AiJob | null> {
+    try {
+      return this.aiJobsService.postAiJob(jobData);
+    } catch (error) {
+      console.error(error);
+      return null;
+    }
   }
 
   @Put(':id')
