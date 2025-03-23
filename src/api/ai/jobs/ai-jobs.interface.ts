@@ -1,25 +1,19 @@
 export interface AiJob {
   id: string;
-  name: string;
-  description: string | null;
-  model: string;
-  variant: string;
-  params: {
-    splitFrames: number;
-    startFrame: number;
-    endFrame: number;
-  };
-  monitored_videos: JSON;
-  watched_videos: JSON;
-  state: 'PENDING' | 'DONE' | 'STOPPED';
-  number_of_permutations: number;
-  permutations_processed: number;
   created_at: Date;
-  finished_at: Date | null;
-  finished_in: string | null;
-  gpu: boolean;
+  model: string;
+  use_gpu: boolean;
+  monitored_video: string;
+  watched_videos: number;
+  fetched_videos: number;
+  extracted_videos: number;
+  current_fetched_videos: number;
+  current_extracted_videos: number;
+  analyzed_videos: number;
+  finished_at?: Date;
+  state: string;
 }
 
 export type AiJobs = AiJob[];
 
-export type AiJobPost = Omit<AiJob, 'id' | 'createdAt'>;
+export type AiJobPost = Omit<AiJob, 'id' | 'created_at' | 'finished_at'>;
