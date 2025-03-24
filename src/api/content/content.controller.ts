@@ -76,4 +76,15 @@ export class ContentController {
       );
     }
   }
+
+  @Get('update-all-watched-content')
+  async updateAllWatchedContent() {
+    return await this.contentService.updateWatchedUsersContent();
+  }
+
+  @Get('update-watched-content/username')
+  async updateAllWatchedContentByUsername(@Param('username') username: string) {
+    return await this.contentService.updateWatchedUsersContentByUsername(username);
+  }
+  
 }

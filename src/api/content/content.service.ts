@@ -1,4 +1,6 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { AwsService } from '../../aws/aws.service';
 import { SupabaseService } from '../../database/supabase.service';
 import { ContentCollectorService } from '../../tasks/collector/contentCollector.service';
 import { ContentSchedulerService } from '../../tasks/content/content-scheduler.service';
@@ -13,6 +15,7 @@ export class ContentService {
     private readonly contentCollector: ContentCollectorService,
     private readonly contentScheduler: ContentSchedulerService,
     private readonly hikerApiService: HikerApiClientService,
+    private readonly configService: ConfigService,
   ) {}
   async getAllContent(
     content_type: 'monitored' | 'watched',
@@ -343,5 +346,119 @@ export class ContentService {
     }
 
     return data;
+  }
+
+
+  async updateWatchedContentTimestamp(): Promise<void> {
+    const supabase = this.db.getClient();
+    const { error } = await supabase
+      .from('last_content_update')
+      .update({ updated_at: new Date().toISOString() })
+      .eq('id', 0)
+      .single();
+  
+    if (error) {
+      this.logger.error(`❌ Failed to update watched_users_updates timestamp: ${error.message}`);
+      throw new HttpException(
+        'Failed to update last execution timestamp',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  
+    this.logger.log(`🕒 Successfully updated watched_users_updates timestamp`);
+  }
+
+  async updateWatchedUsersContent(): Promise<{ total: number, dispatched: number }> {
+    try {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      const { data: users, error } = await this.db
+        .getClient()
+        .from('oriane_users')
+        .select('username')
+        .eq('is_watched', true)
+        .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`);
+
+      if (error) {
+        throw new HttpException(
+          'Failed to fetch watched users',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      const queueUrl = this.configService.get<string>('AWS_SQS_CONTENT_URL');
+      if (!queueUrl) {
+        throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
+      }
+
+      const awsService = new AwsService(this.configService, queueUrl);
+      await awsService.onModuleInit();
+      const usernames = users.map((u) => u.username).filter(Boolean);
+      const totalUsernames = usernames.length;
+
+      await Promise.all(
+        usernames.map((username) =>
+          awsService.sendMessage({ username }).catch((err) => {
+            usernames.splice(usernames.indexOf(username), 1);
+            this.logger.error(`Failed to send message for ${username}: ${err.message}`);
+          }),
+        ),
+      );
+
+      await this.updateWatchedContentTimestamp();
+
+      return { total: totalUsernames, dispatched: usernames.length };
+    } catch (error) {
+      this.logger.error(`Error updating watched users content: ${error.message}`);
+      throw new HttpException(
+        'Failed to update watched users content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  async updateWatchedUsersContentByUsername(username: string): Promise<{
+    status: string,
+    message: string,
+  }> {
+    try {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      const { data: user, error: userError } = await this.db
+        .getClient()
+        .from('oriane_users')
+        .select('username')
+        .eq('username', username)
+        .single();
+
+      if (userError || !user) {
+        throw new HttpException(
+          `User not found: ${username}`,
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
+      const queueUrl = this.configService.get<string>('AWS_SQS_CONTENT_URL');
+      if (!queueUrl) {
+        throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
+      }
+
+      const awsService = new AwsService(this.configService, queueUrl);
+      await awsService.onModuleInit();
+
+      await awsService.sendMessage({ username }).catch((err) => {
+        this.logger.error(`Failed to send message for ${username}: ${err.message}`);
+      });
+
+      return { status: 'success', message: `Content updated for ${username}` };
+    } catch (error) {
+      this.logger.error(`Error updating watched users content: ${error.message}`);
+      throw new HttpException(
+        'Failed to update watched users content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 }

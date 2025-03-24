@@ -8,15 +8,16 @@ export class AwsService implements OnModuleInit {
   private queueUrl: string;
   private readonly logger = new Logger(AwsService.name);
 
-  constructor(private configService: ConfigService) {}
+  constructor(private configService: ConfigService, queueUrl: string) {
+    this.queueUrl = queueUrl;
+  }
 
   async onModuleInit() {
     const region = this.configService.get<string>('AWS_REGION');
     const accessKeyId = this.configService.get<string>('AWS_ACCESS_KEY_ID');
     const secretAccessKey = this.configService.get<string>('AWS_SECRET_ACCESS_KEY');
-    const queueUrl = this.configService.get<string>('AWS_SQS_QUEUE_URL');
 
-    if (!region || !accessKeyId || !secretAccessKey || !queueUrl) {
+    if (!region || !accessKeyId || !secretAccessKey) {
       throw new Error('Missing required AWS configuration. Please check your environment variables.');
     }
 
@@ -27,8 +28,6 @@ export class AwsService implements OnModuleInit {
         secretAccessKey,
       },
     });
-    this.queueUrl = queueUrl;
-
     this.logger.log('AWS SQS client initialized successfully');
   }
 
