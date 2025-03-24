@@ -82,7 +82,7 @@ export class ContentController {
     return await this.contentService.refreshContentByCode(code);
   }
 
-  @Get('run-update-all-watched-content')
+  @Get('run-update-watched-content/all')
   async updateAllWatchedContent() {
     return await this.contentService.updateWatchedUsersContent();
   }
@@ -106,4 +106,23 @@ export class ContentController {
   async extractFramesProgress() {
     return await this.contentService.getExtractFramesProgress();
   }
+
+  @Get('get-image/:id')
+  async getPortraitImage(@Param('id') id: string) {
+    if (id.length > 22) {
+      return await this.contentService.getImageById(id);
+    } else {
+      return await this.contentService.getImageByCode(id);
+    }
+  }
+
+  @Get('get-video/:id')
+  async getVideo(@Param('id') id: string) {
+    if (id.length > 28) {
+      return await this.contentService.getVideoById(id);
+    } else {
+      return await this.contentService.getVideoByCode(id);
+    }
+  }
+
 }

@@ -3,10 +3,10 @@ import { ConfigService } from '@nestjs/config';
 import { SQSClient, SendMessageCommand, ReceiveMessageCommand, DeleteMessageCommand } from '@aws-sdk/client-sqs';
 
 @Injectable()
-export class AwsService implements OnModuleInit {
+export class AwsSqsService implements OnModuleInit {
   private sqsClient: SQSClient;
   private queueUrl: string;
-  private readonly logger = new Logger(AwsService.name);
+  private readonly logger = new Logger(AwsSqsService.name);
 
   constructor(private configService: ConfigService, queueUrl: string) {
     this.queueUrl = queueUrl;

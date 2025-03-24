@@ -1,21 +1,21 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { AwsService } from './aws.service';
+import { AwsSqsService } from './aws.sqs.service';
 
 @Module({
   imports: [ConfigModule],
   providers: [
     {
-      provide: AwsService,
+      provide: AwsSqsService,
       useFactory: async (configService: ConfigService) => {
         const queueUrl = configService.get<string>('AWS_SQS_CONTENT_URL');
-        const service = new AwsService(configService, queueUrl);
+        const service = new AwsSqsService(configService, queueUrl);
         await service.onModuleInit();
         return service;
       },
       inject: [ConfigService],
     },
   ],
-  exports: [AwsService],
+  exports: [AwsSqsService],
 })
 export class AwsModule {}

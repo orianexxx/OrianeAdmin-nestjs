@@ -33,7 +33,7 @@ export class AiJobsController {
   @Get('watched-videos-stats/:shortcode')
   async getWatchedVideosStatsByShortcode(
     @Param('shortcode') shortcode: string,
-  ): Promise<{ published_at: Date; watched_videos: number; fetched: number; extracted: number }> {
+  ): Promise<{ published_at: Date; watched_videos: number; extracted: number }> {
     return this.aiJobsService.getWatchedVideosStatsByShortcode(shortcode);
   }
 

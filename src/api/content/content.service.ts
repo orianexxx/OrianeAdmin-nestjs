@@ -1,6 +1,8 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AwsService } from '../../aws/aws.service';
+import axios from 'axios';
+import { AwsSqsService } from '../../aws/aws.sqs.service';
+import { AwsS3Service } from '../../aws/aws.s3.service';
 import { SupabaseService } from '../../database/supabase.service';
 import { ContentCollectorService } from '../../tasks/collector/contentCollector.service';
 import { ContentSchedulerService } from '../../tasks/content/content-scheduler.service';
@@ -427,7 +429,7 @@ export class ContentService {
         throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
       }
 
-      const awsService = new AwsService(this.configService, queueUrl);
+      const awsService = new AwsSqsService(this.configService, queueUrl);
       await awsService.onModuleInit();
       const usernames = users.map((u) => u.username).filter(Boolean);
       const totalUsernames = usernames.length;
@@ -480,7 +482,7 @@ export class ContentService {
         throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
       }
 
-      const awsService = new AwsService(this.configService, queueUrl);
+      const awsService = new AwsSqsService(this.configService, queueUrl);
       await awsService.onModuleInit();
 
       await awsService.sendMessage({ username }).catch((err) => {
@@ -553,7 +555,7 @@ export class ContentService {
         throw new Error('Missing AWS_SQS_FRAMES_URL in environment');
       }
 
-      const awsService = new AwsService(this.configService, queueUrl);
+      const awsService = new AwsSqsService(this.configService, queueUrl);
       await awsService.onModuleInit();
 
       await Promise.all(
@@ -590,5 +592,49 @@ export class ContentService {
 
     return { progress };
   }
+
+  async getImageById(id: string): Promise<Buffer> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('image_url')
+      .eq('id', id)
+      .single();
+    
+    if (error) {
+      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    const url = data.image_url;
+    const response = await axios.get(url, { responseType: 'arraybuffer' });
+    return response.data;
+  }
+
+  async getVideoById(id: string): Promise<Buffer> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('video_url')
+      .eq('id', id)
+      .single();
+    
+    if (error) {
+      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    const url = data.video_url;
+    const response = await axios.get(url, { responseType: 'arraybuffer' });
+    return response.data;
+  }
   
+  async getImageByCode(code: string): Promise<Buffer> {
+    const awsService = new AwsS3Service(this.configService);
+    await awsService.onModuleInit();
+    return await awsService.downloadImageFromS3('instagram', code, 'jpg');
+  }
+
+  async getVideoByCode(code: string): Promise<Buffer> {
+    const awsService = new AwsS3Service(this.configService);
+    await awsService.onModuleInit();
+    return await awsService.downloadVideoFromS3('instagram', code, 'mp4');
+  }
+
 }

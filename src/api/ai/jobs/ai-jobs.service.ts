@@ -6,13 +6,13 @@ import {
 } from '@nestjs/common';
 import { SupabaseService } from '../../../database/supabase.service';
 import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
-import { AwsService } from '../../../aws/aws.service';
+import { AwsSqsService } from '../../../aws/aws.sqs.service';
 
 @Injectable()
 export class AiJobsService {
   constructor(
     private readonly db: SupabaseService,
-    private readonly awsService: AwsService,
+    private readonly awsService: AwsSqsService,
   ) {}
 
   async getAiJobs(
@@ -70,8 +70,7 @@ export class AiJobsService {
         .from('ai_jobs')
         .insert({
           ...job,
-          state: 'PENDING',
-          current_fetched_videos: 0,
+          state: 'STARTING',
           current_extracted_videos: 0,
           analyzed_videos: 0
         })
@@ -131,7 +130,6 @@ export class AiJobsService {
   async getWatchedVideosStatsByShortcode(shortcode: string): Promise<{
     published_at: Date;
     watched_videos: number;
-    fetched: number;
     extracted: number;
   }> {
     try {
@@ -161,6 +159,7 @@ export class AiJobsService {
         .from('insta_content')
         .select('*', { count: 'exact', head: true })
         .eq('is_watched', true)
+        .eq('is_deactivated', false)
         .gte('publish_date', shortcodeData.publish_date);
 
       if (countError) {
@@ -170,26 +169,12 @@ export class AiJobsService {
         );
       }
 
-      // Get count of fetched videos
-      const { count: fetchedCount, error: fetchedError } = await supabase
-        .from('insta_content')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_watched', true)
-        .gte('publish_date', shortcodeData.publish_date)
-        .eq('is_fetched', true);
-
-      if (fetchedError) {
-        throw new HttpException(
-          `Error counting fetched videos: ${fetchedError.message}`,
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-
       // Get count of extracted videos
       const { count: extractedCount, error: extractedError } = await supabase
         .from('insta_content')
         .select('*', { count: 'exact', head: true })
         .eq('is_watched', true)
+        .eq('is_deactivated', false)
         .gte('publish_date', shortcodeData.publish_date)
         .eq('is_extracted', true);
 
@@ -203,7 +188,6 @@ export class AiJobsService {
       return {
         published_at: shortcodeData.publish_date,
         watched_videos: totalCount ?? 0,
-        fetched: fetchedCount ?? 0,
         extracted: extractedCount ?? 0
       };
     } catch (error) {
@@ -217,4 +201,20 @@ export class AiJobsService {
       );
     }
   }
+
+  // async getImageById(id: string): Promise<string> {
+  //   const supabase = this.db.getClient();
+
+  //   // 1. get video_url from insta_content
+  //   const { data: videoData, error: videoError } = await supabase
+  //     .from('insta_content')
+  //     .select('video_url')
+  //     .eq('id', id)
+  //     .single();
+      
+  //   // 2. download video_url from aws
+  //   const img = await this.awsService.downloadVideo(videoData.video_url);
+
+  // }
+  
 }
