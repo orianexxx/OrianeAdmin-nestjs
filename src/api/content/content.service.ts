@@ -461,4 +461,40 @@ export class ContentService {
       );
     }
   }
+
+  async getContentProgress(): Promise<{ progress: number }> {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    const tomorrowStart = new Date(todayStart);
+    tomorrowStart.setDate(todayStart.getDate() + 1);
+
+    const { count: total, error: totalError } = await this.db
+      .getClient()
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true)
+      .eq('is_deactivated', false);
+
+    if (totalError) {
+      throw new HttpException('Error fetching total watched users', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    const { count: fetchedToday, error: todayError } = await this.db
+      .getClient()
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true)
+      .eq('is_deactivated', false)
+      .gte('last_fetched', todayStart.toISOString())
+      .lt('last_fetched', tomorrowStart.toISOString());
+
+    if (todayError) {
+      throw new HttpException('Error fetching today-fetched users', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    const progress = Math.round((fetchedToday / total) * 100 * 100) / 100;
+
+    return { progress };
+  }  
 }

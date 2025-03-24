@@ -86,5 +86,9 @@ export class ContentController {
   async updateAllWatchedContentByUsername(@Param('username') username: string) {
     return await this.contentService.updateWatchedUsersContentByUsername(username);
   }
-  
+
+  @Get('get_content-progress')
+  async getContentProgress() {
+    return await this.contentService.getContentProgress();
+  }
 }
