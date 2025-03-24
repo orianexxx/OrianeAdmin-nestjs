@@ -352,8 +352,8 @@ export class ContentService {
   async updateWatchedContentTimestamp(): Promise<void> {
     const supabase = this.db.getClient();
     const { error } = await supabase
-      .from('last_content_update')
-      .update({ updated_at: new Date().toISOString() })
+      .from('global_events')
+      .update({ last_content_collector_at: new Date().toISOString() })
       .eq('id', 0)
       .single();
   
@@ -497,4 +497,63 @@ export class ContentService {
 
     return { progress };
   }  
+
+  async extractAllFrames(): Promise<{ message: string }> {
+    try {
+      const supabase = this.db.getClient();
+      const { data, error } = await supabase
+        .from('insta_content')
+        .select('*')
+        .eq('is_deactivated', false)
+        .eq('is_extracted', false);
+        
+      if (error) {
+        throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+      }
+
+      const contentToExtract = data.map((c) => c.code);
+      
+      const queueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
+      if (!queueUrl) {
+        throw new Error('Missing AWS_SQS_FRAMES_URL in environment');
+      }
+
+      const awsService = new AwsService(this.configService, queueUrl);
+      await awsService.onModuleInit();
+
+      await Promise.all(
+        contentToExtract.map((code) =>
+          awsService.sendMessage({ code }).catch((err) => {
+            this.logger.error(`Failed to send message for ${code}: ${err.message}`);
+          }),
+        ),
+      );
+
+      return { message: `Extraction started for ${contentToExtract.length} content` };
+    } catch (error) {
+      this.logger.error(`Error extracting all frames: ${error.message}`);
+      throw new HttpException('Error extracting all frames', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  async getExtractFramesProgress(): Promise<{ progress: number }> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_deactivated', false)
+      .eq('is_extracted', false);
+    
+    if (error) {
+      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    const total = data.length;
+    const extracted = data.filter((c) => c.is_extracted).length;
+
+    const progress = Math.round((extracted / total) * 100 * 100) / 100;
+
+    return { progress };
+  }
+  
 }

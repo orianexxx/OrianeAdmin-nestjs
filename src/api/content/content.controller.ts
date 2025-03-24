@@ -77,18 +77,28 @@ export class ContentController {
     }
   }
 
-  @Get('update-all-watched-content')
+  @Get('run-update-all-watched-content')
   async updateAllWatchedContent() {
     return await this.contentService.updateWatchedUsersContent();
   }
 
-  @Get('update-watched-content/username')
+  @Get('run-update-watched-content/username')
   async updateAllWatchedContentByUsername(@Param('username') username: string) {
     return await this.contentService.updateWatchedUsersContentByUsername(username);
   }
 
-  @Get('get_content-progress')
+  @Get('get-content-progress')
   async getContentProgress() {
     return await this.contentService.getContentProgress();
+  }
+
+  @Get('run-extract-all-frames')
+  async extractAllFrames() {
+    return await this.contentService.extractAllFrames();
+  }
+
+  @Get('get-extract-frames-progress')
+  async extractFramesProgress() {
+    return await this.contentService.getExtractFramesProgress();
   }
 }
