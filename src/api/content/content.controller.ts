@@ -77,12 +77,17 @@ export class ContentController {
     }
   }
 
+  @Get('refresh-content-by-code/:code')
+  async refreshContentByCode(@Param('code') code: string) {
+    return await this.contentService.refreshContentByCode(code);
+  }
+
   @Get('run-update-all-watched-content')
   async updateAllWatchedContent() {
     return await this.contentService.updateWatchedUsersContent();
   }
 
-  @Get('run-update-watched-content/username')
+  @Get('run-update-watched-content/:username')
   async updateAllWatchedContentByUsername(@Param('username') username: string) {
     return await this.contentService.updateWatchedUsersContentByUsername(username);
   }

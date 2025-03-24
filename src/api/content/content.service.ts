@@ -368,6 +368,41 @@ export class ContentService {
     this.logger.log(`🕒 Successfully updated watched_users_updates timestamp`);
   }
 
+  async refreshContentByCode(code: string): Promise<any> {
+    const supabase = this.db.getClient();
+
+    const mediaData = await this.hikerApiService.getMediaInfoByCode(code);
+    const media = mediaData?.media_or_ad;
+
+    if (!mediaData) {
+      return {
+        success: false,
+        message: 'Failed to fetch the content. Invalid code.',
+      };
+    } else {
+      const { data, error } = await supabase
+        .from('insta_content')
+        .update({
+          caption: media?.caption?.text,
+          status: mediaData?.status,
+          reshare_count: media?.reshare_count,
+          ig_play_count: media?.ig_play_count,
+          like_count: media?.like_count,
+          comment_count: media?.comment_count,
+        })
+        .eq('code', media?.code);
+
+      if (error) {
+        return {
+          success: false,
+          message: error,
+        };
+      }
+
+      return data;
+    }
+  }
+
   async updateWatchedUsersContent(): Promise<{ total: number, dispatched: number }> {
     try {
       const today = new Date();
