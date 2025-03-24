@@ -409,43 +409,64 @@ export class ContentService {
     try {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-
-      const { data: users, error } = await this.db
-        .getClient()
-        .from('oriane_users')
-        .select('username')
-        .eq('is_watched', true)
-        .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`);
-
-      if (error) {
-        throw new HttpException(
-          'Failed to fetch watched users',
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-
+      const limit = 1000;
+      let offset = 0;
+      let totalUsernames = 0;
+      let dispatchedUsernames = 0;
+  
       const queueUrl = this.configService.get<string>('AWS_SQS_CONTENT_URL');
       if (!queueUrl) {
         throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
       }
-
+  
       const awsService = new AwsSqsService(this.configService, queueUrl);
       await awsService.onModuleInit();
-      const usernames = users.map((u) => u.username).filter(Boolean);
-      const totalUsernames = usernames.length;
-
-      await Promise.all(
-        usernames.map((username) =>
-          awsService.sendMessage({ username }).catch((err) => {
-            usernames.splice(usernames.indexOf(username), 1);
-            this.logger.error(`Failed to send message for ${username}: ${err.message}`);
-          }),
-        ),
-      );
-
+  
+      while (true) {
+        const { data: users, error } = await this.db
+          .getClient()
+          .from('oriane_users')
+          .select('username')
+          .eq('is_watched', true)
+          .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`)
+          .range(offset, offset + limit - 1);
+  
+        if (error) {
+          throw new HttpException(
+            'Failed to fetch watched users',
+            HttpStatus.INTERNAL_SERVER_ERROR,
+          );
+        }
+  
+        if (!users || users.length === 0) {
+          break;
+        }
+  
+        const usernames = users.map((u) => u.username).filter(Boolean);
+        totalUsernames += usernames.length;
+  
+        const batchSize = 10;
+        for (let i = 0; i < usernames.length; i += batchSize) {
+          const batch = usernames.slice(i, i + batchSize);
+          const results = await Promise.all(
+            batch.map((username) =>
+              awsService.sendMessage({ username })
+                .then(() => true)
+                .catch((err) => {
+                  this.logger.error(`Failed to send message for ${username}: ${err.message}`);
+                  return false;
+                })
+            )
+          );
+          dispatchedUsernames += results.filter((sent) => sent).length;
+        }
+  
+        offset += limit;
+      }
+  
       await this.updateWatchedContentTimestamp();
-
-      return { total: totalUsernames, dispatched: usernames.length };
+  
+      return { total: totalUsernames, dispatched: dispatchedUsernames };
     } catch (error) {
       this.logger.error(`Error updating watched users content: ${error.message}`);
       throw new HttpException(
@@ -453,7 +474,7 @@ export class ContentService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-  }
+  }  
 
   async updateWatchedUsersContentByUsername(username: string): Promise<{
     status: string,
@@ -489,11 +510,11 @@ export class ContentService {
         this.logger.error(`Failed to send message for ${username}: ${err.message}`);
       });
 
-      return { status: 'success', message: `Content updated for ${username}` };
+      return { status: 'success', message: `Content update triggered for ${username}` };
     } catch (error) {
       this.logger.error(`Error updating watched users content: ${error.message}`);
       throw new HttpException(
-        'Failed to update watched users content',
+        `Failed to run update watched user content for ${username}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
