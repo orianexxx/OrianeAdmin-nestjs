@@ -98,87 +98,38 @@ export class ContentService {
     await this.contentCollector.collectReels(username);
   }
 
-  async updateProtectedParams(): Promise<void> {
+  async refreshContentByCode(code: string): Promise<any> {
     const supabase = this.db.getClient();
 
-    const { data: protectedContent, error } = await supabase
-      .from('insta_content')
-      .select('media_id, thumbnail_url, code, video_url')
-      .eq('is_monitored', true)
-      .order('created_at');
+    const mediaData = await this.hikerApiService.getMediaInfoByCode(code);
+    const media = mediaData?.media_or_ad;
 
-    if (error) {
-      this.logger.error(
-        `❌ Error fetching protected content: ${error.message}`,
-      );
-      return;
-    }
+    if (!mediaData) {
+      return {
+        success: false,
+        message: 'Failed to fetch the content. Invalid code.',
+      };
+    } else {
+      const { data, error } = await supabase
+        .from('insta_content')
+        .update({
+          caption: media?.caption?.text,
+          status: mediaData?.status,
+          reshare_count: media?.reshare_count,
+          ig_play_count: media?.ig_play_count,
+          like_count: media?.like_count,
+          comment_count: media?.comment_count,
+        })
+        .eq('code', media?.code);
 
-    this.logger.log(
-      `🔍 Found ${protectedContent.length} protected content items.`,
-    );
-
-    for (const content of protectedContent) {
-      try {
-        this.logger.log(
-          `🔄 Fetching updated thumbnail for media ID: ${content.media_id}`,
-        );
-        if (!content.code) {
-          this.logger.warn(
-            `⚠️ No shortcode found for media ID: ${content.media_id}`,
-          );
-          continue;
-        }
-        const postUrl = `https://www.instagram.com/reel/${content.code}/`;
-        const mediaData = await this.hikerApiService.getMediaInfoByUrl(postUrl);
-        if (!mediaData?.media_or_ad?.video_versions?.candidates?.[0]?.url) {
-          this.logger.warn(
-            `⚠️ No new thumbnail found for media ID: ${content.media_id}`,
-          );
-          continue;
-        }
-        const video_url =
-          mediaData.media_or_ad.video_versions.candidates[0].url;
-
-        if (!mediaData?.media_or_ad?.image_versions2?.candidates?.[0]?.url) {
-          this.logger.warn(
-            `⚠️ No new thumbnail found for media ID: ${content.media_id}`,
-          );
-          continue;
-        }
-
-        const updatedThumbnail =
-          mediaData.media_or_ad.image_versions2.candidates[0].url;
-
-        if (updatedThumbnail === content.thumbnail_url) {
-          this.logger.log(
-            `✅ Thumbnail is already up-to-date for media ID: ${content.media_id}`,
-          );
-          continue;
-        }
-
-        const { error: updateError } = await supabase
-          .from('insta_content')
-          .update({
-            thumbnail_url: updatedThumbnail,
-            video_url: video_url,
-          })
-          .eq('code', content.code);
-
-        if (updateError) {
-          this.logger.error(
-            `❌ Error updating thumbnail for ${content.media_id}: ${updateError.message}`,
-          );
-        } else {
-          this.logger.log(
-            `✅ Thumbnail updated for media ID: ${content.media_id}`,
-          );
-        }
-      } catch (err) {
-        this.logger.error(
-          `❌ Error processing media ID ${content.media_id}: ${err.message}`,
-        );
+      if (error) {
+        return {
+          success: false,
+          message: error,
+        };
       }
+
+      return data;
     }
   }
   async addProtectedContent(url: string, username: string): Promise<any> {
