@@ -13,9 +13,10 @@ if (!globalThis.crypto) {
   globalThis.crypto = crypto.webcrypto as unknown as Crypto;
 }
 
-export const AI_SERVER = process.env.AI_SERVER || '';
-export const AI_SERVER_USER = process.env.AI_SERVER_USER || '';
-export const AI_SERVER_PASS = process.env.AI_SERVER_PASS || '';
+export const AWS_REGION = process.env.AWS_REGION || '';
+export const AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID || '';
+export const AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY || '';
+export const AWS_SQS_QUEUE_URL = process.env.AWS_SQS_QUEUE_URL || '';
 export const BASE_PATH = process.env.BASE_PATH || '/';
 const CORS_FRONT = process.env.CORS_FRONT || 'http://localhost:3000';
 const CORS_MC = process.env.CORS_MC || 'https://manychat.com';

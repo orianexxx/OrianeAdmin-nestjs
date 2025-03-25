@@ -195,4 +195,9 @@ export class HikerController {
   async getHashtagClipsMedias(@Query('hashtagId') hashtagId: string) {
     return this.hikerApiService.getHashtagClipsMedias(hashtagId);
   }
+
+  @Get('media/info/by-code')
+  async getMediaInfoByCode(@Query('code') code: string) {
+    return this.hikerApiService.getMediaInfoByCode(code);
+  }
 }

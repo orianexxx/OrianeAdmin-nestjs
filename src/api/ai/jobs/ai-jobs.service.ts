@@ -4,19 +4,16 @@ import {
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
-import axios from 'axios';
-import * as https from 'https';
 import { SupabaseService } from '../../../database/supabase.service';
 import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
-import { AI_SERVER, AI_SERVER_USER, AI_SERVER_PASS } from 'src/main';
-
-const agent = new https.Agent({
-  rejectUnauthorized: false,
-});
+import { AwsSqsService } from '../../../aws/aws.sqs.service';
 
 @Injectable()
 export class AiJobsService {
-  constructor(private readonly db: SupabaseService) {}
+  constructor(
+    private readonly db: SupabaseService,
+    private readonly awsService: AwsSqsService,
+  ) {}
 
   async getAiJobs(
     offset: number,
@@ -71,57 +68,26 @@ export class AiJobsService {
       const supabase = this.db.getClient();
       const { data, error } = await supabase
         .from('ai_jobs')
-        .insert(job)
+        .insert({
+          ...job,
+          state: 'STARTING',
+          current_extracted_videos: 0,
+          analyzed_videos: 0
+        })
         .select()
         .single();
       if (error) throw new Error(error.message);
       jobId = data.id;
-      const url = `${AI_SERVER}/instagram/jobs/async?job_id=${jobId}`;
-      const monitoredVideos: string[] = Array.isArray(job.monitored_videos)
-        ? job.monitored_videos
-        : [];
-      const watchedVideos: string[] = Array.isArray(job.watched_videos)
-        ? job.watched_videos
-        : [];
-      const filteredShortcode1List = monitoredVideos.filter(
-        (item) => typeof item === 'string' && item !== null,
-      );
-      const filteredShortcode2List = watchedVideos.filter(
-        (item) => typeof item === 'string' && item !== null,
-      );
-      const params: {
-        model: string;
-        variant: string;
-        frames_splitting?: { split_frames: number };
-        frames_window?: { start_frame: number; end_frame: number };
-      } = {
-        model: job.model,
-        variant: job.variant,
+
+      const messageBody = {
+        monitored_shortcode: job.monitored_video,
+        watched_shortcodes: job.watched_videos,
+        platform: 'instagram',
+        extension: 'jpg',
       };
-      if (job.variant === 'frames_splitting') {
-        params.frames_splitting = {
-          split_frames: Number(job.params?.splitFrames) || 8,
-        };
-      }
-      if (job.variant === 'frames_window') {
-        params.frames_window = {
-          start_frame: Number(job.params?.startFrame) || 0,
-          end_frame: Number(job.params?.endFrame) || 32,
-        };
-      }
-      const payload = {
-        shortcode1_list: filteredShortcode1List,
-        shortcode2_list: filteredShortcode2List,
-        params,
-        metadata: false,
-      };
-      axios.post(url, payload, {
-        auth: {
-          username: AI_SERVER_USER,
-          password: AI_SERVER_PASS,
-        },
-        httpsAgent: AI_SERVER.startsWith('https') ? agent : undefined,
-      });
+
+      await this.awsService.sendMessage(messageBody);
+      
       return data;
     } catch (error) {
       console.error(
@@ -137,7 +103,7 @@ export class AiJobsService {
         console.error('Error updating FAILED job state:', res.error.message);
       }
       throw new Error(
-        `AI Server Error: ${error.response?.status} ${error.response?.statusText}`,
+        `Failed to process job: ${error.message}`,
       );
     }
   }
@@ -160,4 +126,95 @@ export class AiJobsService {
     const { error } = await supabase.from('ai_jobs').delete().eq('id', id);
     if (error) throw new Error(error.message);
   }
+
+  async getWatchedVideosStatsByShortcode(shortcode: string): Promise<{
+    published_at: Date;
+    watched_videos: number;
+    extracted: number;
+  }> {
+    try {
+      const supabase = this.db.getClient();
+      
+      // First get the creation date of the monitored shortcode
+      const { data: shortcodeData, error: shortcodeError } = await supabase
+        .from('insta_content')
+        .select('publish_date')
+        .eq('is_monitored', true)
+        .eq('code', shortcode)
+        .single();
+
+      if (shortcodeError) {
+        throw new HttpException(
+          `Error fetching shortcode creation date: ${shortcodeError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      if (!shortcodeData) {
+        throw new NotFoundException(`Shortcode ${shortcode} not found`);
+      }
+
+      // Get total count of watched videos after the shortcode creation date
+      const { count: totalCount, error: countError } = await supabase
+        .from('insta_content')
+        .select('*', { count: 'exact', head: true })
+        .eq('is_watched', true)
+        .eq('is_deactivated', false)
+        .gte('publish_date', shortcodeData.publish_date);
+
+      if (countError) {
+        throw new HttpException(
+          `Error counting watched videos: ${countError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      // Get count of extracted videos
+      const { count: extractedCount, error: extractedError } = await supabase
+        .from('insta_content')
+        .select('*', { count: 'exact', head: true })
+        .eq('is_watched', true)
+        .eq('is_deactivated', false)
+        .gte('publish_date', shortcodeData.publish_date)
+        .eq('is_extracted', true);
+
+      if (extractedError) {
+        throw new HttpException(
+          `Error counting extracted videos: ${extractedError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      return {
+        published_at: shortcodeData.publish_date,
+        watched_videos: totalCount ?? 0,
+        extracted: extractedCount ?? 0
+      };
+    } catch (error) {
+      console.error(error);
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      throw new HttpException(
+        `Failed to get watched content statistics: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  // async getImageById(id: string): Promise<string> {
+  //   const supabase = this.db.getClient();
+
+  //   // 1. get video_url from insta_content
+  //   const { data: videoData, error: videoError } = await supabase
+  //     .from('insta_content')
+  //     .select('video_url')
+  //     .eq('id', id)
+  //     .single();
+      
+  //   // 2. download video_url from aws
+  //   const img = await this.awsService.downloadVideo(videoData.video_url);
+
+  // }
+  
 }
