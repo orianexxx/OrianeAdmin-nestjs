@@ -1,5 +1,4 @@
 import { Injectable, Logger, HttpStatus, HttpException } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { SupabaseService } from '../../../database/supabase.service';
 import { HikerApiClientService } from '../../../api/hiker-api-client/hikerApiClient.service';
 
@@ -10,74 +9,45 @@ export class ProtectedContentService {
     private readonly db: SupabaseService,
     private readonly hikerApiService: HikerApiClientService,
   ) {}
-  async countProtectedContent(): Promise<number> {
-    const supabase = this.db.getClient();
-    const { error, count } = await supabase
-      .from('protected_content')
-      .select('*', { count: 'exact', head: true });
-
-    if (error) {
-      throw new Error(`Error updating watched content: ${error.message}`);
-    }
-
-    const totalCount = count;
-
-    return totalCount;
-  }
-  async getProtectedContent(
-    limit: number,
-    prev?: string,
-    next?: string,
-    search?: string,
-  ): Promise<{
-    data: any[];
-    nextCursor: string | null;
-    prevCursor: string | null;
-  }> {
-    const safeLimit = Math.max(10, Number(limit) || 25);
-
-    let query = this.db
+  async getProtectedContent(offset: number, limit: number, search?: string) {
+    let protectedQuery = this.db
       .getClient()
       .from('protected_content')
       .select(
         'id, username, coauthor_producers, caption, updated_at, status, code, is_watched, thumbnail_url, created_at, ig_play_count, protected_by, reshare_count, comment_count, like_count',
+        { count: 'exact' },
       )
-      .order('created_at', { ascending: false });
+      .order('updated_at', { ascending: false });
 
-    if (search && search.trim() !== '') {
-      query = query.ilike('username', `%${search}%`);
+    if (search) {
+      protectedQuery = protectedQuery.ilike('username', `%${search}%`);
     }
 
-    if (prev) {
-      query = query.gt('created_at', prev);
-    } else if (next) {
-      query = query.lt('created_at', next);
-    }
-
-    query = query.range(0, safeLimit - 1);
-
-    const { data, error } = await query;
-
-    if (error) {
+    const { count: protectedCount, error: countError } = await protectedQuery;
+    if (countError) {
       throw new HttpException(
-        `Failed to list handles: ${error.message}`,
+        countError.message,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
 
-    const isFirstPage = !prev && !next;
-    const isLastPage = data.length < safeLimit;
-    const prevCursor = isFirstPage
-      ? null
-      : data.length === 0
-        ? null
-        : data[0].created_at;
-    const nextCursor = isLastPage ? null : data[data.length - 1]?.created_at;
+    if (offset >= protectedCount) {
+      return { data: [], total: protectedCount };
+    }
+
+    protectedQuery = protectedQuery.range(
+      offset,
+      Math.min(offset + limit - 1, protectedCount - 1),
+    );
+
+    const { data: protectedData, error } = await protectedQuery;
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
 
     return {
-      data,
-      nextCursor,
-      prevCursor,
+      data: protectedData,
+      total: protectedCount ?? 0,
     };
   }
 
@@ -103,7 +73,6 @@ export class ProtectedContentService {
     return { contents: data || [], total: count || 0 };
   }
 
-  @Cron(CronExpression.EVERY_6_HOURS)
   async updateThumbnailsCron(): Promise<void> {
     this.logger.log('⏳ Running scheduled thumbnail update...');
     await this.updateThumbnails();
@@ -185,6 +154,32 @@ export class ProtectedContentService {
   async addProtectedContent(url: string, username: string): Promise<any> {
     const supabase = this.db.getClient();
 
+    const { data: orianeUser, error: usersError } = await supabase
+      .from('oriane_users')
+      .select('*')
+      .eq('username', username)
+      .single();
+
+    console.log({ orianeUser });
+
+    if (usersError) {
+      throw new Error('Error fetching Oriane users.');
+    }
+
+    if (!orianeUser) {
+      return {
+        success: false,
+        message: `This handle "${username}" does not exist in Oriane database.`,
+      };
+    }
+
+    if (!orianeUser.is_creator) {
+      return {
+        success: false,
+        message: `This handle "${username}" exists in the database, but needs to be User or Both role.`,
+      };
+    }
+
     const mediaData = await this.hikerApiService?.getMediaInfoByUrl(url);
 
     if (!mediaData?.media_or_ad?.pk) {
@@ -195,37 +190,11 @@ export class ProtectedContentService {
     const mediaId = String(mediaOrAd.pk);
     const code = mediaOrAd.code;
 
-    const { data: orianeUsers, error: usersError } = await supabase
-      .from('oriane_users')
-      .select('*');
-
-    if (usersError) {
-      throw new Error('Error fetching Oriane users.');
-    }
-
-    const userInDb = orianeUsers.find(
-      (user: any) => user.username === username,
-    );
-
-    if (!userInDb) {
-      throw new Error(
-        `This handle "${username}" does not exist in Oriane database.`,
-      );
-    }
-
-    if (!userInDb.is_creator) {
-      throw new Error(
-        `This handle "${username}" exists in the database, but needs to be User or Both role.`,
-      );
-    }
-
     const { data: existingWatched, error: watchedError } = await supabase
       .from('watched_content')
-      .select('id , code, monitorized_by, is_monitorized')
+      .select('*')
       .eq('code', code)
       .single();
-    console.log('🔴 Error en la consulta:', watchedError);
-    console.log('🟠 Watched Content Fetch Result:', existingWatched);
 
     if (watchedError && watchedError.code !== 'PGRST116') {
       console.error(
@@ -287,7 +256,10 @@ export class ProtectedContentService {
 
     if (existingProtected) {
       if (existingProtected.protected_by.includes(username)) {
-        throw new Error(`This reel has already been protected by ${username}.`);
+        return {
+          success: false,
+          message: `This reel has already been protected by ${username}.`,
+        };
       }
 
       const updatedProtectedBy = [

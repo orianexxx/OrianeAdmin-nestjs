@@ -13,74 +13,45 @@ export class WatchedContentService {
     private readonly contentScheduler: ContentSchedulerService,
   ) {}
 
-  async countWatchedContent(): Promise<number> {
-    const supabase = this.supabase.getClient();
-    const { error, count } = await supabase
-      .from('watched_content')
-      .select('*', { count: 'exact', head: true });
-
-    if (error) {
-      throw new Error(`Error updating watched content: ${error.message}`);
-    }
-
-    const totalCount = count;
-
-    return totalCount;
-  }
-  async getAllWatchedContent(
-    limit: number,
-    prev?: string,
-    next?: string,
-    search?: string,
-  ): Promise<{
-    data: any[];
-    nextCursor: string | null;
-    prevCursor: string | null;
-  }> {
-    const safeLimit = Math.max(10, Number(limit) || 25);
-
-    let query = this.supabase
+  async getAllWatchedContent(offset: number, limit: number, search?: string) {
+    let watchedQuery = this.supabase
       .getClient()
       .from('watched_content')
       .select(
         'id, username, coauthor_producers, updated_at, status, caption, code, is_monitorized, thumbnail_url, caption, created_at, ig_play_count, monitorized_by, reshare_count, comment_count, like_count',
+        { count: 'estimated' },
       )
       .order('created_at', { ascending: false });
 
-    if (search && search.trim() !== '') {
-      query = query.ilike('username', `%${search}%`);
+    if (search) {
+      watchedQuery = watchedQuery.ilike('username', `%${search}%`);
     }
 
-    if (prev) {
-      query = query.gt('created_at', prev);
-    } else if (next) {
-      query = query.lt('created_at', next);
-    }
-
-    query = query.range(0, safeLimit - 1);
-
-    const { data, error } = await query;
-
-    if (error) {
+    const { count: watchedCount, error: countError } = await watchedQuery;
+    if (countError) {
       throw new HttpException(
-        `Failed to list handles: ${error.message}`,
+        countError.message,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
 
-    const isFirstPage = !prev && !next;
-    const isLastPage = data.length < safeLimit;
-    const prevCursor = isFirstPage
-      ? null
-      : data.length === 0
-        ? null
-        : data[0].created_at;
-    const nextCursor = isLastPage ? null : data[data.length - 1]?.created_at;
+    if (offset >= watchedCount) {
+      return { data: [], total: watchedCount };
+    }
+
+    watchedQuery = watchedQuery.range(
+      offset,
+      Math.min(offset + limit - 1, watchedCount - 1),
+    );
+
+    const { data: watchedData, error } = await watchedQuery;
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
 
     return {
-      data,
-      nextCursor,
-      prevCursor,
+      data: watchedData,
+      total: watchedCount ?? 0,
     };
   }
 

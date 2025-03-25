@@ -21,4 +21,13 @@ export class HandleSchedulerController {
       message: 'Scheduled handles processing triggered manually.',
     };
   }
+
+  @Get('rerun-schedule')
+  async reRunScheduleHandles(): Promise<{ success: boolean; message: string }> {
+    await this.handleSchedulerService.reRunSchedule();
+    return {
+      success: true,
+      message: 'Scheduled handles processing triggered manually.',
+    };
+  }
 }

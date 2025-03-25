@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
-import { SupabaseService } from '../../database/supabase.service';
 import * as Papa from 'papaparse';
+import { SupabaseService } from '../../database/supabase.service';
+import { type ApiFilter, applyFilters } from '../../utils/api';
 
 @Injectable()
-export class HandleService {
-  private readonly logger = new Logger(HandleService.name);
+export class HandlesService {
+  private readonly logger = new Logger(HandlesService.name);
 
   constructor(private readonly supabase: SupabaseService) {}
 
@@ -380,116 +381,27 @@ export class HandleService {
     return data;
   }
 
-  async countUsers(): Promise<number> {
-    const supabase = this.supabase.getClient();
-    const { error, count } = await supabase
-      .from('oriane_users')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_creator', true);
-
-    if (error) {
-      throw new Error(`Error updating watched content: ${error.message}`);
-    }
-
-    const totalCount = count;
-
-    return totalCount;
-  }
-
-  async countWatchedHandles(): Promise<number> {
-    const supabase = this.supabase.getClient();
-    const { error, count } = await supabase
-      .from('oriane_users')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_watched', true);
-
-    if (error) {
-      throw new Error(`Error updating watched content: ${error.message}`);
-    }
-
-    const totalCount = count;
-
-    return totalCount;
-  }
-  async listHandles(
-    environment: string,
-    limit: number,
-    prev?: string,
-    next?: string,
-    search?: string,
-    type?: 'users' | 'watched',
-  ): Promise<{
-    data: any[];
-    nextCursor: string | null;
-    prevCursor: string | null;
-  }> {
-    if (!environment) {
-      throw new HttpException(
-        'Environment is required.',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    const safeLimit = Math.max(10, Number(limit) || 50);
-    const initialRange = 0;
-
-    let query = this.supabase
+  async getHandleByUsername(username: string): Promise<any[]> {
+    const { data, error } = await this.supabase
       .getClient()
       .from('oriane_users')
       .select('*')
-      .eq('environment', environment)
-      .order('id', { ascending: false });
-
-    if (type === 'users') {
-      query = query.eq('is_creator', true);
-    } else if (type === 'watched') {
-      query = query.eq('is_watched', true);
-    }
-
-    if (search && search.trim() !== '') {
-      query = query.ilike('username', `%${search}%`);
-    }
-
-    if (prev) {
-      query = query.gt('id', prev);
-    } else if (next) {
-      query = query.lt('id', next);
-    }
-    query = query.range(initialRange, safeLimit - 1);
-
-    const { data, error } = await query;
+      .eq('username', username)
+      .single();
 
     if (error) {
+      if (error.code === 'PGRST116') {
+        throw new HttpException(
+          `User with username '${username}' not found.`,
+          HttpStatus.NOT_FOUND,
+        );
+      }
       throw new HttpException(
-        `Failed to list handles: ${error.message}`,
+        `Failed to get handle: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-
-    if (prev) {
-      data.reverse();
-    }
-
-    let isFirstPage = false;
-    if (initialRange === 0) {
-      isFirstPage = true;
-    }
-    const isLastPage = data.length < safeLimit;
-    const prevCursor = isFirstPage
-      ? null
-      : prev
-        ? data[data.length - 1]?.id
-        : data[0]?.id;
-    const nextCursor = isLastPage
-      ? null
-      : data.length > 0
-        ? data[data.length - 1]?.id
-        : null;
-
-    return {
-      data,
-      nextCursor,
-      prevCursor,
-    };
+    return data;
   }
 
   async getHandle(
@@ -498,6 +410,7 @@ export class HandleService {
     offset: number,
     limit: number,
     search?: string,
+    filters?: ApiFilter[],
   ) {
     let query = this.supabase
       .getClient()
@@ -514,6 +427,8 @@ export class HandleService {
     if (search) {
       query = query.ilike('username', `%${search}%`);
     }
+
+    query = applyFilters(query, filters);
 
     const { count, error: countError } = await query;
     if (countError) {
@@ -538,5 +453,90 @@ export class HandleService {
       data,
       total: count ?? 0,
     };
+  }
+
+  async getVideoCodesByUsername(
+    user_type: 'users' | 'watched',
+    offset: number,
+    limit: number,
+    search?: string,
+  ) {
+    const table =
+      user_type === 'users' ? 'protected_content' : 'watched_content';
+
+    let query = this.supabase
+      .getClient()
+      .from(table)
+      .select('id, username, code');
+
+    if (search) {
+      query = query.ilike('username', `%${search}%`);
+    }
+
+    query = query.range(offset, offset + limit - 1);
+
+    const { data: videosData, error: videosError } = await query;
+
+    if (videosError) {
+      throw new HttpException(
+        videosError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    const groupedVideos = Object.values(
+      videosData.reduce(
+        (acc, { id, username, code }) => {
+          if (!acc[username]) {
+            acc[username] = { id, username, video_codes: [] };
+          }
+          acc[username].video_codes.push(code);
+          return acc;
+        },
+        {} as Record<
+          string,
+          { id: string; username: string; video_codes: string[] }
+        >,
+      ),
+    );
+
+    const { count, error: countError } = await this.supabase
+      .getClient()
+      .from(table)
+      .select('*', { count: 'exact', head: true });
+
+    if (countError) {
+      throw new HttpException(
+        countError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    return {
+      data: groupedVideos,
+      total: count ?? 0,
+    };
+  }
+
+  async getAllVideoCodes(user_type: 'users' | 'watched') {
+    const table =
+      user_type === 'users' ? 'protected_content' : 'watched_content';
+
+    const { data: videosData, error: videosError } = await this.supabase
+      .getClient()
+      .from(table)
+      .select('code')
+      .not('code', 'is', null);
+
+    if (videosError) {
+      throw new HttpException(
+        videosError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    const videoCodes = videosData.map(({ code }) => code);
+
+    return videoCodes;
   }
 }

@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../../database/supabase.service';
 import { ProfileCollectorService } from '../profile/profileCollector.service';
-import { Cron, CronExpression } from '@nestjs/schedule';
 
 @Injectable()
 export class HandleSchedulerService {
@@ -22,41 +21,121 @@ export class HandleSchedulerService {
   //return nextCheckDate.toISOString();
   //}
 
-  @Cron(CronExpression.EVERY_DAY_AT_1AM)
-  async scheduleHandles(): Promise<any> {
-    const now = new Date();
-
-    const { data: handlesDueForCheck, error } = await this.supabase
-      .getClient()
-      .from('oriane_users')
-      .select('*')
-      .lte('next_check_at', now.toISOString())
-      .eq('is_deactivated', false)
-      .order('priority', { ascending: false })
-      .order('next_check_at', { ascending: true })
-      .limit(100);
-
-    if (error) {
-      this.logger.error('Failed to fetch handles:', error.message);
-      return;
-    }
-
-    if (!handlesDueForCheck || handlesDueForCheck.length === 0) {
-      this.logger.log('No handles due for processing at this time.');
-      return;
-    }
-
-    for (const handle of handlesDueForCheck) {
-      const result = await this.processSingleUser(handle.username);
-      this.logger.log(result.message);
-    }
-
+  async reRunSchedule(): Promise<void> {
     this.logger.log(
-      `Processed ${handlesDueForCheck.length} handles successfully.`,
+      '🔄 Running scheduled task: Processing unverified/error users',
     );
+
+    const BATCH_SIZE = 500;
+    const CONCURRENT_LIMIT = 10;
+    const DELAY_MS = 500;
+    let start = 0;
+
+    while (true) {
+      const { data: usersBatch, error } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .select('*')
+        .neq('account_status', 'Checked')
+        .eq('is_deactivated', false)
+        .order('priority', { ascending: false })
+        .order('next_check_at', { ascending: true })
+        .range(start, start + BATCH_SIZE - 1);
+
+      if (error) {
+        this.logger.error(`❌ Failed to fetch users: ${error.message}`);
+        return;
+      }
+
+      if (!usersBatch || usersBatch.length === 0) {
+        this.logger.log('✅ No more users to process.');
+        break;
+      }
+
+      this.logger.log(`Processing batch of ${usersBatch.length} users...`);
+
+      for (let i = 0; i < usersBatch.length; i += CONCURRENT_LIMIT) {
+        const batch = usersBatch.slice(i, i + CONCURRENT_LIMIT);
+
+        await Promise.all(
+          batch.map(async (user) => {
+            try {
+              const result = await this.processSingleUser(user.username);
+              this.logger.log(
+                `✅ Processed ${user.username}: ${result.message}`,
+              );
+            } catch (error) {
+              this.logger.error(
+                `❌ Error processing ${user.username}: ${error.message}`,
+              );
+            }
+          }),
+        );
+
+        await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
+      }
+
+      start += BATCH_SIZE;
+    }
+
+    this.logger.log('✅ Finished processing all pending users.');
   }
 
-  @Cron('0 0 1 * *')
+  async scheduleHandles(): Promise<void> {
+    const now = new Date();
+    const BATCH_SIZE = 500;
+    const CONCURRENT_LIMIT = 10;
+    const DELAY_MS = 500;
+    let start = 0;
+
+    while (true) {
+      const { data: handlesBatch, error } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .select('*')
+        .lte('next_check_at', now.toISOString())
+        .eq('is_deactivated', false)
+        .order('priority', { ascending: false })
+        .order('next_check_at', { ascending: true })
+        .range(start, start + BATCH_SIZE - 1);
+
+      if (error) {
+        this.logger.error('Failed to fetch handles:', error.message);
+        return;
+      }
+
+      if (!handlesBatch || handlesBatch.length === 0) {
+        this.logger.log('No more handles to process.');
+        break;
+      }
+
+      this.logger.log(`Processing batch of ${handlesBatch.length} handles...`);
+
+      for (let i = 0; i < handlesBatch.length; i += CONCURRENT_LIMIT) {
+        const batch = handlesBatch.slice(i, i + CONCURRENT_LIMIT);
+
+        await Promise.all(
+          batch.map(async (handle) => {
+            try {
+              const result = await this.processSingleUser(handle.username);
+              this.logger.log(result.message);
+            } catch (error) {
+              this.logger.error(
+                `Error processing ${handle.username}: ${error.message}`,
+              );
+            }
+          }),
+        );
+
+        await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
+      }
+
+      start += BATCH_SIZE;
+    }
+
+    this.logger.log(`All handles processed successfully.`);
+  }
+
   handleCron() {
     this.logger.log(
       'Executing scheduleHandles() - Running on the 1st of each month at 00:00 UTC',
