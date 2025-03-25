@@ -610,7 +610,11 @@ export class ContentService {
     }
   }
 
-  async getExtractFramesProgress(): Promise<{ progress: number }> {
+  // async extractFramesByCode(code: string): Promise<void> {
+  //   const 
+  // }
+
+  async getExtractAllFramesProgress(): Promise<{ progress: number }> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
       .from('insta_content')
@@ -633,7 +637,13 @@ export class ContentService {
     return { progress };
   }
 
-  async getImageById(id: string): Promise<Buffer> {
+   /**
+   * For image fetching by ID:
+   * - Get the stored S3 key from Supabase.
+   * - Generate a pre-signed URL from S3 using the key.
+   * - Fetch the image buffer using the signed URL.
+   */
+   async getImageById(id: string): Promise<Buffer> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
       .from('insta_content')
@@ -647,17 +657,39 @@ export class ContentService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    const url = data.image_url;
-    const response = await axios.get(url, { responseType: 'arraybuffer' });
+    
+    const rawUrl: string = data.image_url;
+    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const region = this.configService.get<string>('AWS_REGION');
+    const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+    let key = rawUrl;
+    if (rawUrl.startsWith(expectedPrefix)) {
+      key = rawUrl.substring(expectedPrefix.length);
+    }
+    
+    const awsService = new AwsS3Service(this.configService);
+    await awsService.onModuleInit();
+    
+    const signedUrl = await awsService.getSignedUrlForKey(key);
+    const response = await axios.get(signedUrl, { responseType: 'arraybuffer' });
     return response.data;
-  }
+  }  
 
+  /**
+   * For image fetching by Code:
+   * Use the S3 key pattern to download the image buffer.
+   */
   async getImageByCode(code: string): Promise<Buffer> {
     const awsService = new AwsS3Service(this.configService);
     await awsService.onModuleInit();
     return await awsService.downloadImageFromS3('instagram', code, 'jpg');
   }
 
+  /**
+   * For image URL fetching by ID:
+   * - Get the stored S3 key from Supabase.
+   * - Generate and return a pre-signed URL.
+   */
   async getImageUrlById(id: string): Promise<string> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
@@ -672,9 +704,27 @@ export class ContentService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    return data.image_url;
-  }
+  
+    const rawUrl: string = data.image_url;
+    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const region = this.configService.get<string>('AWS_REGION');
+    const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+    let key = rawUrl;
+    if (rawUrl.startsWith(expectedPrefix)) {
+      key = rawUrl.substring(expectedPrefix.length);
+    }
+    
+    const awsService = new AwsS3Service(this.configService);
+    await awsService.onModuleInit();
+    const signedUrl = await awsService.getSignedUrlForKey(key);
+    return signedUrl;
+  }  
 
+  /**
+   * For image URL fetching by Code:
+   * - Retrieve the stored S3 key from Supabase.
+   * - Generate and return a pre-signed URL.
+   */
   async getImageUrlByCode(code: string): Promise<string> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
@@ -689,9 +739,28 @@ export class ContentService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    return data.image_url;
-  }
+    
+    const rawUrl: string = data.image_url;
+    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const region = this.configService.get<string>('AWS_REGION');
+    const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+    let key = rawUrl;
+    if (rawUrl.startsWith(expectedPrefix)) {
+      key = rawUrl.substring(expectedPrefix.length);
+    }
+    
+    const awsService = new AwsS3Service(this.configService);
+    await awsService.onModuleInit();
+    const signedUrl = await awsService.getSignedUrlForKey(key);
+    return signedUrl;
+  }  
 
+  /**
+   * For video fetching by ID:
+   * - Retrieve the stored S3 key from Supabase.
+   * - Generate a pre-signed URL.
+   * - Download the video buffer from that signed URL.
+   */
   async getVideoById(id: string): Promise<Buffer> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
@@ -706,17 +775,60 @@ export class ContentService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    const url = data.video_url;
-    const response = await axios.get(url, { responseType: 'arraybuffer' });
-    return response.data;
-  }
-
-  async getVideoByCode(code: string): Promise<Buffer> {
+    
+    const rawUrl: string = data.video_url;
+    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const region = this.configService.get<string>('AWS_REGION');
+    const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+    let key = rawUrl;
+    if (rawUrl.startsWith(expectedPrefix)) {
+      key = rawUrl.substring(expectedPrefix.length);
+    }
+    
     const awsService = new AwsS3Service(this.configService);
     await awsService.onModuleInit();
-    return await awsService.downloadVideoFromS3('instagram', code, 'mp4');
-  }
+    const signedUrl = await awsService.getSignedUrlForKey(key);
+    const response = await axios.get(signedUrl, { responseType: 'arraybuffer' });
+    return response.data;
+  }  
 
+  /**
+   * For video fetching by Code:
+   * Use the S3 key pattern to download the video buffer.
+   */
+  async getVideoByCode(code: string): Promise<Buffer> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('video_url')
+      .eq('code', code)
+      .single();
+    
+    if (error) {
+      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    
+    const rawUrl: string = data.video_url;
+    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const region = this.configService.get<string>('AWS_REGION');
+    const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+    let key = rawUrl;
+    if (rawUrl.startsWith(expectedPrefix)) {
+      key = rawUrl.substring(expectedPrefix.length);
+    }
+    
+    const awsService = new AwsS3Service(this.configService);
+    await awsService.onModuleInit();
+    const signedUrl = await awsService.getSignedUrlForKey(key);
+    const response = await axios.get(signedUrl, { responseType: 'arraybuffer' });
+    return response.data;
+  }
+  
+  /**
+   * For video URL fetching by ID:
+   * - Retrieve the stored S3 key from Supabase.
+   * - Generate and return a pre-signed URL.
+   */
   async getVideoUrlById(id: string): Promise<string> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
@@ -731,9 +843,27 @@ export class ContentService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    return data.video_url;
-  }
+    
+    const rawUrl: string = data.video_url;
+    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const region = this.configService.get<string>('AWS_REGION');
+    const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+    let key = rawUrl;
+    if (rawUrl.startsWith(expectedPrefix)) {
+      key = rawUrl.substring(expectedPrefix.length);
+    }
+    
+    const awsService = new AwsS3Service(this.configService);
+    await awsService.onModuleInit();
+    const signedUrl = await awsService.getSignedUrlForKey(key);
+    return signedUrl;
+  }  
 
+  /**
+   * For video URL fetching by Code:
+   * - Retrieve the stored S3 key from Supabase.
+   * - Generate and return a pre-signed URL.
+   */
   async getVideoUrlByCode(code: string): Promise<string> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
@@ -741,13 +871,26 @@ export class ContentService {
       .select('video_url')
       .eq('code', code)
       .single();
-
+    
     if (error) {
       throw new HttpException(
         'Error fetching content',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    return data.video_url;
-  }
+    
+    const rawUrl: string = data.video_url;
+    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const region = this.configService.get<string>('AWS_REGION');
+    const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+    let key = rawUrl;
+    if (rawUrl.startsWith(expectedPrefix)) {
+      key = rawUrl.substring(expectedPrefix.length);
+    }
+    
+    const awsService = new AwsS3Service(this.configService);
+    await awsService.onModuleInit();
+    const signedUrl = await awsService.getSignedUrlForKey(key);
+    return signedUrl;
+  }  
 }
