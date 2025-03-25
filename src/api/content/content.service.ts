@@ -644,7 +644,11 @@ export class ContentService {
     }
   }
 
-  async getExtractFramesProgress(): Promise<{ progress: number }> {
+  // async extractFramesByCode(code: string): Promise<void> {
+  //   const 
+  // }
+
+  async getExtractAllFramesProgress(): Promise<{ progress: number }> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
       .from('insta_content')
@@ -839,7 +843,6 @@ export class ContentService {
     return response.data;
   }
   
-
   /**
    * For video URL fetching by ID:
    * - Retrieve the stored S3 key from Supabase.
