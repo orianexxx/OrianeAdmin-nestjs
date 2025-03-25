@@ -1,6 +1,7 @@
 import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Readable } from 'stream';
 
 @Injectable()
@@ -99,6 +100,31 @@ export class AwsS3Service implements OnModuleInit {
       return await this.streamToBuffer(stream);
     } catch (error) {
       this.logger.error(`Error downloading image from S3: ${key}`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Generates a pre-signed URL (session) for a given S3 key.
+   * @param key - The S3 object key (e.g. "instagram/DHRH0WGJU4J/image.jpg").
+   * @param expiresIn - Expiration time in seconds (default is 3600).
+   * @returns A Promise resolving with the pre-signed URL.
+   */
+  async getSignedUrlForKey(key: string, expiresIn: number = 3600): Promise<string> {
+    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    if (!bucket) {
+      throw new Error('Missing AWS_S3_BUCKET configuration.');
+    }
+    try {
+      const command = new GetObjectCommand({
+        Bucket: bucket,
+        Key: key,
+      });
+      const signedUrl = await getSignedUrl(this.s3Client, command, { expiresIn });
+      this.logger.log(`Generated signed URL for key: ${key}`);
+      return signedUrl;
+    } catch (error) {
+      this.logger.error(`Error generating signed URL for key: ${key}`, error);
       throw error;
     }
   }

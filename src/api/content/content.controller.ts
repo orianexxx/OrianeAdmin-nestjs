@@ -117,39 +117,39 @@ export class ContentController {
     return await this.contentService.getExtractFramesProgress();
   }
 
-  @Get('get-image/buffer/:id')
-  async getPortraitImage(@Param('id') id: string) {
-    if (id.length > 22) {
-      return await this.contentService.getImageById(id);
+  @Get('get-image/buffer/:id_code')
+  async getPortraitImage(@Param('id_code') id_code: string) {
+    if (id_code.length > 22) {
+      return await this.contentService.getImageById(id_code);
     } else {
-      return await this.contentService.getImageByCode(id);
+      return await this.contentService.getImageByCode(id_code);
     }
   }
 
-  @Get('get-image/url/:id')
-  async getImageUrl(@Param('id') id: string) {
-    if (id.length > 22) {
-      return await this.contentService.getImageUrlById(id);
+  @Get('get-image/url/:id_code')
+  async getImageUrl(@Param('id_code') id_code: string) {
+    if (id_code.length > 22) {
+      return await this.contentService.getImageUrlById(id_code);
     } else {
-      return await this.contentService.getImageUrlByCode(id);
+      return await this.contentService.getImageUrlByCode(id_code);
     }
   }
 
-  @Get('get-video/buffer/:id')
-  async getVideo(@Param('id') id: string) {
-    if (id.length > 28) {
-      return await this.contentService.getVideoById(id);
+  @Get('get-video/buffer/:id_code')
+  async getVideo(@Param('id_code') id_code: string) {
+    if (id_code.length > 28) {
+      return await this.contentService.getVideoById(id_code);
     } else {
-      return await this.contentService.getVideoByCode(id);
+      return await this.contentService.getVideoByCode(id_code);
     }
   }
 
-  @Get('get-video/url/:id')
-  async getVideoUrl(@Param('id') id: string) {
-    if (id.length > 28) {
-      return await this.contentService.getVideoUrlById(id);
+  @Get('get-video/url/:id_code')
+  async getVideoUrl(@Param('id_code') id_code: string) {
+    if (id_code.length > 28) {
+      return await this.contentService.getVideoUrlById(id_code);
     } else {
-      return await this.contentService.getVideoUrlByCode(id);
+      return await this.contentService.getVideoUrlByCode(id_code);
     }
   }
 

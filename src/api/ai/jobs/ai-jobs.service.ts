@@ -22,7 +22,7 @@ export class AiJobsService {
   ): Promise<{ data: AiJobs; total: number }> {
     let query = this.db
       .getClient()
-      .from('ai_jobs')
+      .from('ai_jobs_2')
       .select('*', { count: 'estimated' })
       .order('created_at', { ascending: false });
     if (search) {
