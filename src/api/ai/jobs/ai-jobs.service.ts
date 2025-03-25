@@ -22,7 +22,7 @@ export class AiJobsService {
   ): Promise<{ data: AiJobs; total: number }> {
     let query = this.db
       .getClient()
-      .from('ai_jobs')
+      .from('ai_jobs_2')
       .select('*', { count: 'estimated' })
       .order('created_at', { ascending: false });
     if (search) {
@@ -72,7 +72,7 @@ export class AiJobsService {
           ...job,
           state: 'STARTING',
           current_extracted_videos: 0,
-          analyzed_videos: 0
+          analyzed_videos: 0,
         })
         .select()
         .single();
@@ -87,7 +87,7 @@ export class AiJobsService {
       };
 
       await this.awsService.sendMessage(messageBody);
-      
+
       return data;
     } catch (error) {
       console.error(
@@ -102,9 +102,7 @@ export class AiJobsService {
       if (res.error) {
         console.error('Error updating FAILED job state:', res.error.message);
       }
-      throw new Error(
-        `Failed to process job: ${error.message}`,
-      );
+      throw new Error(`Failed to process job: ${error.message}`);
     }
   }
 
@@ -134,7 +132,7 @@ export class AiJobsService {
   }> {
     try {
       const supabase = this.db.getClient();
-      
+
       // First get the creation date of the monitored shortcode
       const { data: shortcodeData, error: shortcodeError } = await supabase
         .from('insta_content')
@@ -188,7 +186,7 @@ export class AiJobsService {
       return {
         published_at: shortcodeData.publish_date,
         watched_videos: totalCount ?? 0,
-        extracted: extractedCount ?? 0
+        extracted: extractedCount ?? 0,
       };
     } catch (error) {
       console.error(error);
@@ -211,10 +209,9 @@ export class AiJobsService {
   //     .select('video_url')
   //     .eq('id', id)
   //     .single();
-      
+
   //   // 2. download video_url from aws
   //   const img = await this.awsService.downloadVideo(videoData.video_url);
 
   // }
-  
 }

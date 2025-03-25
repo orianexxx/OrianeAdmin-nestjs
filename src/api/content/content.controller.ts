@@ -7,7 +7,6 @@ import {
   HttpStatus,
   Logger,
   Query,
-  HttpCode,
   Body,
 } from '@nestjs/common';
 import { ContentService } from './content.service';
@@ -38,13 +37,6 @@ export class ContentController {
     @Body() body: { url: string; username: string; environment: string },
   ) {
     return this.contentService.addProtectedContent(body.url, body.username);
-  }
-
-  @Post('update-thumbnails')
-  @HttpCode(HttpStatus.OK)
-  async updateThumbnailsManually(): Promise<{ message: string }> {
-    await this.contentService.updateProtectedParams();
-    return { message: 'Thumbnails updated successfully' };
   }
 
   @Post('collect/:username')
@@ -96,7 +88,7 @@ export class ContentController {
   async updateAllWatchedContent() {
     return await this.contentService.updateWatchedUsersContent();
   }
-  
+
   @Get('run-update-watched-content/all/progress')
   async getUpdateWatchedContentProgress() {
     return await this.contentService.getUpdateWatchedContentProgress();
@@ -104,7 +96,9 @@ export class ContentController {
 
   @Get('run-update-watched-content/:username')
   async updateAllWatchedContentByUsername(@Param('username') username: string) {
-    return await this.contentService.updateWatchedUsersContentByUsername(username);
+    return await this.contentService.updateWatchedUsersContentByUsername(
+      username,
+    );
   }
 
   @Get('run-extract-frames/all')
@@ -152,5 +146,4 @@ export class ContentController {
       return await this.contentService.getVideoUrlByCode(id);
     }
   }
-
 }

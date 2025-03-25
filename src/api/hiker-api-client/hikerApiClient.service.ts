@@ -192,20 +192,6 @@ export class HikerApiClientService {
     }
   }
 
-  async getMediaInfoByCode(code: string) {
-    try {
-      const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/media/info/by/code`, {
-          params: { code: code },
-          headers: { 'x-access-key': this.apiKey },
-        }),
-      );
-      return response.data;
-    } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getMediaInfoByCode');
-    }
-  }
-
   async getMediaComments(mediaId: string, pageId?: string) {
     try {
       const params: Record<string, string> = { id: mediaId };
@@ -404,5 +390,4 @@ export class HikerApiClientService {
       await this.handleApiError(error as AxiosError, 'getMediaInfoByCode');
     }
   }
-
 }

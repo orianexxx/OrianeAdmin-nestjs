@@ -301,7 +301,6 @@ export class ContentService {
     return data;
   }
 
-
   async updateWatchedContentTimestamp(): Promise<void> {
     const supabase = this.db.getClient();
     const { error } = await supabase
@@ -309,40 +308,54 @@ export class ContentService {
       .update({ last_content_collector_at: new Date().toISOString() })
       .eq('id', 0)
       .single();
-  
+
     if (error) {
-      this.logger.error(`❌ Failed to update watched_users_updates timestamp: ${error.message}`);
+      this.logger.error(
+        `❌ Failed to update watched_users_updates timestamp: ${error.message}`,
+      );
       throw new HttpException(
         'Failed to update last execution timestamp',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-  
+
     this.logger.log(`🕒 Successfully updated watched_users_updates timestamp`);
   }
 
-  async refreshAllContent(): Promise<{ status: string, message: string, data?: any[] }> {
+  async refreshAllContent(): Promise<{
+    status: string;
+    message: string;
+    data?: any[];
+  }> {
     try {
       const supabase = this.db.getClient();
       const { data, error } = await supabase
         .from('insta_content')
-      .select('code')
-      .eq('is_deactivated', false);
+        .select('code')
+        .eq('is_deactivated', false);
 
       if (error) {
-        throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+        throw new HttpException(
+          'Error fetching content',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
       }
 
       const codes = data.map((c) => c.code);
 
-      await Promise.all(codes.map(async (code) => {
-        await this.refreshContentByCode(code);
-      }));
+      await Promise.all(
+        codes.map(async (code) => {
+          await this.refreshContentByCode(code);
+        }),
+      );
 
       return { status: 'success', message: `All content refreshed` };
     } catch (error) {
       this.logger.error(`Error refreshing all content: ${error.message}`);
-      throw new HttpException('Error refreshing all content', HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        'Error refreshing all content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
   }
 
@@ -355,7 +368,10 @@ export class ContentService {
         .eq('is_deactivated', false);
 
       if (error) {
-        throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+        throw new HttpException(
+          'Error fetching content',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
       }
 
       const total = data.length;
@@ -365,48 +381,19 @@ export class ContentService {
 
       return { progress };
     } catch (error) {
-      this.logger.error(`Error getting refresh all content progress: ${error.message}`);
-      throw new HttpException('Error getting refresh all content progress', HttpStatus.INTERNAL_SERVER_ERROR);
+      this.logger.error(
+        `Error getting refresh all content progress: ${error.message}`,
+      );
+      throw new HttpException(
+        'Error getting refresh all content progress',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
   }
-
-  async refreshContentByCode(code: string): Promise<{ status: string, message: string, data?: any[] }> {
-    const supabase = this.db.getClient();
-
-    const mediaData = await this.hikerApiService.getMediaInfoByCode(code);
-    const media = mediaData?.media_or_ad;
-
-    if (!mediaData) {
-      return {
-        status: 'error',
-        message: 'Failed to fetch the content. Invalid code.',
-      };
-    } else {
-      const { data, error } = await supabase
-        .from('insta_content')
-        .update({
-          caption: media?.caption?.text,
-          status: mediaData?.status,
-          reshare_count: media?.reshare_count,
-          ig_play_count: media?.ig_play_count,
-          like_count: media?.like_count,
-          comment_count: media?.comment_count,
-          last_refreshed_at: new Date().toISOString(),
-        })
-        .eq('code', media?.code);
-
-      if (error) {
-        return {
-          status: 'error',
-          message: String(error),
-        };
-      }
-
-      return { status: 'success', message: `Content refreshed`, data };
-    }
-  }
-
-  async updateWatchedUsersContent(): Promise<{ total: number, dispatched: number }> {
+  async updateWatchedUsersContent(): Promise<{
+    total: number;
+    dispatched: number;
+  }> {
     try {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
@@ -414,15 +401,15 @@ export class ContentService {
       let offset = 0;
       let totalUsernames = 0;
       let dispatchedUsernames = 0;
-  
+
       const queueUrl = this.configService.get<string>('AWS_SQS_CONTENT_URL');
       if (!queueUrl) {
         throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
       }
-  
+
       const awsService = new AwsSqsService(this.configService, queueUrl);
       await awsService.onModuleInit();
-  
+
       while (true) {
         const { data: users, error } = await this.db
           .getClient()
@@ -431,55 +418,60 @@ export class ContentService {
           .eq('is_watched', true)
           .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`)
           .range(offset, offset + limit - 1);
-  
+
         if (error) {
           throw new HttpException(
             'Failed to fetch watched users',
             HttpStatus.INTERNAL_SERVER_ERROR,
           );
         }
-  
+
         if (!users || users.length === 0) {
           break;
         }
-  
+
         const usernames = users.map((u) => u.username).filter(Boolean);
         totalUsernames += usernames.length;
-  
+
         const batchSize = 10;
         for (let i = 0; i < usernames.length; i += batchSize) {
           const batch = usernames.slice(i, i + batchSize);
           const results = await Promise.all(
             batch.map((username) =>
-              awsService.sendMessage({ username })
+              awsService
+                .sendMessage({ username })
                 .then(() => true)
                 .catch((err) => {
-                  this.logger.error(`Failed to send message for ${username}: ${err.message}`);
+                  this.logger.error(
+                    `Failed to send message for ${username}: ${err.message}`,
+                  );
                   return false;
-                })
-            )
+                }),
+            ),
           );
           dispatchedUsernames += results.filter((sent) => sent).length;
         }
-  
+
         offset += limit;
       }
-  
+
       await this.updateWatchedContentTimestamp();
-  
+
       return { total: totalUsernames, dispatched: dispatchedUsernames };
     } catch (error) {
-      this.logger.error(`Error updating watched users content: ${error.message}`);
+      this.logger.error(
+        `Error updating watched users content: ${error.message}`,
+      );
       throw new HttpException(
         'Failed to update watched users content',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-  }  
+  }
 
   async updateWatchedUsersContentByUsername(username: string): Promise<{
-    status: string,
-    message: string,
+    status: string;
+    message: string;
   }> {
     try {
       const today = new Date();
@@ -508,12 +500,19 @@ export class ContentService {
       await awsService.onModuleInit();
 
       await awsService.sendMessage({ username }).catch((err) => {
-        this.logger.error(`Failed to send message for ${username}: ${err.message}`);
+        this.logger.error(
+          `Failed to send message for ${username}: ${err.message}`,
+        );
       });
 
-      return { status: 'success', message: `Content update triggered for ${username}` };
+      return {
+        status: 'success',
+        message: `Content update triggered for ${username}`,
+      };
     } catch (error) {
-      this.logger.error(`Error updating watched users content: ${error.message}`);
+      this.logger.error(
+        `Error updating watched users content: ${error.message}`,
+      );
       throw new HttpException(
         `Failed to run update watched user content for ${username}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -536,7 +535,10 @@ export class ContentService {
       .eq('is_deactivated', false);
 
     if (totalError) {
-      throw new HttpException('Error fetching total watched users', HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        'Error fetching total watched users',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
 
     const { count: fetchedToday, error: todayError } = await this.db
@@ -549,13 +551,16 @@ export class ContentService {
       .lt('last_fetched', tomorrowStart.toISOString());
 
     if (todayError) {
-      throw new HttpException('Error fetching today-fetched users', HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        'Error fetching today-fetched users',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
 
     const progress = Math.round((fetchedToday / total) * 100 * 100) / 100;
 
     return { progress };
-  }  
+  }
 
   async extractAllFrames(): Promise<{ message: string }> {
     try {
@@ -565,13 +570,16 @@ export class ContentService {
         .select('code')
         .eq('is_deactivated', false)
         .eq('is_extracted', false);
-        
+
       if (error) {
-        throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+        throw new HttpException(
+          'Error fetching content',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
       }
 
       const contentToExtract = data.map((c) => c.code);
-      
+
       const queueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
       if (!queueUrl) {
         throw new Error('Missing AWS_SQS_FRAMES_URL in environment');
@@ -583,15 +591,22 @@ export class ContentService {
       await Promise.all(
         contentToExtract.map((code) =>
           awsService.sendMessage({ code }).catch((err) => {
-            this.logger.error(`Failed to send message for ${code}: ${err.message}`);
+            this.logger.error(
+              `Failed to send message for ${code}: ${err.message}`,
+            );
           }),
         ),
       );
 
-      return { message: `Extraction started for ${contentToExtract.length} content` };
+      return {
+        message: `Extraction started for ${contentToExtract.length} content`,
+      };
     } catch (error) {
       this.logger.error(`Error extracting all frames: ${error.message}`);
-      throw new HttpException('Error extracting all frames', HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        'Error extracting all frames',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
   }
 
@@ -602,9 +617,12 @@ export class ContentService {
       .select('*', { count: 'exact', head: true })
       .eq('is_deactivated', false)
       .eq('is_extracted', false);
-    
+
     if (error) {
-      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        'Error fetching content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
 
     const total = data.length;
@@ -622,15 +640,18 @@ export class ContentService {
       .select('image_url')
       .eq('id', id)
       .single();
-    
+
     if (error) {
-      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        'Error fetching content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
     const url = data.image_url;
     const response = await axios.get(url, { responseType: 'arraybuffer' });
     return response.data;
   }
-    
+
   async getImageByCode(code: string): Promise<Buffer> {
     const awsService = new AwsS3Service(this.configService);
     await awsService.onModuleInit();
@@ -644,9 +665,12 @@ export class ContentService {
       .select('image_url')
       .eq('id', id)
       .single();
-    
+
     if (error) {
-      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        'Error fetching content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
     return data.image_url;
   }
@@ -658,13 +682,16 @@ export class ContentService {
       .select('image_url')
       .eq('code', code)
       .single();
-    
+
     if (error) {
-      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        'Error fetching content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
     return data.image_url;
   }
-  
+
   async getVideoById(id: string): Promise<Buffer> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
@@ -672,9 +699,12 @@ export class ContentService {
       .select('video_url')
       .eq('id', id)
       .single();
-    
+
     if (error) {
-      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        'Error fetching content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
     const url = data.video_url;
     const response = await axios.get(url, { responseType: 'arraybuffer' });
@@ -694,9 +724,12 @@ export class ContentService {
       .select('video_url')
       .eq('id', id)
       .single();
-    
+
     if (error) {
-      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        'Error fetching content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
     return data.video_url;
   }
@@ -710,7 +743,10 @@ export class ContentService {
       .single();
 
     if (error) {
-      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+      throw new HttpException(
+        'Error fetching content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
     return data.video_url;
   }

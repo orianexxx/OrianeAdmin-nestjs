@@ -65,11 +65,6 @@ export class HikerController {
     return this.hikerApiService.getMediaInfoByUrl(url);
   }
 
-  @Get('media/info/by-code')
-  async getMediaInfoByCode(@Query('code') code: string) {
-    return this.hikerApiService.getMediaInfoByCode(code);
-  }
-
   @Get('media/comments')
   @ApiOperation({ summary: 'Get media comments' })
   @ApiQuery({ name: 'mediaId', type: String, required: true })
