@@ -390,5 +390,4 @@ export class HikerApiClientService {
       await this.handleApiError(error as AxiosError, 'getMediaInfoByCode');
     }
   }
-
 }
