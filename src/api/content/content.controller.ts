@@ -77,14 +77,29 @@ export class ContentController {
     }
   }
 
-  @Get('refresh-content-by-code/:code')
+  @Get('refresh-content/:code')
   async refreshContentByCode(@Param('code') code: string) {
     return await this.contentService.refreshContentByCode(code);
+  }
+
+  @Get('refresh-content/all')
+  async refreshAllContent() {
+    return await this.contentService.refreshAllContent();
+  }
+
+  @Get('refresh-content/all/progress')
+  async getRefreshContentProgress() {
+    return await this.contentService.getRefreshAllContentProgress();
   }
 
   @Get('run-update-watched-content/all')
   async updateAllWatchedContent() {
     return await this.contentService.updateWatchedUsersContent();
+  }
+  
+  @Get('run-update-watched-content/all/progress')
+  async getUpdateWatchedContentProgress() {
+    return await this.contentService.getUpdateWatchedContentProgress();
   }
 
   @Get('run-update-watched-content/:username')
@@ -92,22 +107,17 @@ export class ContentController {
     return await this.contentService.updateWatchedUsersContentByUsername(username);
   }
 
-  @Get('get-content-progress')
-  async getContentProgress() {
-    return await this.contentService.getContentProgress();
-  }
-
-  @Get('run-extract-all-frames')
+  @Get('run-extract-frames/all')
   async extractAllFrames() {
     return await this.contentService.extractAllFrames();
   }
 
-  @Get('get-extract-frames-progress')
+  @Get('run-extract-frames/all/progress')
   async extractFramesProgress() {
     return await this.contentService.getExtractFramesProgress();
   }
 
-  @Get('get-image/:id')
+  @Get('get-image/buffer/:id')
   async getPortraitImage(@Param('id') id: string) {
     if (id.length > 22) {
       return await this.contentService.getImageById(id);
@@ -116,12 +126,30 @@ export class ContentController {
     }
   }
 
-  @Get('get-video/:id')
+  @Get('get-image/url/:id')
+  async getImageUrl(@Param('id') id: string) {
+    if (id.length > 22) {
+      return await this.contentService.getImageUrlById(id);
+    } else {
+      return await this.contentService.getImageUrlByCode(id);
+    }
+  }
+
+  @Get('get-video/buffer/:id')
   async getVideo(@Param('id') id: string) {
     if (id.length > 28) {
       return await this.contentService.getVideoById(id);
     } else {
       return await this.contentService.getVideoByCode(id);
+    }
+  }
+
+  @Get('get-video/url/:id')
+  async getVideoUrl(@Param('id') id: string) {
+    if (id.length > 28) {
+      return await this.contentService.getVideoUrlById(id);
+    } else {
+      return await this.contentService.getVideoUrlByCode(id);
     }
   }
 

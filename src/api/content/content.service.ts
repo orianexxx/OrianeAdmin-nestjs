@@ -370,7 +370,56 @@ export class ContentService {
     this.logger.log(`🕒 Successfully updated watched_users_updates timestamp`);
   }
 
-  async refreshContentByCode(code: string): Promise<any> {
+  async refreshAllContent(): Promise<{ status: string, message: string, data?: any[] }> {
+    try {
+      const supabase = this.db.getClient();
+      const { data, error } = await supabase
+        .from('insta_content')
+      .select('code')
+      .eq('is_deactivated', false);
+
+      if (error) {
+        throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+      }
+
+      const codes = data.map((c) => c.code);
+
+      await Promise.all(codes.map(async (code) => {
+        await this.refreshContentByCode(code);
+      }));
+
+      return { status: 'success', message: `All content refreshed` };
+    } catch (error) {
+      this.logger.error(`Error refreshing all content: ${error.message}`);
+      throw new HttpException('Error refreshing all content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  async getRefreshAllContentProgress(): Promise<{ progress: number }> {
+    try {
+      const supabase = this.db.getClient();
+      const { data, error } = await supabase
+        .from('insta_content')
+        .select('*', { count: 'exact', head: true })
+        .eq('is_deactivated', false);
+
+      if (error) {
+        throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+      }
+
+      const total = data.length;
+      const refreshed = data.filter((c) => c.last_refreshed_at).length;
+
+      const progress = Math.round((refreshed / total) * 100 * 100) / 100;
+
+      return { progress };
+    } catch (error) {
+      this.logger.error(`Error getting refresh all content progress: ${error.message}`);
+      throw new HttpException('Error getting refresh all content progress', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  async refreshContentByCode(code: string): Promise<{ status: string, message: string, data?: any[] }> {
     const supabase = this.db.getClient();
 
     const mediaData = await this.hikerApiService.getMediaInfoByCode(code);
@@ -378,7 +427,7 @@ export class ContentService {
 
     if (!mediaData) {
       return {
-        success: false,
+        status: 'error',
         message: 'Failed to fetch the content. Invalid code.',
       };
     } else {
@@ -391,17 +440,18 @@ export class ContentService {
           ig_play_count: media?.ig_play_count,
           like_count: media?.like_count,
           comment_count: media?.comment_count,
+          last_refreshed_at: new Date().toISOString(),
         })
         .eq('code', media?.code);
 
       if (error) {
         return {
-          success: false,
-          message: error,
+          status: 'error',
+          message: String(error),
         };
       }
 
-      return data;
+      return { status: 'success', message: `Content refreshed`, data };
     }
   }
 
@@ -520,7 +570,7 @@ export class ContentService {
     }
   }
 
-  async getContentProgress(): Promise<{ progress: number }> {
+  async getUpdateWatchedContentProgress(): Promise<{ progress: number }> {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
 
@@ -561,7 +611,7 @@ export class ContentService {
       const supabase = this.db.getClient();
       const { data, error } = await supabase
         .from('insta_content')
-        .select('*')
+        .select('code')
         .eq('is_deactivated', false)
         .eq('is_extracted', false);
         
@@ -629,7 +679,41 @@ export class ContentService {
     const response = await axios.get(url, { responseType: 'arraybuffer' });
     return response.data;
   }
+    
+  async getImageByCode(code: string): Promise<Buffer> {
+    const awsService = new AwsS3Service(this.configService);
+    await awsService.onModuleInit();
+    return await awsService.downloadImageFromS3('instagram', code, 'jpg');
+  }
 
+  async getImageUrlById(id: string): Promise<string> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('image_url')
+      .eq('id', id)
+      .single();
+    
+    if (error) {
+      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    return data.image_url;
+  }
+
+  async getImageUrlByCode(code: string): Promise<string> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('image_url')
+      .eq('code', code)
+      .single();
+    
+    if (error) {
+      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    return data.image_url;
+  }
+  
   async getVideoById(id: string): Promise<Buffer> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
@@ -645,12 +729,6 @@ export class ContentService {
     const response = await axios.get(url, { responseType: 'arraybuffer' });
     return response.data;
   }
-  
-  async getImageByCode(code: string): Promise<Buffer> {
-    const awsService = new AwsS3Service(this.configService);
-    await awsService.onModuleInit();
-    return await awsService.downloadImageFromS3('instagram', code, 'jpg');
-  }
 
   async getVideoByCode(code: string): Promise<Buffer> {
     const awsService = new AwsS3Service(this.configService);
@@ -658,4 +736,31 @@ export class ContentService {
     return await awsService.downloadVideoFromS3('instagram', code, 'mp4');
   }
 
+  async getVideoUrlById(id: string): Promise<string> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('video_url')
+      .eq('id', id)
+      .single();
+    
+    if (error) {
+      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    return data.video_url;
+  }
+
+  async getVideoUrlByCode(code: string): Promise<string> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('video_url')
+      .eq('code', code)
+      .single();
+
+    if (error) {
+      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    return data.video_url;
+  }
 }
