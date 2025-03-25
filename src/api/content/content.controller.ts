@@ -76,4 +76,53 @@ export class ContentController {
       );
     }
   }
+
+  @Get('refresh-content-by-code/:code')
+  async refreshContentByCode(@Param('code') code: string) {
+    return await this.contentService.refreshContentByCode(code);
+  }
+
+  @Get('run-update-watched-content/all')
+  async updateAllWatchedContent() {
+    return await this.contentService.updateWatchedUsersContent();
+  }
+
+  @Get('run-update-watched-content/:username')
+  async updateAllWatchedContentByUsername(@Param('username') username: string) {
+    return await this.contentService.updateWatchedUsersContentByUsername(username);
+  }
+
+  @Get('get-content-progress')
+  async getContentProgress() {
+    return await this.contentService.getContentProgress();
+  }
+
+  @Get('run-extract-all-frames')
+  async extractAllFrames() {
+    return await this.contentService.extractAllFrames();
+  }
+
+  @Get('get-extract-frames-progress')
+  async extractFramesProgress() {
+    return await this.contentService.getExtractFramesProgress();
+  }
+
+  @Get('get-image/:id')
+  async getPortraitImage(@Param('id') id: string) {
+    if (id.length > 22) {
+      return await this.contentService.getImageById(id);
+    } else {
+      return await this.contentService.getImageByCode(id);
+    }
+  }
+
+  @Get('get-video/:id')
+  async getVideo(@Param('id') id: string) {
+    if (id.length > 28) {
+      return await this.contentService.getVideoById(id);
+    } else {
+      return await this.contentService.getVideoByCode(id);
+    }
+  }
+
 }

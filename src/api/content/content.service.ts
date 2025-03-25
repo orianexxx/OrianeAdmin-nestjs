@@ -1,4 +1,8 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import axios from 'axios';
+import { AwsSqsService } from '../../aws/aws.sqs.service';
+import { AwsS3Service } from '../../aws/aws.s3.service';
 import { SupabaseService } from '../../database/supabase.service';
 import { ContentCollectorService } from '../../tasks/collector/contentCollector.service';
 import { ContentSchedulerService } from '../../tasks/content/content-scheduler.service';
@@ -13,6 +17,7 @@ export class ContentService {
     private readonly contentCollector: ContentCollectorService,
     private readonly contentScheduler: ContentSchedulerService,
     private readonly hikerApiService: HikerApiClientService,
+    private readonly configService: ConfigService,
   ) {}
   async getAllContent(
     content_type: 'monitored' | 'watched',
@@ -344,4 +349,313 @@ export class ContentService {
 
     return data;
   }
+
+
+  async updateWatchedContentTimestamp(): Promise<void> {
+    const supabase = this.db.getClient();
+    const { error } = await supabase
+      .from('global_events')
+      .update({ last_content_collector_at: new Date().toISOString() })
+      .eq('id', 0)
+      .single();
+  
+    if (error) {
+      this.logger.error(`❌ Failed to update watched_users_updates timestamp: ${error.message}`);
+      throw new HttpException(
+        'Failed to update last execution timestamp',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  
+    this.logger.log(`🕒 Successfully updated watched_users_updates timestamp`);
+  }
+
+  async refreshContentByCode(code: string): Promise<any> {
+    const supabase = this.db.getClient();
+
+    const mediaData = await this.hikerApiService.getMediaInfoByCode(code);
+    const media = mediaData?.media_or_ad;
+
+    if (!mediaData) {
+      return {
+        success: false,
+        message: 'Failed to fetch the content. Invalid code.',
+      };
+    } else {
+      const { data, error } = await supabase
+        .from('insta_content')
+        .update({
+          caption: media?.caption?.text,
+          status: mediaData?.status,
+          reshare_count: media?.reshare_count,
+          ig_play_count: media?.ig_play_count,
+          like_count: media?.like_count,
+          comment_count: media?.comment_count,
+        })
+        .eq('code', media?.code);
+
+      if (error) {
+        return {
+          success: false,
+          message: error,
+        };
+      }
+
+      return data;
+    }
+  }
+
+  async updateWatchedUsersContent(): Promise<{ total: number, dispatched: number }> {
+    try {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const limit = 1000;
+      let offset = 0;
+      let totalUsernames = 0;
+      let dispatchedUsernames = 0;
+  
+      const queueUrl = this.configService.get<string>('AWS_SQS_CONTENT_URL');
+      if (!queueUrl) {
+        throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
+      }
+  
+      const awsService = new AwsSqsService(this.configService, queueUrl);
+      await awsService.onModuleInit();
+  
+      while (true) {
+        const { data: users, error } = await this.db
+          .getClient()
+          .from('oriane_users')
+          .select('username')
+          .eq('is_watched', true)
+          .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`)
+          .range(offset, offset + limit - 1);
+  
+        if (error) {
+          throw new HttpException(
+            'Failed to fetch watched users',
+            HttpStatus.INTERNAL_SERVER_ERROR,
+          );
+        }
+  
+        if (!users || users.length === 0) {
+          break;
+        }
+  
+        const usernames = users.map((u) => u.username).filter(Boolean);
+        totalUsernames += usernames.length;
+  
+        const batchSize = 10;
+        for (let i = 0; i < usernames.length; i += batchSize) {
+          const batch = usernames.slice(i, i + batchSize);
+          const results = await Promise.all(
+            batch.map((username) =>
+              awsService.sendMessage({ username })
+                .then(() => true)
+                .catch((err) => {
+                  this.logger.error(`Failed to send message for ${username}: ${err.message}`);
+                  return false;
+                })
+            )
+          );
+          dispatchedUsernames += results.filter((sent) => sent).length;
+        }
+  
+        offset += limit;
+      }
+  
+      await this.updateWatchedContentTimestamp();
+  
+      return { total: totalUsernames, dispatched: dispatchedUsernames };
+    } catch (error) {
+      this.logger.error(`Error updating watched users content: ${error.message}`);
+      throw new HttpException(
+        'Failed to update watched users content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }  
+
+  async updateWatchedUsersContentByUsername(username: string): Promise<{
+    status: string,
+    message: string,
+  }> {
+    try {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      const { data: user, error: userError } = await this.db
+        .getClient()
+        .from('oriane_users')
+        .select('username')
+        .eq('username', username)
+        .single();
+
+      if (userError || !user) {
+        throw new HttpException(
+          `User not found: ${username}`,
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
+      const queueUrl = this.configService.get<string>('AWS_SQS_CONTENT_URL');
+      if (!queueUrl) {
+        throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
+      }
+
+      const awsService = new AwsSqsService(this.configService, queueUrl);
+      await awsService.onModuleInit();
+
+      await awsService.sendMessage({ username }).catch((err) => {
+        this.logger.error(`Failed to send message for ${username}: ${err.message}`);
+      });
+
+      return { status: 'success', message: `Content update triggered for ${username}` };
+    } catch (error) {
+      this.logger.error(`Error updating watched users content: ${error.message}`);
+      throw new HttpException(
+        `Failed to run update watched user content for ${username}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  async getContentProgress(): Promise<{ progress: number }> {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    const tomorrowStart = new Date(todayStart);
+    tomorrowStart.setDate(todayStart.getDate() + 1);
+
+    const { count: total, error: totalError } = await this.db
+      .getClient()
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true)
+      .eq('is_deactivated', false);
+
+    if (totalError) {
+      throw new HttpException('Error fetching total watched users', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    const { count: fetchedToday, error: todayError } = await this.db
+      .getClient()
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true)
+      .eq('is_deactivated', false)
+      .gte('last_fetched', todayStart.toISOString())
+      .lt('last_fetched', tomorrowStart.toISOString());
+
+    if (todayError) {
+      throw new HttpException('Error fetching today-fetched users', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    const progress = Math.round((fetchedToday / total) * 100 * 100) / 100;
+
+    return { progress };
+  }  
+
+  async extractAllFrames(): Promise<{ message: string }> {
+    try {
+      const supabase = this.db.getClient();
+      const { data, error } = await supabase
+        .from('insta_content')
+        .select('*')
+        .eq('is_deactivated', false)
+        .eq('is_extracted', false);
+        
+      if (error) {
+        throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+      }
+
+      const contentToExtract = data.map((c) => c.code);
+      
+      const queueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
+      if (!queueUrl) {
+        throw new Error('Missing AWS_SQS_FRAMES_URL in environment');
+      }
+
+      const awsService = new AwsSqsService(this.configService, queueUrl);
+      await awsService.onModuleInit();
+
+      await Promise.all(
+        contentToExtract.map((code) =>
+          awsService.sendMessage({ code }).catch((err) => {
+            this.logger.error(`Failed to send message for ${code}: ${err.message}`);
+          }),
+        ),
+      );
+
+      return { message: `Extraction started for ${contentToExtract.length} content` };
+    } catch (error) {
+      this.logger.error(`Error extracting all frames: ${error.message}`);
+      throw new HttpException('Error extracting all frames', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  async getExtractFramesProgress(): Promise<{ progress: number }> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_deactivated', false)
+      .eq('is_extracted', false);
+    
+    if (error) {
+      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    const total = data.length;
+    const extracted = data.filter((c) => c.is_extracted).length;
+
+    const progress = Math.round((extracted / total) * 100 * 100) / 100;
+
+    return { progress };
+  }
+
+  async getImageById(id: string): Promise<Buffer> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('image_url')
+      .eq('id', id)
+      .single();
+    
+    if (error) {
+      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    const url = data.image_url;
+    const response = await axios.get(url, { responseType: 'arraybuffer' });
+    return response.data;
+  }
+
+  async getVideoById(id: string): Promise<Buffer> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('video_url')
+      .eq('id', id)
+      .single();
+    
+    if (error) {
+      throw new HttpException('Error fetching content', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    const url = data.video_url;
+    const response = await axios.get(url, { responseType: 'arraybuffer' });
+    return response.data;
+  }
+  
+  async getImageByCode(code: string): Promise<Buffer> {
+    const awsService = new AwsS3Service(this.configService);
+    await awsService.onModuleInit();
+    return await awsService.downloadImageFromS3('instagram', code, 'jpg');
+  }
+
+  async getVideoByCode(code: string): Promise<Buffer> {
+    const awsService = new AwsS3Service(this.configService);
+    await awsService.onModuleInit();
+    return await awsService.downloadVideoFromS3('instagram', code, 'mp4');
+  }
+
 }
