@@ -10,6 +10,15 @@ export class FramesExtractorController {
   ) {}
 
   /*
+   * Checks if the given code has already been extracted.
+   * Returns true if is_extracted is true, false otherwise.
+   */
+  @Get('verify-extraction/:code')
+  async verifyExtractionByCode(@Param('code') code: string) {
+    return await this.framesExtractorService.verifyExtractionByCode(code);
+  }
+
+  /*
    * Sends a single message to SQS for the provided code.
    */
   @Get('run-extract-frames/code/:code')
