@@ -226,4 +226,55 @@ export class HandleSchedulerService {
       };
     }
   }
+
+  async refreshAllHandles(
+    batchSize = 500,
+    concurrentLimit = 10,
+    delayMs = 500,
+  ): Promise<void> {
+    let start = 0;
+    while (true) {
+      const { data: handlesBatch, error } = await this.supabase
+        .getClient()
+        .from('oriane_users')
+        .select('username')
+        .eq('is_deactivated', false)
+        .range(start, start + batchSize - 1);
+
+      if (error) {
+        this.logger.error('Failed to fetch handles:', error.message);
+        return;
+      }
+
+      if (!handlesBatch || handlesBatch.length === 0) {
+        this.logger.log('No more handles to process.');
+        break;
+      }
+
+      this.logger.log(`Processing batch of ${handlesBatch.length} handles...`);
+
+      for (let i = 0; i < handlesBatch.length; i += concurrentLimit) {
+        const batch = handlesBatch.slice(i, i + concurrentLimit);
+
+        await Promise.all(
+          batch.map(async (handle) => {
+            try {
+              const result = await this.processSingleUser(handle.username);
+              this.logger.log(result.message);
+            } catch (error) {
+              this.logger.error(
+                `Error processing ${handle.username}: ${error.message}`,
+              );
+            }
+          }),
+        );
+
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+
+      start += batchSize;
+    }
+
+    this.logger.log('All handles processed successfully.');
+  }
 }
