@@ -32,11 +32,11 @@ export class ContentController {
     );
   }
 
-  @Post('add-protected')
-  async addProtectedContent(
+  @Post('add-monitored-content')
+  async addMonitoredContent(
     @Body() body: { url: string; username: string; environment: string },
   ) {
-    return this.contentService.addProtectedContent(body.url, body.username);
+    return this.contentService.addMonitoredContent(body.url, body.username);
   }
 
   @Post('collect/:username')

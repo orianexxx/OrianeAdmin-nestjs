@@ -1,3 +1,5 @@
+import axios from 'axios';
+
 export async function retry<T>(
   fn: () => Promise<T>,
   maxRetries: number = 3,
@@ -19,4 +21,9 @@ export function cleanURL(url: string): string {
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function downloadBufferFromUrl(url: string): Promise<Buffer> {
+  const response = await axios.get(url, { responseType: 'arraybuffer' });
+  return Buffer.from(response.data);
 }

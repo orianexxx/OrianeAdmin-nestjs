@@ -16,11 +16,48 @@ export class FramesExtractorService {
   ) {}
 
   /*
+   * Verify if a given code has already been extracted.
+   * Returns true if is_extracted is true for the given code, false otherwise.
+   */
+  async verifyExtractionByCode(code: string): Promise<boolean> {
+    try {
+      const supabase = this.db.getClient();
+      const { data, error } = await supabase
+        .from('insta_content')
+        .select('is_extracted')
+        .eq('code', code)
+        .single();
+
+      if (error) {
+        this.logger.error(
+          `Error verifying extraction for code ${code}: ${error.message}`,
+        );
+        throw new HttpException(
+          'Error verifying extraction status',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      return data?.is_extracted === true;
+    } catch (error) {
+      this.logger.error(
+        `Exception during verification for code ${code}: ${error.message}`,
+      );
+      throw new HttpException(
+        'Error verifying extraction status',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /*
    * Extract frames by a single code.
    * This method sends a single message to SQS for the provided code.
    * The message payload includes: shortcode, platform, and frame_interval.
    */
-  async extractFramesByCode(code: string): Promise<{ message: string }> {
+  async extractFramesByCode(
+    code: string,
+  ): Promise<{ status: string; message: string }> {
     try {
       const queueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
       if (!queueUrl) {
@@ -34,7 +71,10 @@ export class FramesExtractorService {
         platform: 'instagram',
         frame_interval: FRAMES_PER_SECOND,
       });
-      return { message: `Extraction started for code: ${code}` };
+      return {
+        status: 'success',
+        message: `Extraction started for code: ${code}`,
+      };
     } catch (error) {
       this.logger.error(
         `Error extracting frames for code ${code}: ${error.message}`,
@@ -87,9 +127,11 @@ export class FramesExtractorService {
         offset += BATCH_SIZE;
       }
 
-      const queueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
+      const queueUrl = this.configService.get<string>(
+        'AWS_SQS_FRAMES_BULK_URL',
+      );
       if (!queueUrl) {
-        throw new Error('Missing AWS_SQS_FRAMES_URL in environment');
+        throw new Error('Missing AWS_SQS_FRAMES_BULK_URL in environment');
       }
       const awsService = new AwsSqsService(this.configService, queueUrl);
       await awsService.onModuleInit();
@@ -134,9 +176,11 @@ export class FramesExtractorService {
   async extractAllFrames(): Promise<{ message: string }> {
     try {
       const supabase = this.db.getClient();
-      const queueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
+      const queueUrl = this.configService.get<string>(
+        'AWS_SQS_FRAMES_BULK_URL',
+      );
       if (!queueUrl) {
-        throw new Error('Missing AWS_SQS_FRAMES_URL in environment');
+        throw new Error('Missing AWS_SQS_FRAMES_BULK_URL in environment');
       }
       const awsService = new AwsSqsService(this.configService, queueUrl);
       await awsService.onModuleInit();
@@ -278,6 +322,7 @@ export class FramesExtractorService {
 
       const progress =
         total > 0 ? Math.round((extracted / total) * 100 * 100) / 100 : 0;
+
       return { progress };
     } catch (error) {
       this.logger.error(

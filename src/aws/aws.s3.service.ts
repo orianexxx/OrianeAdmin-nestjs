@@ -145,4 +145,29 @@ export class AwsS3Service implements OnModuleInit {
       throw error;
     }
   }
+
+  /**
+   * Uploads a buffer to S3 with the given key and content type.
+   * Returns the S3 URL for the uploaded object.
+   */
+  async uploadBufferToS3(
+    buffer: Buffer,
+    key: string,
+    contentType: string,
+  ): Promise<string> {
+    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    if (!bucket) {
+      throw new Error('Missing AWS_S3_BUCKET configuration.');
+    }
+    const { PutObjectCommand } = await import('@aws-sdk/client-s3');
+    const command = new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Body: buffer,
+      ContentType: contentType,
+    });
+    await this.s3Client.send(command);
+    const region = this.configService.get<string>('AWS_REGION');
+    return `https://${bucket}.s3.${region}.amazonaws.com/${key}`;
+  }
 }

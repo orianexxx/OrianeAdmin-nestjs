@@ -199,4 +199,75 @@ export class AiJobsService {
       );
     }
   }
+
+  async getMonitoredVideosByUsernames(
+    offset: number,
+    limit: number,
+    search?: string,
+  ) {
+    const supabase = this.db.getClient();
+
+    let query = supabase
+      .from('insta_content')
+      .select('id, username, code, is_extracted')
+      .eq('is_monitored', true);
+
+    if (search) {
+      query = query.ilike('username', `%${search}%`);
+    }
+
+    query = query.range(offset, offset + limit - 1);
+
+    const { data: videosData, error: videosError } = await query;
+
+    if (videosError) {
+      throw new HttpException(
+        videosError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    const groupedVideos = Object.values(
+      videosData.reduce(
+        (acc, { id, username, code, is_extracted }) => {
+          if (!acc[username]) {
+            acc[username] = { id, username, video_codes: [] };
+          }
+          acc[username].video_codes.push({
+            code,
+            is_extracted,
+          });
+          return acc;
+        },
+        {} as Record<
+          string,
+          {
+            id: string;
+            username: string;
+            video_codes: {
+              code: string;
+              is_extracted: boolean;
+            }[];
+          }
+        >,
+      ),
+    );
+
+    const { count, error: countError } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_monitored', true);
+
+    if (countError) {
+      throw new HttpException(
+        countError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    return {
+      data: groupedVideos,
+      total: count ?? 0,
+    };
+  }
 }
