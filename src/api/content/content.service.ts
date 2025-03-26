@@ -7,6 +7,7 @@ import { SupabaseService } from '../../database/supabase.service';
 import { ContentCollectorService } from '../../tasks/collector/contentCollector.service';
 import { ContentSchedulerService } from '../../tasks/content/content-scheduler.service';
 import { HikerApiClientService } from '../../api/hiker-api-client/hikerApiClient.service';
+import { downloadBufferFromUrl } from '../../utils';
 
 @Injectable()
 export class ContentService {
@@ -139,7 +140,7 @@ export class ContentService {
     }
   }
 
-  async addProtectedContent(url: string, username: string): Promise<any> {
+  async addMonitoredContent(url: string, username: string): Promise<any> {
     const supabase = this.db.getClient();
 
     const { data: orianeUser, error: usersError } = await supabase
@@ -270,20 +271,42 @@ export class ContentService {
       return { message: `Content updated: ${username} added as protector.` };
     }
 
+    const downloadImageUrl = mediaOrAd?.image_versions2?.candidates?.[0]?.url;
+    const downloadVideoUrl = mediaOrAd?.video_versions?.[0]?.url;
+
+    const [imageBuffer, videoBuffer] = await Promise.all([
+      downloadBufferFromUrl(downloadImageUrl),
+      downloadBufferFromUrl(downloadVideoUrl),
+    ]);
+
+    const awsS3Service = new AwsS3Service(this.configService);
+    await awsS3Service.onModuleInit();
+
+    const imageKey = `instagram/${code}/image.jpg`;
+    const videoKey = `instagram/${code}/video.mp4`;
+
+    const [imageS3Url, videoS3Url] = await Promise.all([
+      awsS3Service.uploadBufferToS3(imageBuffer, imageKey, 'image/jpeg'),
+      awsS3Service.uploadBufferToS3(videoBuffer, videoKey, 'video/mp4'),
+    ]);
+
     const contentToSave = {
       user_id: mediaOrAd?.user?.pk || null,
       username: mediaOrAd?.user?.username || '',
       media_id: mediaId,
       caption: mediaOrAd?.caption?.text || '',
-      thumbnail_url: mediaOrAd?.image_versions2?.candidates?.[0]?.url || '',
+      image_url: imageS3Url,
+      video_url: videoS3Url,
       like_count: mediaOrAd?.like_count || 0,
       comment_count: mediaOrAd?.comment_count || 0,
       publish_date: new Date(mediaOrAd?.taken_at * 1000).toISOString(),
       updated_at: new Date().toISOString(),
-      video_url: mediaOrAd?.video_versions?.[0]?.url || null,
       reshare_count: mediaOrAd?.reshare_count || 0,
       ig_play_count: mediaOrAd?.ig_play_count || 0,
-      coauthor_producers: mediaOrAd?.coauthor_producers || [],
+      coauthor_producers:
+        mediaOrAd?.coauthor_producers?.map(
+          (e: { username: string }) => e?.username,
+        ) || [],
       status: mediaOrAd?.status || 'Active',
       code: mediaOrAd?.code || '',
       is_watched: false,
