@@ -1,0 +1,337 @@
+import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { AwsSqsService } from '../../aws/aws.sqs.service';
+import { SupabaseService } from '../../database/supabase.service';
+
+const FRAMES_PER_SECOND = 1;
+const BATCH_SIZE = 1000;
+
+@Injectable()
+export class FramesExtractorService {
+  private readonly logger = new Logger(FramesExtractorService.name);
+
+  constructor(
+    private readonly db: SupabaseService,
+    private readonly configService: ConfigService,
+  ) {}
+
+  /*
+   * Verify if a given code has already been extracted.
+   * Returns true if is_extracted is true for the given code, false otherwise.
+   */
+  async verifyExtractionByCode(code: string): Promise<boolean> {
+    try {
+      const supabase = this.db.getClient();
+      const { data, error } = await supabase
+        .from('insta_content')
+        .select('is_extracted')
+        .eq('code', code)
+        .single();
+
+      if (error) {
+        this.logger.error(
+          `Error verifying extraction for code ${code}: ${error.message}`,
+        );
+        throw new HttpException(
+          'Error verifying extraction status',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      return data?.is_extracted === true;
+    } catch (error) {
+      this.logger.error(
+        `Exception during verification for code ${code}: ${error.message}`,
+      );
+      throw new HttpException(
+        'Error verifying extraction status',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /*
+   * Extract frames by a single code.
+   * This method sends a single message to SQS for the provided code.
+   * The message payload includes: shortcode, platform, and frame_interval.
+   */
+  async extractFramesByCode(
+    code: string,
+  ): Promise<{ status: string; message: string }> {
+    try {
+      const queueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
+      if (!queueUrl) {
+        throw new Error('Missing AWS_SQS_FRAMES_URL in environment');
+      }
+      const awsService = new AwsSqsService(this.configService, queueUrl);
+      await awsService.onModuleInit();
+
+      await awsService.sendMessage({
+        shortcode: code,
+        platform: 'instagram',
+        frame_interval: FRAMES_PER_SECOND,
+      });
+      return {
+        status: 'success',
+        message: `Extraction started for code: ${code}`,
+      };
+    } catch (error) {
+      this.logger.error(
+        `Error extracting frames for code ${code}: ${error.message}`,
+      );
+      throw new HttpException(
+        'Error extracting frames by code',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /*
+   * Extract frames by published date.
+   * Retrieves all insta_content rows where:
+   *   - is_watched is true,
+   *   - is_extracted is false,
+   *   - publish_date is greater than the provided published_date.
+   * All matching rows are fetched in batches, and each row's shortcode is sent as a message
+   * to the SQS queue with the platform and frame_interval parameters.
+   */
+  async extractFramesByPublishedDate(
+    published_date: string,
+  ): Promise<{ message: string }> {
+    try {
+      const supabase = this.db.getClient();
+      const codes: string[] = [];
+      let offset = 0;
+      while (true) {
+        const { data, error } = await supabase
+          .from('insta_content')
+          .select('code')
+          .eq('is_watched', true)
+          .eq('is_extracted', false)
+          .gt('publish_date', published_date)
+          .range(offset, offset + BATCH_SIZE - 1);
+
+        if (error) {
+          throw new HttpException(
+            'Error fetching content',
+            HttpStatus.INTERNAL_SERVER_ERROR,
+          );
+        }
+
+        codes.push(...data.map((c) => c.code));
+
+        if (data.length < BATCH_SIZE) {
+          break;
+        }
+
+        offset += BATCH_SIZE;
+      }
+
+      const queueUrl = this.configService.get<string>(
+        'AWS_SQS_FRAMES_BULK_URL',
+      );
+      if (!queueUrl) {
+        throw new Error('Missing AWS_SQS_FRAMES_BULK_URL in environment');
+      }
+      const awsService = new AwsSqsService(this.configService, queueUrl);
+      await awsService.onModuleInit();
+
+      await Promise.all(
+        codes.map((code) =>
+          awsService
+            .sendMessage({
+              shortcode: code,
+              platform: 'instagram',
+              frame_interval: FRAMES_PER_SECOND,
+            })
+            .catch((err) => {
+              this.logger.error(
+                `Failed to send message for ${code}: ${err.message}`,
+              );
+            }),
+        ),
+      );
+
+      return {
+        message: `Extraction started for ${codes.length} content(s) published after ${published_date}`,
+      };
+    } catch (error) {
+      this.logger.error(
+        `Error extracting frames by published date: ${error.message}`,
+      );
+      throw new HttpException(
+        'Error extracting frames by published date',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /*
+   * Extract all frames.
+   * Retrieves all insta_content rows where:
+   *   - is_extracted is false.
+   * Rows are fetched in batches and processed immediately to avoid memory overload.
+   * Each row's shortcode is sent as a message to the SQS queue with the platform and frame_interval parameters.
+   */
+  async extractAllFrames(): Promise<{ message: string }> {
+    try {
+      const supabase = this.db.getClient();
+      const queueUrl = this.configService.get<string>(
+        'AWS_SQS_FRAMES_BULK_URL',
+      );
+      if (!queueUrl) {
+        throw new Error('Missing AWS_SQS_FRAMES_BULK_URL in environment');
+      }
+      const awsService = new AwsSqsService(this.configService, queueUrl);
+      await awsService.onModuleInit();
+
+      let totalMessagesSent = 0;
+      let offset = 0;
+      while (true) {
+        const { data, error } = await supabase
+          .from('insta_content')
+          .select('code')
+          .eq('is_extracted', false)
+          .range(offset, offset + BATCH_SIZE - 1);
+
+        if (error) {
+          throw new HttpException(
+            'Error fetching content',
+            HttpStatus.INTERNAL_SERVER_ERROR,
+          );
+        }
+
+        if (data.length === 0) {
+          break;
+        }
+
+        await Promise.all(
+          data.map((row) =>
+            awsService
+              .sendMessage({
+                shortcode: row.code,
+                platform: 'instagram',
+                frame_interval: FRAMES_PER_SECOND,
+              })
+              .catch((err) => {
+                this.logger.error(
+                  `Failed to send message for ${row.code}: ${err.message}`,
+                );
+              }),
+          ),
+        );
+
+        totalMessagesSent += data.length;
+        if (data.length < BATCH_SIZE) {
+          break;
+        }
+
+        offset += BATCH_SIZE;
+      }
+
+      return {
+        message: `Extraction started for ${totalMessagesSent} content(s)`,
+      };
+    } catch (error) {
+      this.logger.error(`Error extracting all frames: ${error.message}`);
+      throw new HttpException(
+        'Error extracting all frames',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /*
+   * Get overall extraction progress.
+   * Calculates the percentage (rounded to two decimals) of insta_content rows that have been extracted.
+   */
+  async getExtractAllFramesProgress(): Promise<{ progress: number }> {
+    try {
+      const supabase = this.db.getClient();
+      const { count: total, error: totalError } = await supabase
+        .from('insta_content')
+        .select('id', { count: 'exact', head: true });
+      if (totalError) {
+        throw new HttpException(
+          'Error fetching total content',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      const { count: extracted, error: extractedError } = await supabase
+        .from('insta_content')
+        .select('id', { count: 'exact', head: true })
+        .eq('is_extracted', true);
+      if (extractedError) {
+        throw new HttpException(
+          'Error fetching extracted content',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      const progress =
+        total > 0 ? Math.round((extracted / total) * 100 * 100) / 100 : 0;
+      return { progress };
+    } catch (error) {
+      this.logger.error(
+        `Error getting overall extraction progress: ${error.message}`,
+      );
+      throw new HttpException(
+        'Error getting overall extraction progress',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /*
+   * Get extraction progress by published date.
+   * Calculates the percentage (rounded to two decimals) of insta_content rows where:
+   *   - is_watched is true,
+   *   - publish_date is greater than the provided published_date,
+   * which have is_extracted set to true.
+   */
+  async getExtractFramesByPublishedDateProgress(
+    published_date: string,
+  ): Promise<{ progress: number }> {
+    try {
+      const supabase = this.db.getClient();
+      const { count: total, error: totalError } = await supabase
+        .from('insta_content')
+        .select('id', { count: 'exact', head: true })
+        .eq('is_watched', true)
+        .gt('publish_date', published_date);
+      if (totalError) {
+        throw new HttpException(
+          'Error fetching total content',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      const { count: extracted, error: extractedError } = await supabase
+        .from('insta_content')
+        .select('id', { count: 'exact', head: true })
+        .eq('is_watched', true)
+        .gt('publish_date', published_date)
+        .eq('is_extracted', true);
+      if (extractedError) {
+        throw new HttpException(
+          'Error fetching extracted content',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      const progress =
+        total > 0 ? Math.round((extracted / total) * 100 * 100) / 100 : 0;
+
+      return { progress };
+    } catch (error) {
+      this.logger.error(
+        `Error getting progress by published date: ${error.message}`,
+      );
+      throw new HttpException(
+        'Error getting extraction progress by published date',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+}

@@ -467,7 +467,7 @@ export class HandlesService {
     let query = this.supabase
       .getClient()
       .from(table)
-      .select('id, username, code');
+      .select('id, username, code, is_extracted');
 
     if (search) {
       query = query.ilike('username', `%${search}%`);

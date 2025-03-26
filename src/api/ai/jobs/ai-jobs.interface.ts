@@ -19,7 +19,14 @@ export interface AiJob {
   state: AiJobState;
 }
 
-export type AiJobState = 'STARTING' | 'EXTRACTING' | 'ANALYZING' | 'FINISHED' | 'FAILED' | 'PAUSED' | 'CANCELLED';
+export type AiJobState =
+  | 'STARTING'
+  | 'EXTRACTING'
+  | 'ANALYZING'
+  | 'FINISHED'
+  | 'FAILED'
+  | 'PAUSED'
+  | 'CANCELLED';
 
 export type AiJobs = AiJob[];
 

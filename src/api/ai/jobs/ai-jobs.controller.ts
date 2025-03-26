@@ -9,6 +9,7 @@ import {
   Query,
   ParseIntPipe,
 } from '@nestjs/common';
+import { ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { AiJobsService } from './ai-jobs.service';
 import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
 
@@ -25,16 +26,50 @@ export class AiJobsController {
     return this.aiJobsService.getAiJobs(offset, limit, search);
   }
 
-  @Get(':id')
-  async getAiJob(@Param('id') id: string): Promise<AiJob> {
-    return this.aiJobsService.getAiJob(id);
-  }
-
   @Get('watched-videos-stats/:shortcode')
   async getWatchedVideosStatsByShortcode(
     @Param('shortcode') shortcode: string,
-  ): Promise<{ published_at: Date; watched_videos: number; extracted: number }> {
+  ): Promise<{
+    published_at: Date;
+    watched_videos: number;
+    extracted: number;
+  }> {
     return this.aiJobsService.getWatchedVideosStatsByShortcode(shortcode);
+  }
+
+  @Get('monitored-videos-by-usernames')
+  @ApiOperation({ summary: 'Get video codes by usernames' })
+  @ApiResponse({
+    status: 200,
+    description: 'Handles with video counts retrieved successfully.',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async getMonitoredVideosByUsernames(
+    @Query('offset') offset: string,
+    @Query('limit') limit: string,
+    @Query('search') search?: string,
+  ): Promise<{
+    data: {
+      username: string;
+      video_codes: {
+        code: string;
+        is_extracted: boolean;
+      }[];
+    }[];
+    total: number;
+  }> {
+    const parsedOffset = parseInt(offset, 10) || 0;
+    const parsedLimit = parseInt(limit, 10) || 500;
+    return this.aiJobsService.getMonitoredVideosByUsernames(
+      parsedOffset,
+      parsedLimit,
+      search,
+    );
+  }
+
+  @Get(':id')
+  async getAiJob(@Param('id') id: string): Promise<AiJob> {
+    return this.aiJobsService.getAiJob(id);
   }
 
   @Post()

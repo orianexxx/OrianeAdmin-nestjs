@@ -72,7 +72,7 @@ export class AiJobsService {
           ...job,
           state: 'STARTING',
           current_extracted_videos: 0,
-          analyzed_videos: 0
+          analyzed_videos: 0,
         })
         .select()
         .single();
@@ -87,7 +87,7 @@ export class AiJobsService {
       };
 
       await this.awsService.sendMessage(messageBody);
-      
+
       return data;
     } catch (error) {
       console.error(
@@ -102,9 +102,7 @@ export class AiJobsService {
       if (res.error) {
         console.error('Error updating FAILED job state:', res.error.message);
       }
-      throw new Error(
-        `Failed to process job: ${error.message}`,
-      );
+      throw new Error(`Failed to process job: ${error.message}`);
     }
   }
 
@@ -134,7 +132,7 @@ export class AiJobsService {
   }> {
     try {
       const supabase = this.db.getClient();
-      
+
       // First get the creation date of the monitored shortcode
       const { data: shortcodeData, error: shortcodeError } = await supabase
         .from('insta_content')
@@ -154,13 +152,14 @@ export class AiJobsService {
         throw new NotFoundException(`Shortcode ${shortcode} not found`);
       }
 
+      const isoPublishDate = new Date(shortcodeData.publish_date).toISOString();
+
       // Get total count of watched videos after the shortcode creation date
       const { count: totalCount, error: countError } = await supabase
         .from('insta_content')
         .select('*', { count: 'exact', head: true })
         .eq('is_watched', true)
-        .eq('is_deactivated', false)
-        .gte('publish_date', shortcodeData.publish_date);
+        .gte('publish_date', isoPublishDate);
 
       if (countError) {
         throw new HttpException(
@@ -174,8 +173,7 @@ export class AiJobsService {
         .from('insta_content')
         .select('*', { count: 'exact', head: true })
         .eq('is_watched', true)
-        .eq('is_deactivated', false)
-        .gte('publish_date', shortcodeData.publish_date)
+        .gte('publish_date', isoPublishDate)
         .eq('is_extracted', true);
 
       if (extractedError) {
@@ -188,7 +186,7 @@ export class AiJobsService {
       return {
         published_at: shortcodeData.publish_date,
         watched_videos: totalCount ?? 0,
-        extracted: extractedCount ?? 0
+        extracted: extractedCount ?? 0,
       };
     } catch (error) {
       console.error(error);
@@ -202,19 +200,74 @@ export class AiJobsService {
     }
   }
 
-  // async getImageById(id: string): Promise<string> {
-  //   const supabase = this.db.getClient();
+  async getMonitoredVideosByUsernames(
+    offset: number,
+    limit: number,
+    search?: string,
+  ) {
+    const supabase = this.db.getClient();
 
-  //   // 1. get video_url from insta_content
-  //   const { data: videoData, error: videoError } = await supabase
-  //     .from('insta_content')
-  //     .select('video_url')
-  //     .eq('id', id)
-  //     .single();
-      
-  //   // 2. download video_url from aws
-  //   const img = await this.awsService.downloadVideo(videoData.video_url);
+    let query = supabase
+      .from('insta_content')
+      .select('id, username, code, is_extracted')
+      .eq('is_monitored', true);
 
-  // }
-  
+    if (search) {
+      query = query.ilike('username', `%${search}%`);
+    }
+
+    query = query.range(offset, offset + limit - 1);
+
+    const { data: videosData, error: videosError } = await query;
+
+    if (videosError) {
+      throw new HttpException(
+        videosError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    const groupedVideos = Object.values(
+      videosData.reduce(
+        (acc, { id, username, code, is_extracted }) => {
+          if (!acc[username]) {
+            acc[username] = { id, username, video_codes: [] };
+          }
+          acc[username].video_codes.push({
+            code,
+            is_extracted,
+          });
+          return acc;
+        },
+        {} as Record<
+          string,
+          {
+            id: string;
+            username: string;
+            video_codes: {
+              code: string;
+              is_extracted: boolean;
+            }[];
+          }
+        >,
+      ),
+    );
+
+    const { count, error: countError } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_monitored', true);
+
+    if (countError) {
+      throw new HttpException(
+        countError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    return {
+      data: groupedVideos,
+      total: count ?? 0,
+    };
+  }
 }

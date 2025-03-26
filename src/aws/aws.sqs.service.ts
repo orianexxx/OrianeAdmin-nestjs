@@ -1,6 +1,11 @@
 import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SQSClient, SendMessageCommand, ReceiveMessageCommand, DeleteMessageCommand } from '@aws-sdk/client-sqs';
+import {
+  SQSClient,
+  SendMessageCommand,
+  ReceiveMessageCommand,
+  DeleteMessageCommand,
+} from '@aws-sdk/client-sqs';
 
 @Injectable()
 export class AwsSqsService implements OnModuleInit {
@@ -8,17 +13,24 @@ export class AwsSqsService implements OnModuleInit {
   private queueUrl: string;
   private readonly logger = new Logger(AwsSqsService.name);
 
-  constructor(private configService: ConfigService, queueUrl: string) {
+  constructor(
+    private configService: ConfigService,
+    queueUrl: string,
+  ) {
     this.queueUrl = queueUrl;
   }
 
   async onModuleInit() {
     const region = this.configService.get<string>('AWS_REGION');
     const accessKeyId = this.configService.get<string>('AWS_ACCESS_KEY_ID');
-    const secretAccessKey = this.configService.get<string>('AWS_SECRET_ACCESS_KEY');
+    const secretAccessKey = this.configService.get<string>(
+      'AWS_SECRET_ACCESS_KEY',
+    );
 
     if (!region || !accessKeyId || !secretAccessKey) {
-      throw new Error('Missing required AWS configuration. Please check your environment variables.');
+      throw new Error(
+        'Missing required AWS configuration. Please check your environment variables.',
+      );
     }
 
     this.sqsClient = new SQSClient({
@@ -73,4 +85,4 @@ export class AwsSqsService implements OnModuleInit {
       throw error;
     }
   }
-} 
+}
