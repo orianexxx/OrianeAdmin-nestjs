@@ -25,6 +25,8 @@ import { WatchedContentController } from '../api/content/watched/watched.control
 import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.service';
 import { ContentService } from 'src/api/content/content.service';
 import { ContentController } from 'src/api/content/content.controller';
+import { FramesExtractorService } from 'src/api/frames-extractor/frames.service';
+import { FramesExtractorController } from 'src/api/frames-extractor/frames.controller';
 import { ContentCollectorTestService } from './collector/contentCollectorTest.service';
 import { ContentCollectorTestController } from './collector/contentCollectorTest.controller';
 
@@ -53,6 +55,7 @@ import { ContentCollectorTestController } from './collector/contentCollectorTest
     ContentSchedulerService,
     ContentCollectorService,
     ContentCollectorTestService,
+    FramesExtractorService,
     WatchedContentService,
     ProtectedContentService,
   ],
@@ -64,6 +67,7 @@ import { ContentCollectorTestController } from './collector/contentCollectorTest
     ContentCollectorController,
     ContentCollectorTestController,
     ContentController,
+    FramesExtractorController,
     ProtectedContentController,
     WatchedContentController,
   ],

@@ -14,10 +14,14 @@ export class AwsS3Service implements OnModuleInit {
   async onModuleInit() {
     const region = this.configService.get<string>('AWS_REGION');
     const accessKeyId = this.configService.get<string>('AWS_ACCESS_KEY_ID');
-    const secretAccessKey = this.configService.get<string>('AWS_SECRET_ACCESS_KEY');
+    const secretAccessKey = this.configService.get<string>(
+      'AWS_SECRET_ACCESS_KEY',
+    );
 
     if (!region || !accessKeyId || !secretAccessKey) {
-      throw new Error('Missing required AWS configuration. Please check your environment variables.');
+      throw new Error(
+        'Missing required AWS configuration. Please check your environment variables.',
+      );
     }
 
     this.s3Client = new S3Client({
@@ -46,13 +50,17 @@ export class AwsS3Service implements OnModuleInit {
    * Downloads a video from S3.
    *
    * S3 key pattern: <platform>/<code>/video.<extension>
-   * 
+   *
    * @param platform - The platform (e.g., 'instagram', 'tiktok').
    * @param code - The code (or shortcode) identifier.
    * @param extension - The video extension (default is 'mp4').
    * @returns A Promise resolving with the video as a Buffer.
    */
-  async downloadVideoFromS3(platform: string, code: string, extension: string = 'mp4'): Promise<Buffer> {
+  async downloadVideoFromS3(
+    platform: string,
+    code: string,
+    extension: string = 'mp4',
+  ): Promise<Buffer> {
     const key = `${platform}/${code}/video.${extension}`;
     const bucket = this.configService.get<string>('AWS_S3_BUCKET');
     if (!bucket) {
@@ -77,13 +85,17 @@ export class AwsS3Service implements OnModuleInit {
    * Downloads an image from S3.
    *
    * S3 key pattern: <platform>/<code>/image.<extension>
-   * 
+   *
    * @param platform - The platform (e.g., 'instagram', 'tiktok').
    * @param code - The code (or shortcode) identifier.
    * @param extension - The image extension (default is 'jpg').
    * @returns A Promise resolving with the image as a Buffer.
    */
-  async downloadImageFromS3(platform: string, code: string, extension: string = 'jpg'): Promise<Buffer> {
+  async downloadImageFromS3(
+    platform: string,
+    code: string,
+    extension: string = 'jpg',
+  ): Promise<Buffer> {
     const key = `${platform}/${code}/image.${extension}`;
     const bucket = this.configService.get<string>('AWS_S3_BUCKET');
     if (!bucket) {
@@ -110,7 +122,10 @@ export class AwsS3Service implements OnModuleInit {
    * @param expiresIn - Expiration time in seconds (default is 3600).
    * @returns A Promise resolving with the pre-signed URL.
    */
-  async getSignedUrlForKey(key: string, expiresIn: number = 3600): Promise<string> {
+  async getSignedUrlForKey(
+    key: string,
+    expiresIn: number = 3600,
+  ): Promise<string> {
     const bucket = this.configService.get<string>('AWS_S3_BUCKET');
     if (!bucket) {
       throw new Error('Missing AWS_S3_BUCKET configuration.');
@@ -120,7 +135,9 @@ export class AwsS3Service implements OnModuleInit {
         Bucket: bucket,
         Key: key,
       });
-      const signedUrl = await getSignedUrl(this.s3Client, command, { expiresIn });
+      const signedUrl = await getSignedUrl(this.s3Client, command, {
+        expiresIn,
+      });
       this.logger.log(`Generated signed URL for key: ${key}`);
       return signedUrl;
     } catch (error) {

@@ -22,7 +22,7 @@ export class AiJobsService {
   ): Promise<{ data: AiJobs; total: number }> {
     let query = this.db
       .getClient()
-      .from('ai_jobs_2')
+      .from('ai_jobs')
       .select('*', { count: 'estimated' })
       .order('created_at', { ascending: false });
     if (search) {
@@ -152,13 +152,14 @@ export class AiJobsService {
         throw new NotFoundException(`Shortcode ${shortcode} not found`);
       }
 
+      const isoPublishDate = new Date(shortcodeData.publish_date).toISOString();
+
       // Get total count of watched videos after the shortcode creation date
       const { count: totalCount, error: countError } = await supabase
         .from('insta_content')
         .select('*', { count: 'exact', head: true })
         .eq('is_watched', true)
-        .eq('is_deactivated', false)
-        .gte('publish_date', shortcodeData.publish_date);
+        .gte('publish_date', isoPublishDate);
 
       if (countError) {
         throw new HttpException(
@@ -172,8 +173,7 @@ export class AiJobsService {
         .from('insta_content')
         .select('*', { count: 'exact', head: true })
         .eq('is_watched', true)
-        .eq('is_deactivated', false)
-        .gte('publish_date', shortcodeData.publish_date)
+        .gte('publish_date', isoPublishDate)
         .eq('is_extracted', true);
 
       if (extractedError) {
@@ -199,19 +199,4 @@ export class AiJobsService {
       );
     }
   }
-
-  // async getImageById(id: string): Promise<string> {
-  //   const supabase = this.db.getClient();
-
-  //   // 1. get video_url from insta_content
-  //   const { data: videoData, error: videoError } = await supabase
-  //     .from('insta_content')
-  //     .select('video_url')
-  //     .eq('id', id)
-  //     .single();
-
-  //   // 2. download video_url from aws
-  //   const img = await this.awsService.downloadVideo(videoData.video_url);
-
-  // }
 }
