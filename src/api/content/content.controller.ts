@@ -101,21 +101,6 @@ export class ContentController {
     );
   }
 
-  @Get('run-extract-frames/all')
-  async extractAllFrames() {
-    return await this.contentService.extractAllFrames();
-  }
-
-  @Get('run-extract-frames/all/progress')
-  async extractFramesProgress() {
-    return await this.contentService.getExtractAllFramesProgress();
-  }
-
-  // @Get('run-extract-frames/:code')
-  // async extractAllFramesByCode(@Param('code') code: string) {
-  //   return await this.contentService.extractFramesByCode(code);
-  // }
-
   @Get('get-image/buffer/:id_code')
   async getPortraitImage(@Param('id_code') id_code: string) {
     if (id_code.length > 22) {

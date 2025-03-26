@@ -1,0 +1,64 @@
+import { Controller, Get, Logger, Param } from '@nestjs/common';
+import { FramesExtractorService } from './frames.service';
+
+@Controller('video-frames')
+export class FramesExtractorController {
+  private readonly logger = new Logger(FramesExtractorController.name);
+
+  constructor(
+    private readonly framesExtractorService: FramesExtractorService,
+  ) {}
+
+  /*
+   * Sends a single message to SQS for the provided code.
+   */
+  @Get('run-extract-frames/code/:code')
+  async extractFramesByCode(@Param('code') code: string) {
+    return await this.framesExtractorService.extractFramesByCode(code);
+  }
+
+  /*
+   * Retrieves all insta_content rows that are watched, not yet extracted, and
+   * with publish_date greater than the provided date.
+   * Sends each shortcode to the SQS queue.
+   */
+  @Get('run-extract-frames/date/:published_date')
+  async extractFramesByPublishedDate(
+    @Param('published_date') published_date: string,
+  ) {
+    return await this.framesExtractorService.extractFramesByPublishedDate(
+      published_date,
+    );
+  }
+
+  /*
+   * Returns the extraction progress (percentage rounded to two decimals) for insta_content rows
+   * where is_watched is true and publish_date is greater than the provided date,
+   * based on the ones where is_extracted is true.
+   */
+  @Get('run-extract-frames/date/:published_date/progress')
+  async getExtractFramesByPublishedDateProgress(
+    @Param('published_date') published_date: string,
+  ) {
+    return await this.framesExtractorService.getExtractFramesByPublishedDateProgress(
+      published_date,
+    );
+  }
+
+  /*
+   * Sends extraction jobs for all insta_content rows that are not extracted.
+   */
+  @Get('run-extract-frames/all')
+  async extractAllFrames() {
+    return await this.framesExtractorService.extractAllFrames();
+  }
+
+  /*
+   * Returns the overall extraction progress: the percentage (rounded to two decimals)
+   * of non-deactivated insta_content rows that have been extracted.
+   */
+  @Get('run-extract-frames/all/progress')
+  async getExtractAllFramesProgress() {
+    return await this.framesExtractorService.getExtractAllFramesProgress();
+  }
+}
