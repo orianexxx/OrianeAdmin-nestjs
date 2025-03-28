@@ -22,7 +22,7 @@ export class AiResultsService {
       .select(
         `
         *,
-        monitoredContent: insta_content!inner (
+        monitoredContent:insta_content!ai_results_monitored_video_fkey (
           image_url,
           code,
           caption,
@@ -30,7 +30,7 @@ export class AiResultsService {
           coauthor_producers,
           monitored_by
         ),
-        watchedContent: insta_content!inner (
+        watchedContent:insta_content!ai_results_watched_video_fkey (
           image_url,
           code,
           caption,
@@ -38,7 +38,7 @@ export class AiResultsService {
           coauthor_producers,
           monitored_by
         )
-      `,
+        `,
         { count: 'exact' },
       )
       .order('created_at', { ascending: false });
@@ -86,7 +86,7 @@ export class AiResultsService {
       .select(
         `
         *,
-        monitoredContent: insta_content!inner (
+        monitoredContent:insta_content!ai_results_monitored_video_fkey (
           image_url,
           code,
           caption,
@@ -94,7 +94,7 @@ export class AiResultsService {
           coauthor_producers,
           monitored_by
         ),
-        watchedContent: insta_content!inner (
+        watchedContent:insta_content!ai_results_watched_video_fkey (
           image_url,
           code,
           caption,
@@ -102,7 +102,7 @@ export class AiResultsService {
           coauthor_producers,
           monitored_by
         )
-      `,
+        `,
         { count: 'exact' },
       )
       .gte('similarity', 75)
