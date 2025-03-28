@@ -105,7 +105,7 @@ export class AiResultsService {
         `,
         { count: 'exact' },
       )
-      .gte('similarity', 75)
+      .gte('max_similarity', 0.75)
       .order('created_at', { ascending: false });
 
     if (search) {
