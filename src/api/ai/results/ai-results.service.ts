@@ -6,8 +6,6 @@ import {
 } from '@nestjs/common';
 import { SupabaseService } from '../../../database/supabase.service';
 import type { AiResult, AiResultPost, AiResults } from './ai-results.interface';
-import { readFileSync } from 'fs';
-import * as path from 'path';
 
 @Injectable()
 export class AiResultsService {
@@ -21,11 +19,26 @@ export class AiResultsService {
     let query = this.db
       .getClient()
       .from('ai_results')
-      .select('*', { count: 'estimated' })
+      .select(
+        `
+      *,
+      insta_content (
+        image_url,
+        code,
+        caption,
+        username,
+        coauthor_producers,
+        monitored_by
+      )
+    `,
+        { count: 'exact' },
+      )
       .order('created_at', { ascending: false });
 
     if (search) {
-      query = query.ilike('name', `%${search}%`);
+      query = query.or(
+        `insta_content.code.ilike.%${search}%,insta_content.caption.ilike.%${search}%,insta_content.username.ilike.%${search}%,insta_content.monitored_by.ilike.%${search}%`,
+      );
     }
 
     const { count, error: countError } = await query;
@@ -60,12 +73,27 @@ export class AiResultsService {
     let query = this.db
       .getClient()
       .from('ai_results')
-      .select('*', { count: 'estimated' })
+      .select(
+        `
+      *,
+      insta_content (
+        image_url,
+        code,
+        caption,
+        username,
+        coauthor_producers,
+        monitored_by
+      )
+    `,
+        { count: 'exact' },
+      )
       .gte('similarity', 75)
       .order('created_at', { ascending: false });
 
     if (search) {
-      query = query.ilike('name', `%${search}%`);
+      query = query.or(
+        `insta_content.code.ilike.%${search}%,insta_content.caption.ilike.%${search}%,insta_content.username.ilike.%${search}%,insta_content.monitored_by.ilike.%${search}%`,
+      );
     }
 
     const { count, error: countError } = await query;
@@ -91,82 +119,6 @@ export class AiResultsService {
 
     return { data, total: count ?? 0 };
   }
-
-  async fakeAIResults(
-    offset: number,
-    limit: number,
-    search?: string,
-  ): Promise<{ data: any[]; total: number }> {
-    try {
-      const filePath = path.join(__dirname, 'fake-ai-results.json');
-      const rawData = readFileSync(filePath, 'utf8');
-      let results: any[] = JSON.parse(rawData);
-
-      if (search) {
-        results = results.filter((item) =>
-          item.name.toLowerCase().includes(search.toLowerCase()),
-        );
-      }
-
-      results.sort(
-        (a, b) =>
-          new Date(b.uploadDate).getTime() - new Date(a.uploadDate).getTime(),
-      );
-
-      const total = results.length;
-
-      const paginatedResults = results.slice(offset, offset + limit);
-
-      return { data: paginatedResults, total };
-    } catch (error) {
-      console.error('Error reading fake AI results JSON:', error);
-      throw new Error('Failed to load fake AI results');
-    }
-  }
-
-  async fakeAIMatches(
-    offset: number,
-    limit: number,
-    search?: string,
-  ): Promise<{ data: any[]; total: number }> {
-    try {
-      const filePath = path.join(__dirname, 'fake-ai-results.json');
-      const rawData = readFileSync(filePath, 'utf8');
-      let results: any[] = JSON.parse(rawData);
-
-      // Filtrado por búsqueda en el campo name si se proporciona 'search'
-      if (search) {
-        results = results.filter((item) =>
-          item.name.toLowerCase().includes(search.toLowerCase()),
-        );
-      }
-
-      // Filtrado por similarity según el campo 'expected'
-      results = results.filter((item) => {
-        if (item.expected === 'Match') {
-          return item.similarity > 75;
-        } else if (item.expected === 'Kind of matches') {
-          return item.similarity >= 50 && item.similarity <= 75;
-        }
-        return true;
-      });
-
-      // Ordenar por uploadDate de forma descendente
-      results.sort(
-        (a, b) =>
-          new Date(b.uploadDate).getTime() - new Date(a.uploadDate).getTime(),
-      );
-
-      const total = results.length;
-      const paginatedResults = results.slice(offset, offset + limit);
-
-      return { data: paginatedResults, total };
-    } catch (error) {
-      console.error('Error reading fake AI results JSON:', error);
-      throw new Error('Failed to load fake AI results');
-    }
-  }
-
   async getAiResult(id: string): Promise<AiResult | null> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
