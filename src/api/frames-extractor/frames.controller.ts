@@ -47,7 +47,7 @@ export class FramesExtractorController {
    */
   @Get('run-extract-frames/date/:published_date/progress')
   async getExtractFramesByPublishedDateProgress(
-    @Param('published_date') published_date: string,
+    @Param('published_date') published_date: Date,
   ) {
     return await this.framesExtractorService.getExtractFramesByPublishedDateProgress(
       published_date,
