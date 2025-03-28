@@ -21,23 +21,33 @@ export class AiResultsService {
       .from('ai_results')
       .select(
         `
-      *,
-      insta_content (
-        image_url,
-        code,
-        caption,
-        username,
-        coauthor_producers,
-        monitored_by
-      )
-    `,
+        *,
+        monitoredContent:insta_content!inner(code)=monitored_video (
+          image_url,
+          code,
+          caption,
+          username,
+          coauthor_producers,
+          monitored_by
+        ),
+        watchedContent:insta_content!inner(code)=watched_video (
+          image_url,
+          code,
+          caption,
+          username,
+          coauthor_producers,
+          monitored_by
+        )
+      `,
         { count: 'exact' },
       )
       .order('created_at', { ascending: false });
 
     if (search) {
+      // Aquí puedes buscar en los datos de la unión "monitoredContent"
+      // (puedes agregar condiciones para watchedContent si es necesario)
       query = query.or(
-        `insta_content.code.ilike.%${search}%,insta_content.caption.ilike.%${search}%,insta_content.username.ilike.%${search}%,insta_content.monitored_by.ilike.%${search}%`,
+        `monitoredContent.code.ilike.%${search}%,monitoredContent.caption.ilike.%${search}%,monitoredContent.username.ilike.%${search}%,monitoredContent.monitored_by.ilike.%${search}%`,
       );
     }
 
@@ -75,16 +85,24 @@ export class AiResultsService {
       .from('ai_results')
       .select(
         `
-      *,
-      insta_content (
-        image_url,
-        code,
-        caption,
-        username,
-        coauthor_producers,
-        monitored_by
-      )
-    `,
+        *,
+        monitoredContent:insta_content!inner(code)=monitored_video (
+          image_url,
+          code,
+          caption,
+          username,
+          coauthor_producers,
+          monitored_by
+        ),
+        watchedContent:insta_content!inner(code)=watched_video (
+          image_url,
+          code,
+          caption,
+          username,
+          coauthor_producers,
+          monitored_by
+        )
+      `,
         { count: 'exact' },
       )
       .gte('similarity', 75)
@@ -92,7 +110,7 @@ export class AiResultsService {
 
     if (search) {
       query = query.or(
-        `insta_content.code.ilike.%${search}%,insta_content.caption.ilike.%${search}%,insta_content.username.ilike.%${search}%,insta_content.monitored_by.ilike.%${search}%`,
+        `monitoredContent.code.ilike.%${search}%,monitoredContent.caption.ilike.%${search}%,monitoredContent.username.ilike.%${search}%,monitoredContent.monitored_by.ilike.%${search}%`,
       );
     }
 
@@ -119,6 +137,7 @@ export class AiResultsService {
 
     return { data, total: count ?? 0 };
   }
+
   async getAiResult(id: string): Promise<AiResult | null> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
