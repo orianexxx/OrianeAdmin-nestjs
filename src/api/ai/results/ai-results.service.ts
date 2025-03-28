@@ -22,7 +22,7 @@ export class AiResultsService {
       .select(
         `
         *,
-        monitoredContent:insta_content!inner(code)=monitored_video (
+        monitoredContent: insta_content!inner (
           image_url,
           code,
           caption,
@@ -30,7 +30,7 @@ export class AiResultsService {
           coauthor_producers,
           monitored_by
         ),
-        watchedContent:insta_content!inner(code)=watched_video (
+        watchedContent: insta_content!inner (
           image_url,
           code,
           caption,
@@ -86,7 +86,7 @@ export class AiResultsService {
       .select(
         `
         *,
-        monitoredContent:insta_content!inner(code)=monitored_video (
+        monitoredContent: insta_content!inner (
           image_url,
           code,
           caption,
@@ -94,7 +94,7 @@ export class AiResultsService {
           coauthor_producers,
           monitored_by
         ),
-        watchedContent:insta_content!inner(code)=watched_video (
+        watchedContent: insta_content!inner (
           image_url,
           code,
           caption,
