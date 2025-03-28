@@ -44,9 +44,17 @@ export class AiResultsService {
       .order('created_at', { ascending: false });
 
     if (search) {
-      query = query.or(
-        `(monitoredContent.code.ilike.%${search}%),(monitoredContent.caption.ilike.%${search}%),(monitoredContent.username.ilike.%${search}%),(monitoredContent.monitored_by.ilike.%${search}%),(watchedContent.code.ilike.%${search}%),(watchedContent.caption.ilike.%${search}%),(watchedContent.username.ilike.%${search}%),(watchedContent.monitored_by.ilike.%${search}%)`,
-      );
+      const filter =
+        `monitoredContent.code.ilike.%${search}%,` +
+        `monitoredContent.caption.ilike.%${search}%,` +
+        `monitoredContent.username.ilike.%${search}%,` +
+        `monitoredContent.monitored_by.ilike.%${search}%,` +
+        `watchedContent.code.ilike.%${search}%,` +
+        `watchedContent.caption.ilike.%${search}%,` +
+        `watchedContent.username.ilike.%${search}%,` +
+        `watchedContent.monitored_by.ilike.%${search}%`;
+
+      query = query.or(filter);
     }
 
     const { count, error: countError } = await query;
@@ -107,9 +115,17 @@ export class AiResultsService {
       .order('created_at', { ascending: false });
 
     if (search) {
-      query = query.or(
-        `(monitoredContent.code.ilike.%${search}%),(monitoredContent.caption.ilike.%${search}%),(monitoredContent.username.ilike.%${search}%),(monitoredContent.monitored_by.ilike.%${search}%),(watchedContent.code.ilike.%${search}%),(watchedContent.caption.ilike.%${search}%),(watchedContent.username.ilike.%${search}%),(watchedContent.monitored_by.ilike.%${search}%)`,
-      );
+      const filter =
+        `monitoredContent.code.ilike.%${search}%,` +
+        `monitoredContent.caption.ilike.%${search}%,` +
+        `monitoredContent.username.ilike.%${search}%,` +
+        `monitoredContent.monitored_by.ilike.%${search}%,` +
+        `watchedContent.code.ilike.%${search}%,` +
+        `watchedContent.caption.ilike.%${search}%,` +
+        `watchedContent.username.ilike.%${search}%,` +
+        `watchedContent.monitored_by.ilike.%${search}%`;
+
+      query = query.or(filter);
     }
 
     const { count, error: countError } = await query;
