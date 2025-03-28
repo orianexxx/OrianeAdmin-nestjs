@@ -44,16 +44,16 @@ export class AiResultsService {
       .order('created_at', { ascending: false });
 
     if (search) {
-      const filter =
-        `monitoredContent.code.ilike.%${search}%,` +
-        `monitoredContent.caption.ilike.%${search}%,` +
-        `monitoredContent.username.ilike.%${search}%,` +
-        `monitoredContent.monitored_by.ilike.%${search}%,` +
-        `watchedContent.code.ilike.%${search}%,` +
-        `watchedContent.caption.ilike.%${search}%,` +
-        `watchedContent.username.ilike.%${search}%,` +
-        `watchedContent.monitored_by.ilike.%${search}%`;
-
+      const filter = [
+        `monitoredContent.code.ilike.%${search}%`,
+        `monitoredContent.caption.ilike.%${search}%`,
+        `monitoredContent.username.ilike.%${search}%`,
+        `monitoredContent.monitored_by.ilike.%${search}%`,
+        `watchedContent.code.ilike.%${search}%`,
+        `watchedContent.caption.ilike.%${search}%`,
+        `watchedContent.username.ilike.%${search}%`,
+        `watchedContent.monitored_by.ilike.%${search}%`,
+      ].join(',');
       query = query.or(filter);
     }
 
@@ -115,16 +115,16 @@ export class AiResultsService {
       .order('created_at', { ascending: false });
 
     if (search) {
-      const filter =
-        `monitoredContent.code.ilike.%${search}%,` +
-        `monitoredContent.caption.ilike.%${search}%,` +
-        `monitoredContent.username.ilike.%${search}%,` +
-        `monitoredContent.monitored_by.ilike.%${search}%,` +
-        `watchedContent.code.ilike.%${search}%,` +
-        `watchedContent.caption.ilike.%${search}%,` +
-        `watchedContent.username.ilike.%${search}%,` +
-        `watchedContent.monitored_by.ilike.%${search}%`;
-
+      const filter = [
+        `monitoredContent.code.ilike.%${search}%`,
+        `monitoredContent.caption.ilike.%${search}%`,
+        `monitoredContent.username.ilike.%${search}%`,
+        `monitoredContent.monitored_by.ilike.%${search}%`,
+        `watchedContent.code.ilike.%${search}%`,
+        `watchedContent.caption.ilike.%${search}%`,
+        `watchedContent.username.ilike.%${search}%`,
+        `watchedContent.monitored_by.ilike.%${search}%`,
+      ].join(',');
       query = query.or(filter);
     }
 
