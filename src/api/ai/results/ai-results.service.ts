@@ -44,10 +44,8 @@ export class AiResultsService {
       .order('created_at', { ascending: false });
 
     if (search) {
-      // Aquí puedes buscar en los datos de la unión "monitoredContent"
-      // (puedes agregar condiciones para watchedContent si es necesario)
       query = query.or(
-        `monitoredContent.code.ilike.%${search}%,monitoredContent.caption.ilike.%${search}%,monitoredContent.username.ilike.%${search}%,monitoredContent.monitored_by.ilike.%${search}%`,
+        `(monitoredContent.code.ilike.%${search}%),(monitoredContent.caption.ilike.%${search}%),(monitoredContent.username.ilike.%${search}%),(monitoredContent.monitored_by.ilike.%${search}%),(watchedContent.code.ilike.%${search}%),(watchedContent.caption.ilike.%${search}%),(watchedContent.username.ilike.%${search}%),(watchedContent.monitored_by.ilike.%${search}%)`,
       );
     }
 
@@ -110,7 +108,7 @@ export class AiResultsService {
 
     if (search) {
       query = query.or(
-        `monitoredContent.code.ilike.%${search}%,monitoredContent.caption.ilike.%${search}%,monitoredContent.username.ilike.%${search}%,monitoredContent.monitored_by.ilike.%${search}%`,
+        `(monitoredContent.code.ilike.%${search}%),(monitoredContent.caption.ilike.%${search}%),(monitoredContent.username.ilike.%${search}%),(monitoredContent.monitored_by.ilike.%${search}%),(watchedContent.code.ilike.%${search}%),(watchedContent.caption.ilike.%${search}%),(watchedContent.username.ilike.%${search}%),(watchedContent.monitored_by.ilike.%${search}%)`,
       );
     }
 
