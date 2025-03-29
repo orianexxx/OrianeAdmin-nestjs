@@ -16,69 +16,27 @@ export class AiResultsService {
     limit: number,
     search?: string,
   ): Promise<{ data: AiResults; total: number }> {
-    let query = this.db
-      .getClient()
-      .from('ai_results')
-      .select(
-        `
-        *,
-        monitoredContent:insta_content!ai_results_monitored_video_fkey (
-          image_url,
-          code,
-          caption,
-          username,
-          coauthor_producers,
-          monitored_by
-        ),
-        watchedContent:insta_content!ai_results_watched_video_fkey (
-          image_url,
-          code,
-          caption,
-          username,
-          coauthor_producers,
-          monitored_by
-        )
-        `,
-        { count: 'exact' },
-      )
-      .order('created_at', { ascending: false });
-
-    if (search) {
-      const filter = [
-        `monitoredContent.code.ilike.%${search}%`,
-        `monitoredContent.caption.ilike.%${search}%`,
-        `monitoredContent.username.ilike.%${search}%`,
-        `monitoredContent.monitored_by.ilike.%${search}%`,
-        `watchedContent.code.ilike.%${search}%`,
-        `watchedContent.caption.ilike.%${search}%`,
-        `watchedContent.username.ilike.%${search}%`,
-        `watchedContent.monitored_by.ilike.%${search}%`,
-      ].join(',');
-      query = query.or(filter);
-    }
-
-    const { count, error: countError } = await query;
-
-    if (countError) {
-      throw new HttpException(
-        countError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    if (offset >= count) {
-      return { data: [], total: count };
-    }
-
-    query = query.range(offset, Math.min(offset + limit - 1, count - 1));
-
-    const { data, error } = await query;
+    const { data, error } = await this.db.getClient().rpc(
+      'search_ai_results',
+      {
+        p_offset: offset,
+        p_limit: limit,
+        p_search: search || '',
+      },
+      { count: 'exact' },
+    );
 
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
-    return { data, total: count ?? 0 };
+    let total = 0;
+    if (data && data.length > 0) {
+      total = Number(data[0].total_count) || 0;
+    }
+
+    // Suponiendo que count se retorna correctamente
+    return { data, total };
   }
 
   async getAiMatches(
@@ -86,70 +44,25 @@ export class AiResultsService {
     limit: number,
     search?: string,
   ): Promise<{ data: AiResults; total: number }> {
-    let query = this.db
-      .getClient()
-      .from('ai_results')
-      .select(
-        `
-        *,
-        monitoredContent:insta_content!ai_results_monitored_video_fkey (
-          image_url,
-          code,
-          caption,
-          username,
-          coauthor_producers,
-          monitored_by
-        ),
-        watchedContent:insta_content!ai_results_watched_video_fkey (
-          image_url,
-          code,
-          caption,
-          username,
-          coauthor_producers,
-          monitored_by
-        )
-        `,
-        { count: 'exact' },
-      )
-      .gte('max_similarity', 0.75)
-      .order('created_at', { ascending: false });
-
-    if (search) {
-      const filter = [
-        `monitoredContent.code.ilike.%${search}%`,
-        `monitoredContent.caption.ilike.%${search}%`,
-        `monitoredContent.username.ilike.%${search}%`,
-        `monitoredContent.monitored_by.ilike.%${search}%`,
-        `watchedContent.code.ilike.%${search}%`,
-        `watchedContent.caption.ilike.%${search}%`,
-        `watchedContent.username.ilike.%${search}%`,
-        `watchedContent.monitored_by.ilike.%${search}%`,
-      ].join(',');
-      query = query.or(filter);
-    }
-
-    const { count, error: countError } = await query;
-
-    if (countError) {
-      throw new HttpException(
-        countError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    if (offset >= count) {
-      return { data: [], total: count };
-    }
-
-    query = query.range(offset, Math.min(offset + limit - 1, count - 1));
-
-    const { data, error } = await query;
+    const { data, error } = await this.db.getClient().rpc(
+      'search_ai_matches',
+      {
+        p_offset: offset,
+        p_limit: limit,
+        p_search: search || '',
+      },
+      { count: 'exact' },
+    );
 
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
-    return { data, total: count ?? 0 };
+    let total = 0;
+    if (data && data.length > 0) {
+      total = Number(data[0].total_count) || 0;
+    }
+    return { data, total };
   }
 
   async getAiResult(id: string): Promise<AiResult | null> {
