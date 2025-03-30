@@ -11,8 +11,6 @@ import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class AiJobsService {
-  private readonly BATCH_SIZE = 10; // Size of watched_shortcodes batch
-
   constructor(
     private readonly db: SupabaseService,
     private readonly configService: ConfigService,
@@ -496,7 +494,6 @@ export class AiJobsService {
           break;
         }
 
-        // Process each video in the fetched page
         for (const video of watchedVideos) {
           if (!processedCodes.has(video.code)) {
             batch.push(video.code);
@@ -534,7 +531,6 @@ export class AiJobsService {
         }
       }
 
-      // Send any remaining videos as the final batch
       if (batch.length > 0) {
         const messageBody = {
           job_id: jobId,
@@ -555,13 +551,11 @@ export class AiJobsService {
         }
       }
 
-      // Update job state to RUNNING
       await supabase
         .from('ai_jobs')
         .update({ state: 'RUNNING' })
         .eq('id', jobId);
 
-      // Return the statistics as required
       return {
         total: totalVideos,
         dispatched: dispatchedVideos,
