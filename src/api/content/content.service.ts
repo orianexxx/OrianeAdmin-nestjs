@@ -202,7 +202,7 @@ export class ContentService {
       );
     }
     if (existingWatched) {
-      if (existingWatched.monitored_by.includes(username)) {
+      if ((existingWatched.monitored_by || []).includes(username)) {
         return {
           success: false,
           message: `This content is already monitored by ${username}.`,

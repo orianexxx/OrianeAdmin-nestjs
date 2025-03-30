@@ -33,9 +33,7 @@ export class ContentController {
   }
 
   @Post('add-monitored-content')
-  async addMonitoredContent(
-    @Body() body: { url: string; username: string; environment: string },
-  ) {
+  async addMonitoredContent(@Body() body: { url: string; username: string }) {
     return this.contentService.addMonitoredContent(body.url, body.username);
   }
 
