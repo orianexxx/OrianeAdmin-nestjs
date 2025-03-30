@@ -850,4 +850,25 @@ export class ContentService {
     const signedUrl = await awsService.getSignedUrlForKey(key);
     return signedUrl;
   }
+
+  /**
+   * Get publish_date by code
+   * @param code
+   * @returns {Promise<any>}
+   */
+  async getPublishDateByCode(code: string): Promise<string> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('publish_date')
+      .eq('code', code)
+      .single();
+    if (error) {
+      throw new HttpException(
+        'Error fetching content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return data.publish_date;
+  }
 }

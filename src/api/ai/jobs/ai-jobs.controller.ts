@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Delete,
   Param,
   Body,
@@ -18,6 +19,12 @@ export class AiJobsController {
   constructor(private readonly aiJobsService: AiJobsService) {}
 
   @Get()
+  @ApiOperation({ summary: 'Get all AI jobs' })
+  @ApiResponse({
+    status: 200,
+    description: 'All AI jobs retrieved successfully.',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
   async getAiJobs(
     @Query('offset', ParseIntPipe) offset: number,
     @Query('limit', ParseIntPipe) limit: number,
@@ -27,6 +34,12 @@ export class AiJobsController {
   }
 
   @Get('watched-videos-stats/:shortcode')
+  @ApiOperation({ summary: 'Get watched videos stats by shortcode' })
+  @ApiResponse({
+    status: 200,
+    description: 'Watched videos stats retrieved successfully.',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
   async getWatchedVideosStatsByShortcode(
     @Param('shortcode') shortcode: string,
   ): Promise<{
@@ -35,6 +48,17 @@ export class AiJobsController {
     extracted: number;
   }> {
     return this.aiJobsService.getWatchedVideosStatsByShortcode(shortcode);
+  }
+
+  @Get(':id/published-date')
+  @ApiOperation({ summary: 'Get published date for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Published date retrieved successfully',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async getPublishedDate(@Param('id') id: string): Promise<Date> {
+    return this.aiJobsService.getPublishedDate(id);
   }
 
   @Get('monitored-videos-by-usernames')
@@ -67,12 +91,50 @@ export class AiJobsController {
     );
   }
 
+  @Get(':id/run-job')
+  @ApiOperation({ summary: 'Run an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Job started successfully',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async runJob(@Param('id') id: string): Promise<{
+    total: number;
+    dispatched: number;
+  }> {
+    return this.aiJobsService.runJob(id);
+  }
+
+  @Get(':id/progress')
+  @ApiOperation({ summary: 'Get analysis progress for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Analysis progress retrieved successfully',
+  })
+  async getJobAnalysisProgress(
+    @Param('id') id: string,
+  ): Promise<{ total: number; analyzed: number; progress: number }> {
+    return this.aiJobsService.getJobAnalysisProgress(id);
+  }
+
   @Get(':id')
+  @ApiOperation({ summary: 'Get an AI job by ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'AI job retrieved successfully',
+  })
+  @ApiResponse({ status: 404, description: 'AI job not found' })
   async getAiJob(@Param('id') id: string): Promise<AiJob> {
     return this.aiJobsService.getAiJob(id);
   }
 
   @Post()
+  @ApiOperation({ summary: 'Create an AI job' })
+  @ApiResponse({
+    status: 201,
+    description: 'AI job created successfully',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
   async createAiJob(@Body() jobData: AiJobPost): Promise<AiJob | null> {
     try {
       return this.aiJobsService.postAiJob(jobData);
@@ -83,6 +145,12 @@ export class AiJobsController {
   }
 
   @Put(':id')
+  @ApiOperation({ summary: 'Update an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'AI job updated successfully',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
   async updateAiJob(
     @Param('id') id: string,
     @Body() jobData: AiJob,
@@ -91,7 +159,27 @@ export class AiJobsController {
     return this.aiJobsService.putAiJob(jobData);
   }
 
+  @Patch(':id')
+  @ApiOperation({ summary: 'Patch an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'AI job patched successfully',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async patchAiJob(
+    @Param('id') id: string,
+    @Body() jobData: Partial<AiJob>,
+  ): Promise<AiJob> {
+    return this.aiJobsService.patchAiJob(id, jobData);
+  }
+
   @Delete(':id')
+  @ApiOperation({ summary: 'Delete an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'AI job deleted successfully',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
   async deleteAiJob(@Param('id') id: string): Promise<{ message: string }> {
     await this.aiJobsService.deleteAiJob(id);
     return { message: `Job with ID ${id} has been deleted` };
