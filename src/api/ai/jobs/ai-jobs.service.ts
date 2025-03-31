@@ -137,6 +137,22 @@ export class AiJobsService {
   }
 
   /**
+   * @description This function gets an AI job by code.
+   * @param code {string}
+   * @returns {Promise<AiJob | null>}
+   */
+  async getAiJobByCode(code: string): Promise<AiJob | null> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs')
+      .select('*')
+      .eq('monitored_video', code)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  /**
    * @description This function updates an AI job.
    * @param job {AiJob}
    * @returns {AiJob}

@@ -135,7 +135,7 @@ export class ContentController {
     }
   }
 
-  @Get('get-publish-date/:code')
+  @Get('get-published-date/:code')
   async getPublishDateByCode(@Param('code') code: string) {
     return await this.contentService.getPublishDateByCode(code);
   }

@@ -117,6 +117,16 @@ export class AiJobsController {
     return this.aiJobsService.getJobAnalysisProgress(id);
   }
 
+  @Get('code/:code')
+  @ApiOperation({ summary: 'Get an AI job by code' })
+  @ApiResponse({
+    status: 200,
+    description: 'AI job retrieved successfully',
+  })
+  async getAiJobByCode(@Param('code') code: string): Promise<AiJob> {
+    return this.aiJobsService.getAiJobByCode(code);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get an AI job by ID' })
   @ApiResponse({
