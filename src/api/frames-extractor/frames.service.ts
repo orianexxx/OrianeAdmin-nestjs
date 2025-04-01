@@ -1,4 +1,10 @@
-import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  HttpException,
+  HttpStatus,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AwsSqsService } from '../../aws/aws.sqs.service';
 import { SupabaseService } from '../../database/supabase.service';
@@ -277,6 +283,81 @@ export class FramesExtractorService {
       this.logger.error(`Error extracting all frames: ${error.message}`);
       throw new HttpException(
         'Error extracting all frames',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /*
+   * Get watched videos stats and extraction progress by shortcode.
+   * Returns the published_at date, total watched videos, total extracted videos,
+   * and progress percentage (extracted/total * 100 rounded to two decimals).
+   */
+  async getExtractFramesByCodeProgress(shortcode: string): Promise<{
+    published_at: Date;
+    total: number;
+    extracted: number;
+    progress: number;
+  }> {
+    try {
+      const supabase = this.db.getClient();
+
+      // Fetch the publish date for the given shortcode
+      const { data: shortcodeData, error: shortcodeError } = await supabase
+        .from('insta_content')
+        .select('publish_date')
+        .eq('is_monitored', true)
+        .eq('code', shortcode)
+        .single();
+
+      if (shortcodeError) {
+        throw new HttpException(
+          `Error fetching shortcode creation date: ${shortcodeError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      if (!shortcodeData) {
+        throw new NotFoundException(`Shortcode ${shortcode} not found`);
+      }
+
+      const isoPublishDate = new Date(shortcodeData.publish_date).toISOString();
+
+      const { data, error } = await supabase.rpc(
+        'get_watched_and_extracted_stats',
+        {
+          p_date: isoPublishDate,
+        },
+      );
+
+      if (error) {
+        throw new HttpException(
+          `Error counting videos: ${error.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      // The RPC returns an array with one row
+      const stats = data && data[0] ? data[0] : { total: 0, extracted: 0 };
+      const total = stats.total || 0;
+      const extracted = stats.extracted || 0;
+      const progress =
+        total > 0 ? Math.round((extracted / total) * 10000) / 100 : 0;
+
+      return {
+        published_at: shortcodeData.publish_date,
+        total,
+        extracted,
+        progress,
+      };
+    } catch (error) {
+      this.logger.error(
+        `Error getting watched content statistics with progress: ${error.message}`,
+      );
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      throw new HttpException(
+        `Failed to get watched content statistics with progress: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
