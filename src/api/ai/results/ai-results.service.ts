@@ -16,27 +16,21 @@ export class AiResultsService {
     limit: number,
     search?: string,
   ): Promise<{ data: AiResults; total: number }> {
-    const { data, error } = await this.db.getClient().rpc(
-      'search_ai_results',
-      {
+    const { data, error } = await this.db
+      .getClient()
+      .rpc('search_ai_results_json', {
         p_offset: offset,
         p_limit: limit,
         p_search: search || '',
-      },
-      { count: 'exact' },
-    );
+      });
 
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
-    let total = 0;
-    if (data && data.length > 0) {
-      total = Number(data[0].total_count) || 0;
-    }
-
-    // Suponiendo que count se retorna correctamente
-    return { data, total };
+    // data es un JSON con propiedades total y rows
+    const parsed = data as { total: number; rows: AiResults };
+    return { data: parsed.rows || [], total: parsed.total || 0 };
   }
 
   async getAiMatches(
@@ -44,25 +38,20 @@ export class AiResultsService {
     limit: number,
     search?: string,
   ): Promise<{ data: AiResults; total: number }> {
-    const { data, error } = await this.db.getClient().rpc(
-      'search_ai_matches',
-      {
+    const { data, error } = await this.db
+      .getClient()
+      .rpc('search_ai_matches_json', {
         p_offset: offset,
         p_limit: limit,
         p_search: search || '',
-      },
-      { count: 'exact' },
-    );
+      });
 
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
-    let total = 0;
-    if (data && data.length > 0) {
-      total = Number(data[0].total_count) || 0;
-    }
-    return { data, total };
+    const parsed = data as { total: number; rows: AiResults };
+    return { data: parsed.rows || [], total: parsed.total || 0 };
   }
 
   async getAiResult(id: string): Promise<AiResult | null> {
