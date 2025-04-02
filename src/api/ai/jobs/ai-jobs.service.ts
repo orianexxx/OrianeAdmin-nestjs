@@ -818,8 +818,13 @@ export class AiJobsService {
     }
     const supabase = this.db.getClient();
     const newState = state.repeats >= MAX_REPEATS ? 'FINISHED' : 'RUNNING';
+    const oldState = await supabase
+      .from('ai_jobs')
+      .select('state')
+      .eq('id', jobId)
+      .single();
     await supabase.from('ai_jobs').update({ state: newState }).eq('id', jobId);
-    if (newState === 'FINISHED') {
+    if (oldState.data.state !== 'FINISHED' && newState === 'FINISHED') {
       await supabase.rpc('append_end_date', { job_id: jobId });
     }
   }
