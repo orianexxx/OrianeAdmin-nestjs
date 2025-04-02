@@ -9,7 +9,7 @@ import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { ConfigService } from '@nestjs/config';
 
-const MAX_REPEATS = 3;
+const MAX_REPEATS = 5;
 
 @Injectable()
 export class AiJobsService {
@@ -76,7 +76,7 @@ export class AiJobsService {
         .select('id')
         .eq('monitored_video', job.monitored_video)
         .eq('model', job.model)
-        .single();
+        .maybeSingle();
       if (checkError && checkError.code !== 'PGRST116') {
         throw new Error(checkError.message);
       }
@@ -90,7 +90,7 @@ export class AiJobsService {
         .from('ai_jobs')
         .insert(job)
         .select()
-        .single();
+        .maybeSingle();
       if (error) throw new Error(error.message);
       jobId = data.id;
       const messageBody = {
@@ -133,7 +133,7 @@ export class AiJobsService {
       .from('ai_jobs')
       .select('*')
       .eq('id', id)
-      .single();
+      .maybeSingle();
     if (error) {
       if (error.code === 'PGRST116') {
         throw new NotFoundException(`Job with ID ${id} not found`);
@@ -171,7 +171,7 @@ export class AiJobsService {
       .update(job)
       .eq('id', job.id)
       .select()
-      .single();
+      .maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new NotFoundException(`Job with ID ${job.id} not found`);
     return data;
@@ -190,7 +190,7 @@ export class AiJobsService {
       .update(job)
       .eq('id', id)
       .select()
-      .single();
+      .maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new NotFoundException(`Job with ID ${id} not found`);
     return data;
@@ -224,7 +224,7 @@ export class AiJobsService {
         .select('publish_date')
         .eq('is_monitored', true)
         .eq('code', shortcode)
-        .single();
+        .maybeSingle();
       if (shortcodeError) {
         throw new HttpException(
           `Error fetching shortcode creation date: ${shortcodeError.message}`,
@@ -262,8 +262,8 @@ export class AiJobsService {
       }
       return {
         published_at: shortcodeData.publish_date,
-        watched_videos: totalRes.count ?? 0,
-        extracted: extractedRes.count ?? 0,
+        watched_videos: totalRes.count || 0,
+        extracted: extractedRes.count || 0,
       };
     } catch (error) {
       console.error(error);
@@ -362,13 +362,15 @@ export class AiJobsService {
       .from('ai_jobs')
       .select('published_date')
       .eq('id', id)
-      .single();
+      .maybeSingle();
     if (error) throw new Error(error.message);
     return data.published_date;
   }
 
   /**
    * Gets the analysis progress for a specific AI job.
+   * @param jobId {string}
+   * @returns {Promise<{ total: number; analyzed: number; progress: number }>}
    */
   async getJobAnalysisProgress(jobId: string): Promise<{
     total: number;
@@ -384,7 +386,7 @@ export class AiJobsService {
         .from('ai_jobs')
         .select('monitored_video')
         .eq('id', jobId)
-        .single();
+        .maybeSingle();
       if (jobError) {
         throw new HttpException(
           `Error fetching job data: ${jobError.message}`,
@@ -395,7 +397,7 @@ export class AiJobsService {
         .from('insta_content')
         .select('publish_date')
         .eq('code', jobData.monitored_video)
-        .single();
+        .maybeSingle();
       if (videoError) {
         throw new HttpException(
           `Error fetching video data: ${videoError.message}`,
@@ -428,6 +430,7 @@ export class AiJobsService {
       const analyzed = analyzedResult.count || 0;
       const progress =
         total > 0 ? Math.round((analyzed / total) * 100 * 100) / 100 : 0;
+      await this.handleJobProgressState(jobId, analyzed);
       return { total, analyzed, progress };
     } catch (error) {
       if (error instanceof HttpException) {
@@ -443,6 +446,8 @@ export class AiJobsService {
   /**
    * Gets the analysis progress for a specific AI job (Optimal version).
    * Here we also update the job state using the in-memory progress state logic.
+   * @param jobId {string}
+   * @returns {Promise<{ total: number; analyzed: number; progress: number }>}
    */
   async getJobAnalysisProgressOptimal(jobId: string): Promise<{
     total: number;
@@ -455,17 +460,24 @@ export class AiJobsService {
         .from('ai_jobs')
         .select('monitored_video, published_date')
         .eq('id', jobId)
-        .single();
+        .maybeSingle();
       if (jobError) {
         throw new HttpException(
           `Error fetching job data: ${jobError.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
+      const monitoredVideo = jobData?.monitored_video;
+      if (!monitoredVideo) {
+        throw new NotFoundException(
+          `Job ${jobId} has no monitored_video assigned`,
+        );
+      }
+      const isoPublishDate = new Date(jobData.published_date).toISOString();
       const { data: totalData, error: totalError } = await supabase.rpc(
         'get_total_content_count',
         {
-          p_date: jobData.published_date,
+          p_date: isoPublishDate,
         },
       );
       if (totalError) {
@@ -491,10 +503,7 @@ export class AiJobsService {
         analyzedData && analyzedData[0] ? analyzedData[0].analyzed : 0;
       const progress =
         total > 0 ? Math.round((analyzed / total) * 10000) / 100 : 0;
-
-      // Update the job state based on the progress state logic.
       await this.handleJobProgressState(jobId, analyzed);
-
       return { total, analyzed, progress };
     } catch (error) {
       if (error instanceof HttpException) {
@@ -542,7 +551,7 @@ export class AiJobsService {
         .from('ai_jobs')
         .select('monitored_video, model, published_date')
         .eq('id', jobId)
-        .single();
+        .maybeSingle();
       if (debug) {
         console.log(`Job data: ${JSON.stringify(jobData)}`);
       }
@@ -554,8 +563,9 @@ export class AiJobsService {
       }
       await supabase
         .from('ai_jobs')
-        .update({ state: 'RUNNING' })
+        .update({ state: 'STARTING' })
         .eq('id', jobId);
+      this.progressState[jobId] = { processed: 0, repeats: 0 };
       const queueUrl = this.configService.get<string>(
         'AWS_SQS_AI_FRAME_COMPARISON_URL',
       );
@@ -596,7 +606,7 @@ export class AiJobsService {
         .from('insta_content')
         .select('publish_date')
         .eq('code', jobData.monitored_video)
-        .single();
+        .maybeSingle();
       if (videoError) {
         throw new HttpException(
           `Error fetching video data: ${videoError.message}`,
@@ -745,12 +755,21 @@ export class AiJobsService {
   private async updateJobState(
     jobId: string,
     state: { processed: number; repeats: number },
+    debug = false,
   ): Promise<void> {
-    console.log(
-      `Updating job state for ${jobId}: processed=${state.processed}, repeats=${state.repeats}`,
-    );
+    if (debug) {
+      console.log(
+        `Updating job state for ${jobId}: processed=${state.processed}, repeats=${state.repeats}`,
+      );
+    }
     const supabase = this.db.getClient();
     const newState = state.repeats >= MAX_REPEATS ? 'FINISHED' : 'RUNNING';
     await supabase.from('ai_jobs').update({ state: newState }).eq('id', jobId);
+    if (newState === 'FINISHED') {
+      await supabase
+        .from('ai_jobs')
+        .update({ ended_at: new Date() })
+        .eq('id', jobId);
+    }
   }
 }

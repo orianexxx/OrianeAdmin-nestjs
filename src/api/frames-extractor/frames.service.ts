@@ -11,7 +11,7 @@ import { SupabaseService } from '../../database/supabase.service';
 
 const FRAMES_PER_SECOND = 1;
 const BATCH_SIZE = 1000;
-const MAX_REPEATS = 3;
+const MAX_REPEATS = 5;
 
 @Injectable()
 export class FramesExtractorService {
@@ -75,7 +75,7 @@ export class FramesExtractorService {
         .from('insta_content')
         .select('is_extracted')
         .eq('code', code)
-        .single();
+        .maybeSingle();
 
       if (error) {
         this.logger.error(
@@ -99,8 +99,8 @@ export class FramesExtractorService {
   }
 
   /*
-   * Extract frames by a single code.
-   * This method sends a single message to SQS for the provided code.
+   * Extract frames by a maybeSingle code.
+   * This method sends a maybeSingle message to SQS for the provided code.
    * @param code
    * @returns {Promise<{ status: string; message: string }>}
    */
@@ -313,7 +313,7 @@ export class FramesExtractorService {
         .select('publish_date')
         .eq('is_monitored', true)
         .eq('code', shortcode)
-        .single();
+        .maybeSingle();
       if (shortcodeError) {
         throw new HttpException(
           `Error fetching shortcode creation date: ${shortcodeError.message}`,
@@ -341,9 +341,7 @@ export class FramesExtractorService {
       const extracted = stats.extracted || 0;
       const progress =
         total > 0 ? Math.round((extracted / total) * 10000) / 100 : 0;
-
       await this.handleProgressState(shortcode, extracted);
-
       return {
         published_at: shortcodeData.publish_date,
         total,
@@ -423,7 +421,7 @@ export class FramesExtractorService {
         .from('ai_jobs')
         .select('is_extracting')
         .eq('monitored_video', shortcode)
-        .single();
+        .maybeSingle();
       if (error) {
         throw new HttpException(
           `Error fetching progress state for ${shortcode}: ${error.message}`,

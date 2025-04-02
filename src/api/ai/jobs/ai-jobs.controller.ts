@@ -116,7 +116,7 @@ export class AiJobsController {
   async getJobAnalysisProgress(
     @Param('id') id: string,
   ): Promise<{ total: number; analyzed: number; progress: number }> {
-    return await this.aiJobsService.getJobAnalysisProgress(id);
+    return await this.aiJobsService.getJobAnalysisProgressOptimal(id);
   }
 
   @Get(':id/state')
