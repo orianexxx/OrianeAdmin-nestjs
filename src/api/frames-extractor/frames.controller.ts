@@ -37,6 +37,14 @@ export class FramesExtractorController {
   }
 
   /*
+   * Returns the progress state of the extraction for a given shortcode.
+   */
+  @Get('run-extract-frames/code/:code/state')
+  async getExtractFramesByCodeState(@Param('code') code: string) {
+    return await this.framesExtractorService.getExtractFramesByCodeState(code);
+  }
+
+  /*
    * Retrieves all insta_content rows that are watched, not yet extracted, and
    * with publish_date greater than the provided date.
    * Sends each shortcode to the SQS queue.
