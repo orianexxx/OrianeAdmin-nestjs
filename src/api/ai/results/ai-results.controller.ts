@@ -36,6 +36,12 @@ export class AiResultsController {
     return this.aiResultsService.getAiMatches(offset, limit, search);
   }
 
+  @Get('matches/number/:jobId')
+  async getAiMatchesByJobId(@Param('jobId') jobId: string): Promise<{
+    matches: number;
+  }> {
+    return this.aiResultsService.getAiMatchesByJobId(jobId);
+  }
   @Get(':id')
   async getAiResult(@Param('id') id: string): Promise<AiResult> {
     return this.aiResultsService.getAiResult(id);

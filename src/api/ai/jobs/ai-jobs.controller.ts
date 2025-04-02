@@ -119,6 +119,18 @@ export class AiJobsController {
     return await this.aiJobsService.getJobAnalysisProgressOptimal(id);
   }
 
+  @Get(':id/total-processed-videos')
+  @ApiOperation({ summary: 'Get the total processed videos for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Total processed videos retrieved successfully',
+  })
+  async getJobProcessedVideosSum(@Param('id') id: string): Promise<{
+    total: number;
+  }> {
+    return await this.aiJobsService.getJobProcessedVideosSum(id);
+  }
+
   @Get(':id/state')
   @ApiOperation({ summary: 'Get the state of an AI job' })
   @ApiResponse({

@@ -82,7 +82,7 @@ export class AiJobsService {
       }
       if (existingJob) {
         throw new HttpException(
-          `Duplicate job: A job already exists for video ${job.monitored_video} with model ${job.model}`,
+          `Duplicate job: A job already exists for video ${job.monitored_video} with model ${job.model}, id: ${existingJob.id}`,
           HttpStatus.CONFLICT,
         );
       }
@@ -517,6 +517,31 @@ export class AiJobsService {
   }
 
   /**
+   * @description This function gets the sum of processed videos for an AI job.
+   * @param jobId {string}
+   * @returns {Promise<{ total: number }>}
+   */
+  async getJobProcessedVideosSum(jobId: string): Promise<{
+    total: number;
+  }> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs')
+      .select('processed_videos, start_dates, end_dates')
+      .eq('id', jobId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) throw new NotFoundException(`Job with ID ${jobId} not found`);
+    const sum = data.processed_videos.reduce(
+      (acc: number, curr: number) => acc + curr,
+      0,
+    );
+    return {
+      total: sum,
+    };
+  }
+
+  /**
    * @description This function gets the state of an AI job.
    * @param jobId {string}
    * @returns {Promise<{ state: string }>}
@@ -547,6 +572,7 @@ export class AiJobsService {
   ): Promise<{ total: number; dispatched: number }> {
     try {
       const supabase = this.db.getClient();
+      /* 1. Fetch job data */
       const { data: jobData, error: jobError } = await supabase
         .from('ai_jobs')
         .select('monitored_video, model, published_date')
@@ -561,11 +587,30 @@ export class AiJobsService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
-      await supabase
-        .from('ai_jobs')
-        .update({ state: 'STARTING' })
-        .eq('id', jobId);
+      const isoPublishDate = new Date(jobData.published_date).toISOString();
+      /* 2. Update job state and get total content count concurrently */
+      const [updateRes, totalRes] = await Promise.all([
+        supabase.from('ai_jobs').update({ state: 'STARTING' }).eq('id', jobId),
+        supabase.rpc('get_total_content_count', { p_date: isoPublishDate }),
+      ]);
+      if (totalRes.error || updateRes.error) {
+        throw new HttpException(
+          `Error counting total content: ${totalRes.error.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      const total =
+        totalRes.data && totalRes.data[0] ? totalRes.data[0].total : 0;
+      /* 3. Run RPC calls concurrently */
+      await Promise.all([
+        supabase.rpc('append_processed_video', {
+          job_id: jobId,
+          video_batch: total,
+        }),
+        supabase.rpc('append_start_date', { job_id: jobId }),
+      ]);
       this.progressState[jobId] = { processed: 0, repeats: 0 };
+      /* 4. Prepare AWS service and fetch processed videos concurrently */
       const queueUrl = this.configService.get<string>(
         'AWS_SQS_AI_FRAME_COMPARISON_URL',
       );
@@ -574,27 +619,29 @@ export class AiJobsService {
           'Missing AWS_SQS_AI_FRAME_COMPARISON_URL in environment',
         );
       }
-      const { data: processedVideos, error: processedError } = await supabase
-        .from('ai_results')
-        .select('watched_video')
-        .eq('monitored_video', jobData.monitored_video);
-      if (debug) {
-        console.log(`Processed videos count: ${processedVideos?.length || 0}`);
-      }
-      if (processedError) {
+      const awsService = new AwsSqsService(this.configService, queueUrl);
+      const [processedVideosResult] = await Promise.all([
+        supabase
+          .from('ai_results')
+          .select('watched_video')
+          .eq('monitored_video', jobData.monitored_video),
+        awsService.onModuleInit(),
+      ]);
+      if (processedVideosResult.error) {
         throw new HttpException(
-          `Error fetching processed videos: ${processedError.message}`,
+          `Error fetching processed videos: ${processedVideosResult.error.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
       if (debug) {
-        console.log(`Processed videos count: ${processedVideos?.length || 0}`);
+        console.log(
+          `Processed videos count: ${processedVideosResult.data?.length || 0}`,
+        );
       }
       const processedCodes = new Set(
-        processedVideos?.map((v) => v.watched_video) || [],
+        processedVideosResult.data?.map((v) => v.watched_video) || [],
       );
-      const awsService = new AwsSqsService(this.configService, queueUrl);
-      await awsService.onModuleInit();
+      /* 5. Process watched videos and send messages in parallel */
       const BATCH_SIZE = batchSize;
       const PAGE_SIZE = batchSize;
       let offset = 0;
@@ -602,6 +649,7 @@ export class AiJobsService {
       let batch: string[] = [];
       let totalVideos = 0;
       let dispatchedVideos = 0;
+      const sendPromises: Promise<void>[] = [];
       const { data: videoData, error: videoError } = await supabase
         .from('insta_content')
         .select('publish_date')
@@ -635,7 +683,6 @@ export class AiJobsService {
           );
         }
         if (!watchedVideos || watchedVideos.length === 0) {
-          hasMore = false;
           break;
         }
         for (const video of watchedVideos) {
@@ -646,7 +693,7 @@ export class AiJobsService {
               const messageBody = {
                 job_id: jobId,
                 monitored_shortcode: jobData.monitored_video,
-                watched_shortcodes: batch,
+                watched_shortcodes: [...batch],
                 platform: 'instagram',
                 extension: 'jpg',
               };
@@ -657,14 +704,17 @@ export class AiJobsService {
                   )}`,
                 );
               }
-              try {
-                await awsService.sendMessage(messageBody);
-                dispatchedVideos += batch.length;
-              } catch (err) {
-                console.error(
-                  `Failed to send message for batch starting at offset ${offset}: ${err.message}`,
-                );
-              }
+              const promise = awsService
+                .sendMessage(messageBody)
+                .then(() => {
+                  dispatchedVideos += batch.length;
+                })
+                .catch((err) => {
+                  console.error(
+                    `Failed to send message for batch starting at offset ${offset}: ${err.message}`,
+                  );
+                });
+              sendPromises.push(promise);
               batch = [];
             }
           } else if (debug) {
@@ -680,17 +730,21 @@ export class AiJobsService {
         const messageBody = {
           job_id: jobId,
           monitored_shortcode: jobData.monitored_video,
-          watched_shortcodes: batch,
+          watched_shortcodes: [...batch],
           platform: 'instagram',
           extension: 'jpg',
         };
-        try {
-          await awsService.sendMessage(messageBody);
-          dispatchedVideos += batch.length;
-        } catch (err) {
-          console.error(`Failed to send final batch message: ${err.message}`);
-        }
+        const promise = awsService
+          .sendMessage(messageBody)
+          .then(() => {
+            dispatchedVideos += batch.length;
+          })
+          .catch((err) => {
+            console.error(`Failed to send final batch message: ${err.message}`);
+          });
+        sendPromises.push(promise);
       }
+      await Promise.all(sendPromises);
       return {
         total: totalVideos,
         dispatched: dispatchedVideos,
@@ -766,10 +820,7 @@ export class AiJobsService {
     const newState = state.repeats >= MAX_REPEATS ? 'FINISHED' : 'RUNNING';
     await supabase.from('ai_jobs').update({ state: newState }).eq('id', jobId);
     if (newState === 'FINISHED') {
-      await supabase
-        .from('ai_jobs')
-        .update({ ended_at: new Date() })
-        .eq('id', jobId);
+      await supabase.rpc('append_end_date', { job_id: jobId });
     }
   }
 }
