@@ -447,6 +447,7 @@ export class ContentService {
           .from('oriane_users')
           .select('username')
           .eq('is_watched', true)
+          .eq('is_deactivated', false)
           .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`)
           .range(offset, offset + limit - 1);
         if (error) {
