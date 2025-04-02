@@ -862,7 +862,7 @@ export class ContentService {
       .from('insta_content')
       .select('publish_date')
       .eq('code', code)
-      .single();
+      .maybeSingle();
     if (error) {
       throw new HttpException(
         'Error fetching content',

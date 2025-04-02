@@ -1,12 +1,20 @@
 import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bull';
 import { AiJobsController } from './ai-jobs.controller';
 import { AiJobsService } from './ai-jobs.service';
 import { DatabaseModule } from '../../../database/database.module';
+import { AiJobsProcessor } from './ai-jobs.processor';
 import { AwsModule } from '../../../aws/aws.module';
 
 @Module({
-  imports: [DatabaseModule, AwsModule],
+  imports: [
+    DatabaseModule,
+    AwsModule,
+    BullModule.registerQueue({
+      name: 'aiJobsQueue',
+    }),
+  ],
   controllers: [AiJobsController],
-  providers: [AiJobsService],
+  providers: [AiJobsService, AiJobsProcessor],
 })
 export class AiJobsModule {}

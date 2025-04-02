@@ -9,8 +9,15 @@ import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { ConfigService } from '@nestjs/config';
 
+const MAX_REPEATS = 5;
+
 @Injectable()
 export class AiJobsService {
+  // In-memory state to track the processed count and repeats per job.
+  private progressState: {
+    [jobId: string]: { processed: number; repeats: number };
+  } = {};
+
   constructor(
     private readonly db: SupabaseService,
     private readonly configService: ConfigService,
@@ -69,13 +76,13 @@ export class AiJobsService {
         .select('id')
         .eq('monitored_video', job.monitored_video)
         .eq('model', job.model)
-        .single();
+        .maybeSingle();
       if (checkError && checkError.code !== 'PGRST116') {
         throw new Error(checkError.message);
       }
       if (existingJob) {
         throw new HttpException(
-          `Duplicate job: A job already exists for video ${job.monitored_video} with model ${job.model}`,
+          `Duplicate job: A job already exists for video ${job.monitored_video} with model ${job.model}, id: ${existingJob.id}`,
           HttpStatus.CONFLICT,
         );
       }
@@ -83,7 +90,7 @@ export class AiJobsService {
         .from('ai_jobs')
         .insert(job)
         .select()
-        .single();
+        .maybeSingle();
       if (error) throw new Error(error.message);
       jobId = data.id;
       const messageBody = {
@@ -126,7 +133,7 @@ export class AiJobsService {
       .from('ai_jobs')
       .select('*')
       .eq('id', id)
-      .single();
+      .maybeSingle();
     if (error) {
       if (error.code === 'PGRST116') {
         throw new NotFoundException(`Job with ID ${id} not found`);
@@ -164,7 +171,7 @@ export class AiJobsService {
       .update(job)
       .eq('id', job.id)
       .select()
-      .single();
+      .maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new NotFoundException(`Job with ID ${job.id} not found`);
     return data;
@@ -183,7 +190,7 @@ export class AiJobsService {
       .update(job)
       .eq('id', id)
       .select()
-      .single();
+      .maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new NotFoundException(`Job with ID ${id} not found`);
     return data;
@@ -217,7 +224,7 @@ export class AiJobsService {
         .select('publish_date')
         .eq('is_monitored', true)
         .eq('code', shortcode)
-        .single();
+        .maybeSingle();
       if (shortcodeError) {
         throw new HttpException(
           `Error fetching shortcode creation date: ${shortcodeError.message}`,
@@ -228,33 +235,35 @@ export class AiJobsService {
         throw new NotFoundException(`Shortcode ${shortcode} not found`);
       }
       const isoPublishDate = new Date(shortcodeData.publish_date).toISOString();
-      const { count: totalCount, error: countError } = await supabase
-        .from('insta_content')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_watched', true)
-        .gte('publish_date', isoPublishDate);
-      if (countError) {
+      const [totalRes, extractedRes] = await Promise.all([
+        supabase
+          .from('insta_content')
+          .select('*', { count: 'exact' })
+          .eq('is_watched', true)
+          .gte('publish_date', isoPublishDate),
+        supabase
+          .from('insta_content')
+          .select('*', { count: 'exact', head: true })
+          .eq('is_watched', true)
+          .gte('publish_date', isoPublishDate)
+          .eq('is_extracted', true),
+      ]);
+      if (totalRes.error) {
         throw new HttpException(
-          `Error counting watched videos: ${countError.message}`,
+          `Error counting watched videos: ${totalRes.error.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
-      const { count: extractedCount, error: extractedError } = await supabase
-        .from('insta_content')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_watched', true)
-        .gte('publish_date', isoPublishDate)
-        .eq('is_extracted', true);
-      if (extractedError) {
+      if (extractedRes.error) {
         throw new HttpException(
-          `Error counting extracted videos: ${extractedError.message}`,
+          `Error counting extracted videos: ${extractedRes.error.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
       return {
         published_at: shortcodeData.publish_date,
-        watched_videos: totalCount ?? 0,
-        extracted: extractedCount ?? 0,
+        watched_videos: totalRes.count || 0,
+        extracted: extractedRes.count || 0,
       };
     } catch (error) {
       console.error(error);
@@ -353,15 +362,15 @@ export class AiJobsService {
       .from('ai_jobs')
       .select('published_date')
       .eq('id', id)
-      .single();
+      .maybeSingle();
     if (error) throw new Error(error.message);
     return data.published_date;
   }
 
   /**
-   * Gets the analysis progress for a specific AI job
-   * @param jobId The ID of the AI job to check progress for
-   * @returns Progress information including total content items, analyzed items, and percentage
+   * Gets the analysis progress for a specific AI job.
+   * @param jobId {string}
+   * @returns {Promise<{ total: number; analyzed: number; progress: number }>}
    */
   async getJobAnalysisProgress(jobId: string): Promise<{
     total: number;
@@ -370,11 +379,14 @@ export class AiJobsService {
   }> {
     try {
       const supabase = this.db.getClient();
+      await supabase.rpc('execute_sql', {
+        query: "SET statement_timeout = '60000'",
+      });
       const { data: jobData, error: jobError } = await supabase
         .from('ai_jobs')
         .select('monitored_video')
         .eq('id', jobId)
-        .single();
+        .maybeSingle();
       if (jobError) {
         throw new HttpException(
           `Error fetching job data: ${jobError.message}`,
@@ -385,7 +397,7 @@ export class AiJobsService {
         .from('insta_content')
         .select('publish_date')
         .eq('code', jobData.monitored_video)
-        .single();
+        .maybeSingle();
       if (videoError) {
         throw new HttpException(
           `Error fetching video data: ${videoError.message}`,
@@ -395,11 +407,11 @@ export class AiJobsService {
       const [totalResult, analyzedResult] = await Promise.all([
         supabase
           .from('insta_content')
-          .select('id', { count: 'exact', head: true })
+          .select('id', { count: 'exact' })
           .gte('publish_date', videoData.publish_date),
         supabase
           .from('ai_results')
-          .select('id', { count: 'exact', head: true })
+          .select('id', { count: 'exact' })
           .eq('job_id', jobId),
       ]);
       if (totalResult.error) {
@@ -418,6 +430,7 @@ export class AiJobsService {
       const analyzed = analyzedResult.count || 0;
       const progress =
         total > 0 ? Math.round((analyzed / total) * 100 * 100) / 100 : 0;
+      await this.handleJobProgressState(jobId, analyzed);
       return { total, analyzed, progress };
     } catch (error) {
       if (error instanceof HttpException) {
@@ -430,22 +443,174 @@ export class AiJobsService {
     }
   }
 
-  async runJob(jobId: string): Promise<{ total: number; dispatched: number }> {
+  /**
+   * Gets the analysis progress for a specific AI job (Optimal version).
+   * Here we also update the job state using the in-memory progress state logic.
+   * @param jobId {string}
+   * @returns {Promise<{ total: number; analyzed: number; progress: number }>}
+   */
+  async getJobAnalysisProgressOptimal(jobId: string): Promise<{
+    total: number;
+    analyzed: number;
+    progress: number;
+  }> {
     try {
       const supabase = this.db.getClient();
       const { data: jobData, error: jobError } = await supabase
         .from('ai_jobs')
-        .select('monitored_video, model, published_date')
+        .select('monitored_video, published_date')
         .eq('id', jobId)
-        .single();
-
+        .maybeSingle();
       if (jobError) {
         throw new HttpException(
           `Error fetching job data: ${jobError.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
+      const monitoredVideo = jobData?.monitored_video;
+      if (!monitoredVideo) {
+        throw new NotFoundException(
+          `Job ${jobId} has no monitored_video assigned`,
+        );
+      }
+      const isoPublishDate = new Date(jobData.published_date).toISOString();
+      const { data: totalData, error: totalError } = await supabase.rpc(
+        'get_total_content_count',
+        {
+          p_date: isoPublishDate,
+        },
+      );
+      if (totalError) {
+        throw new HttpException(
+          `Error counting total content: ${totalError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      const total = totalData && totalData[0] ? totalData[0].total : 0;
+      const { data: analyzedData, error: analyzedError } = await supabase.rpc(
+        'get_analyzed_count',
+        {
+          p_job_id: jobId,
+        },
+      );
+      if (analyzedError) {
+        throw new HttpException(
+          `Error counting analyzed results: ${analyzedError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      const analyzed =
+        analyzedData && analyzedData[0] ? analyzedData[0].analyzed : 0;
+      const progress =
+        total > 0 ? Math.round((analyzed / total) * 10000) / 100 : 0;
+      await this.handleJobProgressState(jobId, analyzed);
+      return { total, analyzed, progress };
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      throw new HttpException(
+        `Error getting job analysis progress: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
 
+  /**
+   * @description This function gets the sum of processed videos for an AI job.
+   * @param jobId {string}
+   * @returns {Promise<{ total: number }>}
+   */
+  async getJobProcessedVideosSum(jobId: string): Promise<{
+    total: number;
+  }> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs')
+      .select('processed_videos, start_dates, end_dates')
+      .eq('id', jobId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) throw new NotFoundException(`Job with ID ${jobId} not found`);
+    const sum = data.processed_videos.reduce(
+      (acc: number, curr: number) => acc + curr,
+      0,
+    );
+    return {
+      total: sum,
+    };
+  }
+
+  /**
+   * @description This function gets the state of an AI job.
+   * @param jobId {string}
+   * @returns {Promise<{ state: string }>}
+   */
+  async getJobState(jobId: string): Promise<{ state: string }> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs')
+      .select('state')
+      .eq('id', jobId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) throw new NotFoundException(`Job with ID ${jobId} not found`);
+    return { state: data.state };
+  }
+
+  /**
+   * @description This function runs an AI job.
+   * @param jobId {string}
+   * @param batchSize {number}
+   * @param debug {boolean}
+   * @returns {Promise<{ total: number; dispatched: number }>}
+   */
+  async runJob(
+    jobId: string,
+    batchSize: number = 100,
+    debug: boolean = false,
+  ): Promise<{ total: number; dispatched: number }> {
+    try {
+      const supabase = this.db.getClient();
+      /* 1. Fetch job data */
+      const { data: jobData, error: jobError } = await supabase
+        .from('ai_jobs')
+        .select('monitored_video, model, published_date')
+        .eq('id', jobId)
+        .maybeSingle();
+      if (debug) {
+        console.log(`Job data: ${JSON.stringify(jobData)}`);
+      }
+      if (jobError) {
+        throw new HttpException(
+          `Error fetching job data: ${jobError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      const isoPublishDate = new Date(jobData.published_date).toISOString();
+      /* 2. Update job state and get total content count concurrently */
+      const [updateRes, totalRes] = await Promise.all([
+        supabase.from('ai_jobs').update({ state: 'STARTING' }).eq('id', jobId),
+        supabase.rpc('get_total_content_count', { p_date: isoPublishDate }),
+      ]);
+      if (totalRes.error || updateRes.error) {
+        throw new HttpException(
+          `Error counting total content: ${totalRes.error.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      const total =
+        totalRes.data && totalRes.data[0] ? totalRes.data[0].total : 0;
+      /* 3. Run RPC calls concurrently */
+      await Promise.all([
+        supabase.rpc('append_processed_video', {
+          job_id: jobId,
+          video_batch: total,
+        }),
+        supabase.rpc('append_start_date', { job_id: jobId }),
+      ]);
+      this.progressState[jobId] = { processed: 0, repeats: 0 };
+      /* 4. Prepare AWS service and fetch processed videos concurrently */
       const queueUrl = this.configService.get<string>(
         'AWS_SQS_AI_FRAME_COMPARISON_URL',
       );
@@ -454,62 +619,72 @@ export class AiJobsService {
           'Missing AWS_SQS_AI_FRAME_COMPARISON_URL in environment',
         );
       }
-
-      const { data: processedVideos, error: processedError } = await supabase
-        .from('ai_results')
-        .select('watched_video')
-        .eq('monitored_video', jobData.monitored_video);
-
-      if (processedError) {
+      const awsService = new AwsSqsService(this.configService, queueUrl);
+      const [processedVideosResult] = await Promise.all([
+        supabase
+          .from('ai_results')
+          .select('watched_video')
+          .eq('monitored_video', jobData.monitored_video),
+        awsService.onModuleInit(),
+      ]);
+      if (processedVideosResult.error) {
         throw new HttpException(
-          `Error fetching processed videos: ${processedError.message}`,
+          `Error fetching processed videos: ${processedVideosResult.error.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
-
+      if (debug) {
+        console.log(
+          `Processed videos count: ${processedVideosResult.data?.length || 0}`,
+        );
+      }
       const processedCodes = new Set(
-        processedVideos?.map((v) => v.watched_video) || [],
+        processedVideosResult.data?.map((v) => v.watched_video) || [],
       );
-      console.log(`Processed videos count: ${processedCodes.size}`);
-
-      const awsService = new AwsSqsService(this.configService, queueUrl);
-      await awsService.onModuleInit();
-
-      const BATCH_SIZE = 10;
-      const PAGE_SIZE = 10;
+      /* 5. Process watched videos and send messages in parallel */
+      const BATCH_SIZE = batchSize;
+      const PAGE_SIZE = batchSize;
       let offset = 0;
       let hasMore = true;
       let batch: string[] = [];
-
       let totalVideos = 0;
       let dispatchedVideos = 0;
-
-      while (hasMore) {
-        console.log(
-          `Fetching watched videos from offset ${offset} to ${
-            offset + PAGE_SIZE - 1
-          }`,
+      const sendPromises: Promise<void>[] = [];
+      const { data: videoData, error: videoError } = await supabase
+        .from('insta_content')
+        .select('publish_date')
+        .eq('code', jobData.monitored_video)
+        .maybeSingle();
+      if (videoError) {
+        throw new HttpException(
+          `Error fetching video data: ${videoError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
         );
+      }
+      while (hasMore) {
         const { data: watchedVideos, error: watchedError } = await supabase
           .from('insta_content')
           .select('code')
           .eq('is_watched', true)
-          .gte('publish_date', jobData.published_date)
+          .gte('publish_date', videoData.publish_date)
           .neq('code', jobData.monitored_video)
           .range(offset, offset + PAGE_SIZE - 1);
-
+        if (debug) {
+          console.log(
+            `Fetching watched videos from offset ${offset} to ${
+              offset + PAGE_SIZE - 1
+            }`,
+          );
+        }
         if (watchedError) {
           throw new HttpException(
             `Error fetching watched videos: ${watchedError.message}`,
             HttpStatus.INTERNAL_SERVER_ERROR,
           );
         }
-
         if (!watchedVideos || watchedVideos.length === 0) {
-          hasMore = false;
           break;
         }
-
         for (const video of watchedVideos) {
           if (!processedCodes.has(video.code)) {
             batch.push(video.code);
@@ -518,60 +693,58 @@ export class AiJobsService {
               const messageBody = {
                 job_id: jobId,
                 monitored_shortcode: jobData.monitored_video,
-                watched_shortcodes: batch,
+                watched_shortcodes: [...batch],
                 platform: 'instagram',
                 extension: 'jpg',
               };
-              console.log(
-                'Sending batch message with message object:',
-                JSON.stringify(messageBody),
-              );
-              try {
-                await awsService.sendMessage(messageBody);
-                dispatchedVideos += batch.length;
-              } catch (err) {
-                console.error(
-                  `Failed to send message for batch starting at offset ${offset}: ${err.message}`,
+              if (debug) {
+                console.log(
+                  `Sending message for batch starting at offset ${offset}: ${JSON.stringify(
+                    messageBody,
+                  )}`,
                 );
               }
+              const promise = awsService
+                .sendMessage(messageBody)
+                .then(() => {
+                  dispatchedVideos += batch.length;
+                })
+                .catch((err) => {
+                  console.error(
+                    `Failed to send message for batch starting at offset ${offset}: ${err.message}`,
+                  );
+                });
+              sendPromises.push(promise);
               batch = [];
             }
-          } else {
+          } else if (debug) {
             console.log(`Skipping processed video ${video.code}`);
           }
         }
-
         offset += PAGE_SIZE;
         if (watchedVideos.length < PAGE_SIZE) {
           hasMore = false;
         }
       }
-
       if (batch.length > 0) {
         const messageBody = {
           job_id: jobId,
           monitored_shortcode: jobData.monitored_video,
-          watched_shortcodes: batch,
+          watched_shortcodes: [...batch],
           platform: 'instagram',
           extension: 'jpg',
         };
-        console.log(
-          'Sending final batch message with message object:',
-          JSON.stringify(messageBody),
-        );
-        try {
-          await awsService.sendMessage(messageBody);
-          dispatchedVideos += batch.length;
-        } catch (err) {
-          console.error(`Failed to send final batch message: ${err.message}`);
-        }
+        const promise = awsService
+          .sendMessage(messageBody)
+          .then(() => {
+            dispatchedVideos += batch.length;
+          })
+          .catch((err) => {
+            console.error(`Failed to send final batch message: ${err.message}`);
+          });
+        sendPromises.push(promise);
       }
-
-      await supabase
-        .from('ai_jobs')
-        .update({ state: 'RUNNING' })
-        .eq('id', jobId);
-
+      await Promise.all(sendPromises);
       return {
         total: totalVideos,
         dispatched: dispatchedVideos,
@@ -582,7 +755,6 @@ export class AiJobsService {
         .from('ai_jobs')
         .update({ state: 'FAILED' })
         .eq('id', jobId);
-
       if (error instanceof HttpException) {
         throw error;
       }
@@ -590,6 +762,65 @@ export class AiJobsService {
         `Error running job: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
+    }
+  }
+
+  /**
+   * Private helper method to update the in-memory progress state for a job.
+   * - If the job ID is not in the state, it creates it.
+   * - If the processed value hasn't changed, it increments the repeats.
+   * - If the processed value has changed, it updates the table (if needed) and resets repeats.
+   * @param jobId The job ID to update.
+   * @param processed The new processed (analyzed) value.
+   */
+  private async handleJobProgressState(
+    jobId: string,
+    processed: number,
+  ): Promise<void> {
+    if (!this.progressState[jobId]) {
+      // Initialize state if it does not exist.
+      this.progressState[jobId] = { processed, repeats: 0 };
+    } else {
+      const state = this.progressState[jobId];
+      if (state.processed === processed) {
+        // The processed value hasn't changed, so increase repeats.
+        state.repeats += 1;
+        if (state.repeats >= MAX_REPEATS) {
+          await this.updateJobState(jobId, state);
+        }
+      } else {
+        // Processed value has changed.
+        if (state.repeats > 0) {
+          await this.updateJobState(jobId, state);
+        }
+        this.progressState[jobId] = { processed, repeats: 0 };
+        await this.updateJobState(jobId, this.progressState[jobId]);
+      }
+    }
+  }
+
+  /**
+   * Private helper method to update the ai_jobs state in the database.
+   * In this example, if repeats reach or exceed MAX_REPEATS, we set the state to 'FINISHED';
+   * otherwise, we set it to 'RUNNING'.
+   * @param jobId The job ID to update.
+   * @param state The current progress state { processed, repeats }.
+   */
+  private async updateJobState(
+    jobId: string,
+    state: { processed: number; repeats: number },
+    debug = false,
+  ): Promise<void> {
+    if (debug) {
+      console.log(
+        `Updating job state for ${jobId}: processed=${state.processed}, repeats=${state.repeats}`,
+      );
+    }
+    const supabase = this.db.getClient();
+    const newState = state.repeats >= MAX_REPEATS ? 'FINISHED' : 'RUNNING';
+    await supabase.from('ai_jobs').update({ state: newState }).eq('id', jobId);
+    if (newState === 'FINISHED') {
+      await supabase.rpc('append_end_date', { job_id: jobId });
     }
   }
 }

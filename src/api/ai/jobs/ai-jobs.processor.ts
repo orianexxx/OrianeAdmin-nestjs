@@ -1,0 +1,14 @@
+import { Job } from 'bull';
+import { Process, Processor } from '@nestjs/bull';
+import { AiJobsService } from './ai-jobs.service';
+
+@Processor('aiJobsQueue')
+export class AiJobsProcessor {
+  constructor(private readonly aiJobsService: AiJobsService) {}
+
+  @Process({ name: 'run-job', concurrency: 12 })
+  async handleRunJob(job: Job<{ jobId: string }>): Promise<void> {
+    console.log(`Processing job with ID: ${job.data.jobId}`);
+    await this.aiJobsService.runJob(job.data.jobId);
+  }
+}

@@ -5,16 +5,12 @@ export interface AiJob extends isAuditable {
   use_gpu: boolean;
   monitored_video: string;
   published_date: Date;
+  processed_videos: number[];
+  start_dates: Date[];
+  end_dates: Date[];
 }
 
-export type AiJobState =
-  | 'STARTING'
-  | 'EXTRACTING'
-  | 'ANALYZING'
-  | 'FINISHED'
-  | 'FAILED'
-  | 'PAUSED'
-  | 'CANCELLED';
+export type AiJobState = 'STARTING' | 'RUNNING' | 'FINISHED' | 'FAILED';
 
 export type AiJobs = AiJob[];
 
@@ -27,7 +23,3 @@ export interface FramesJob extends isAuditable {
   current_videos: number;
   ended_at: Date | null;
 }
-
-// jobs_instagram_content_scraping
-// jobs_frames_extraction
-// jobs_ssim_model

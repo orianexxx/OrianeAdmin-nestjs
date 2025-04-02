@@ -23,12 +23,9 @@ export class AiResultsService {
         p_limit: limit,
         p_search: search || '',
       });
-
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-
-    // data es un JSON con propiedades total y rows
     const parsed = data as { total: number; rows: AiResults };
     return { data: parsed.rows || [], total: parsed.total || 0 };
   }
@@ -45,13 +42,23 @@ export class AiResultsService {
         p_limit: limit,
         p_search: search || '',
       });
-
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-
     const parsed = data as { total: number; rows: AiResults };
     return { data: parsed.rows || [], total: parsed.total || 0 };
+  }
+
+  async getAiMatchesByJobId(jobId: string): Promise<{ matches: number }> {
+    const { data, error } = await this.db
+      .getClient()
+      .rpc('count_high_similarity_for_job', {
+        job: jobId,
+      });
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    return { matches: data };
   }
 
   async getAiResult(id: string): Promise<AiResult | null> {

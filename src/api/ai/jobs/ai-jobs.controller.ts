@@ -11,12 +11,17 @@ import {
   ParseIntPipe,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { InjectQueue } from '@nestjs/bull';
+import { Queue } from 'bull';
 import { AiJobsService } from './ai-jobs.service';
 import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
 
 @Controller('ai/jobs')
 export class AiJobsController {
-  constructor(private readonly aiJobsService: AiJobsService) {}
+  constructor(
+    private readonly aiJobsService: AiJobsService,
+    @InjectQueue('aiJobsQueue') private readonly aiJobsQueue: Queue,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Get all AI jobs' })
@@ -30,7 +35,7 @@ export class AiJobsController {
     @Query('limit', ParseIntPipe) limit: number,
     @Query('search') search?: string,
   ): Promise<{ data: AiJobs; total: number }> {
-    return this.aiJobsService.getAiJobs(offset, limit, search);
+    return await this.aiJobsService.getAiJobs(offset, limit, search);
   }
 
   @Get('watched-videos-stats/:shortcode')
@@ -47,7 +52,7 @@ export class AiJobsController {
     watched_videos: number;
     extracted: number;
   }> {
-    return this.aiJobsService.getWatchedVideosStatsByShortcode(shortcode);
+    return await this.aiJobsService.getWatchedVideosStatsByShortcode(shortcode);
   }
 
   @Get(':id/published-date')
@@ -58,7 +63,7 @@ export class AiJobsController {
   })
   @ApiResponse({ status: 400, description: 'Invalid input.' })
   async getPublishedDate(@Param('id') id: string): Promise<Date> {
-    return this.aiJobsService.getPublishedDate(id);
+    return await this.aiJobsService.getPublishedDate(id);
   }
 
   @Get('monitored-videos-by-usernames')
@@ -84,7 +89,7 @@ export class AiJobsController {
   }> {
     const parsedOffset = parseInt(offset, 10) || 0;
     const parsedLimit = parseInt(limit, 10) || 500;
-    return this.aiJobsService.getMonitoredVideosByUsernames(
+    return await this.aiJobsService.getMonitoredVideosByUsernames(
       parsedOffset,
       parsedLimit,
       search,
@@ -95,14 +100,11 @@ export class AiJobsController {
   @ApiOperation({ summary: 'Run an AI job' })
   @ApiResponse({
     status: 200,
-    description: 'Job started successfully',
+    description: 'Job enqueued successfully',
   })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async runJob(@Param('id') id: string): Promise<{
-    total: number;
-    dispatched: number;
-  }> {
-    return this.aiJobsService.runJob(id);
+  async runJob(@Param('id') id: string): Promise<{ message: string }> {
+    await this.aiJobsQueue.add('run-job', { jobId: id });
+    return { message: 'Job enqueued successfully' };
   }
 
   @Get(':id/progress')
@@ -114,7 +116,29 @@ export class AiJobsController {
   async getJobAnalysisProgress(
     @Param('id') id: string,
   ): Promise<{ total: number; analyzed: number; progress: number }> {
-    return this.aiJobsService.getJobAnalysisProgress(id);
+    return await this.aiJobsService.getJobAnalysisProgressOptimal(id);
+  }
+
+  @Get(':id/total-processed-videos')
+  @ApiOperation({ summary: 'Get the total processed videos for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Total processed videos retrieved successfully',
+  })
+  async getJobProcessedVideosSum(@Param('id') id: string): Promise<{
+    total: number;
+  }> {
+    return await this.aiJobsService.getJobProcessedVideosSum(id);
+  }
+
+  @Get(':id/state')
+  @ApiOperation({ summary: 'Get the state of an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Job state retrieved successfully',
+  })
+  async getJobState(@Param('id') id: string): Promise<{ state: string }> {
+    return await this.aiJobsService.getJobState(id);
   }
 
   @Get('code/:code')
@@ -124,7 +148,7 @@ export class AiJobsController {
     description: 'AI job retrieved successfully',
   })
   async getAiJobByCode(@Param('code') code: string): Promise<AiJob> {
-    return this.aiJobsService.getAiJobByCode(code);
+    return await this.aiJobsService.getAiJobByCode(code);
   }
 
   @Get(':id')
@@ -135,7 +159,7 @@ export class AiJobsController {
   })
   @ApiResponse({ status: 404, description: 'AI job not found' })
   async getAiJob(@Param('id') id: string): Promise<AiJob> {
-    return this.aiJobsService.getAiJob(id);
+    return await this.aiJobsService.getAiJob(id);
   }
 
   @Post()
@@ -147,7 +171,7 @@ export class AiJobsController {
   @ApiResponse({ status: 400, description: 'Invalid input.' })
   async createAiJob(@Body() jobData: AiJobPost): Promise<AiJob | null> {
     try {
-      return this.aiJobsService.postAiJob(jobData);
+      return await this.aiJobsService.postAiJob(jobData);
     } catch (error) {
       console.error(error);
       return null;
@@ -166,7 +190,7 @@ export class AiJobsController {
     @Body() jobData: AiJob,
   ): Promise<AiJob> {
     jobData.id = id;
-    return this.aiJobsService.putAiJob(jobData);
+    return await this.aiJobsService.putAiJob(jobData);
   }
 
   @Patch(':id')
@@ -180,7 +204,7 @@ export class AiJobsController {
     @Param('id') id: string,
     @Body() jobData: Partial<AiJob>,
   ): Promise<AiJob> {
-    return this.aiJobsService.patchAiJob(id, jobData);
+    return await this.aiJobsService.patchAiJob(id, jobData);
   }
 
   @Delete(':id')
