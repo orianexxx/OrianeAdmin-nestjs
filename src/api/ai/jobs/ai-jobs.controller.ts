@@ -97,13 +97,10 @@ export class AiJobsController {
   }
 
   @Get(':id/run-job')
-  @ApiOperation({ summary: 'Run an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'Job enqueued successfully',
-  })
   async runJob(@Param('id') id: string): Promise<{ message: string }> {
-    await this.aiJobsQueue.add('run-job', { jobId: id });
+    this.aiJobsQueue
+      .add('run-job', { jobId: id })
+      .catch((err) => console.error(`Error enqueuing job: ${err.message}`));
     return { message: 'Job enqueued successfully' };
   }
 
