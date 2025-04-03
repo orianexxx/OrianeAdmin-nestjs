@@ -559,13 +559,13 @@ export class AiJobsService {
   }
 
   /**
-   * @description This function runs an AI job.
+   * @description This function runs an AI job by sending messages to AWS SQS in parallel.
    * @param jobId {string}
    * @param batchSize {number}
    * @param debug {boolean}
    * @returns {Promise<{ total: number; dispatched: number }>}
    */
-  async runJob(
+  async runJobInParallel(
     jobId: string,
     batchSize: number = 100,
     debug: boolean = false,
@@ -762,6 +762,198 @@ export class AiJobsService {
         `Error running job: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
+    }
+  }
+
+  /**
+   * @description This function runs an AI job by sending messages to AWS SQS in series.
+   * @param jobId {string}
+   * @param batchSize {number}
+   * @param debug {boolean}
+   * @returns {Promise<void>}
+   */
+  async runJob(
+    jobId: string,
+    batchSize: number = 100,
+    debug: boolean = false,
+  ): Promise<void> {
+    const supabase = this.db.getClient();
+    try {
+      const { data: jobData, error: jobError } = await supabase
+        .from('ai_jobs')
+        .select('monitored_video, model, published_date')
+        .eq('id', jobId)
+        .maybeSingle();
+      if (jobError || !jobData) {
+        throw new HttpException(
+          `Error fetching job data: ${jobError?.message || 'No job found'}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      const isoPublishDate = new Date(jobData.published_date).toISOString();
+      // Mark as starting and fetch total
+      const [updateRes, totalRes] = await Promise.all([
+        supabase.from('ai_jobs').update({ state: 'STARTING' }).eq('id', jobId),
+        supabase.rpc('get_total_content_count', { p_date: isoPublishDate }),
+      ]);
+      if (updateRes.error || totalRes.error) {
+        throw new HttpException(
+          `Error preparing job: ${
+            totalRes.error?.message || updateRes.error?.message
+          }`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      // Fire-and-forget async job continuation
+      setImmediate(() =>
+        this.processJobInBackground(
+          jobId,
+          jobData.monitored_video,
+          batchSize,
+          debug,
+        ),
+      );
+    } catch (error) {
+      await supabase
+        .from('ai_jobs')
+        .update({ state: 'FAILED' })
+        .eq('id', jobId);
+      throw new HttpException(
+        `Error running job: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /**
+   * Private helper method to process an AI job in the background.
+   * @param jobId The job ID.
+   * @param monitoredVideo The monitored shortcode.
+   * @param batchSize The batch size.
+   * @param debug Whether to log debug information.
+   */
+  private async processJobInBackground(
+    jobId: string,
+    monitoredVideo: string,
+    batchSize: number,
+    debug: boolean,
+  ): Promise<void> {
+    const supabase = this.db.getClient();
+    const queueUrl = this.configService.get<string>(
+      'AWS_SQS_AI_FRAME_COMPARISON_URL',
+    );
+    const awsService = new AwsSqsService(this.configService, queueUrl);
+    try {
+      await Promise.all([
+        supabase.rpc('append_processed_video', {
+          job_id: jobId,
+          video_batch: batchSize,
+        }),
+        supabase.rpc('append_start_date', { job_id: jobId }),
+        awsService.onModuleInit(),
+      ]);
+      const { data: processed, error: processedError } = await supabase
+        .from('ai_results')
+        .select('watched_video')
+        .eq('monitored_video', monitoredVideo);
+      if (processedError) throw new Error(`Processed videos fetch failed`);
+      const processedCodes = new Set(
+        processed?.map((v) => v.watched_video) || [],
+      );
+      const { data: videoData, error: videoError } = await supabase
+        .from('insta_content')
+        .select('publish_date')
+        .eq('code', monitoredVideo)
+        .maybeSingle();
+      if (videoError) throw new Error(`Publish date fetch failed`);
+      let offset = 0;
+      let hasMore = true;
+      let batch: string[] = [];
+      const PAGE_SIZE = batchSize;
+      const BATCH_SIZE = batchSize;
+      const sendPromises: Promise<void>[] = [];
+      let dispatchedVideos = 0;
+      while (hasMore) {
+        const { data: watched, error } = await supabase
+          .from('insta_content')
+          .select('code')
+          .eq('is_watched', true)
+          .gte('publish_date', videoData.publish_date)
+          .neq('code', monitoredVideo)
+          .range(offset, offset + PAGE_SIZE - 1);
+        if (error) throw new Error(`Watched videos fetch failed`);
+        if (!watched || watched.length === 0) break;
+        for (const { code } of watched) {
+          if (!processedCodes.has(code)) {
+            batch.push(code);
+            if (batch.length === BATCH_SIZE) {
+              const msg = this.buildMessage(jobId, monitoredVideo, batch);
+              sendPromises.push(this.sendBatch(awsService, msg, debug));
+              dispatchedVideos += batch.length;
+              batch = [];
+            }
+          }
+        }
+        offset += PAGE_SIZE;
+        hasMore = watched.length === PAGE_SIZE;
+      }
+      if (batch.length > 0) {
+        const msg = this.buildMessage(jobId, monitoredVideo, batch);
+        sendPromises.push(this.sendBatch(awsService, msg, debug));
+        dispatchedVideos += batch.length;
+      }
+      await Promise.all(sendPromises);
+      await supabase
+        .from('ai_jobs')
+        .update({ state: 'COMPLETED' })
+        .eq('id', jobId);
+      if (debug) {
+        console.log(`Job ${jobId} completed. Dispatched: ${dispatchedVideos}`);
+      }
+    } catch (err) {
+      console.error(`Background job ${jobId} failed: ${err.message}`);
+      await supabase
+        .from('ai_jobs')
+        .update({ state: 'FAILED' })
+        .eq('id', jobId);
+    }
+  }
+
+  /**
+   * Private helper method to build a message for a batch of watched videos.
+   * @param jobId The job ID.
+   * @param monitored The monitored shortcode.
+   * @param batch The batch of watched videos.
+   * @returns The message to send.
+   */
+  private buildMessage(jobId: string, monitored: string, batch: string[]) {
+    return {
+      job_id: jobId,
+      monitored_shortcode: monitored,
+      watched_shortcodes: [...batch],
+      platform: 'instagram',
+      extension: 'jpg',
+    };
+  }
+
+  /**
+   * Private helper method to send a batch of messages to AWS SQS.
+   * @param awsService The AWS SQS service instance.
+   * @param msg The message to send.
+   * @param debug Whether to log debug information.
+   * @returns A promise that resolves when the message is sent.
+   */
+  private async sendBatch(
+    awsService: AwsSqsService,
+    msg: any,
+    debug: boolean,
+  ): Promise<void> {
+    try {
+      await awsService.sendMessage(msg);
+      if (debug)
+        console.log(`Sent message batch: ${msg.watched_shortcodes.length}`);
+    } catch (e) {
+      console.error(`Failed to send batch: ${e.message}`);
     }
   }
 
