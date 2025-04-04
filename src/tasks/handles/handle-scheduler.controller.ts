@@ -30,4 +30,13 @@ export class HandleSchedulerController {
       message: 'Scheduled handles processing triggered manually.',
     };
   }
+
+  @Get('refresh-handles')
+  async refreshHandles(): Promise<{ success: boolean; message: string }> {
+    await this.handleSchedulerService.refreshAllHandles();
+    return {
+      success: true,
+      message: 'Handles refreshed successfully.',
+    };
+  }
 }
