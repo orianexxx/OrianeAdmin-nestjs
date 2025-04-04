@@ -68,7 +68,9 @@ export class ContentController {
   }
 
   @Get('refresh-content/:code')
-  async refreshContentByCode(@Param('code') code: string) {
+  async refreshContentByCode(
+    @Param('code') code: string,
+  ): Promise<{ success: boolean; message: string }> {
     return await this.contentService.refreshContentByCode(code);
   }
 

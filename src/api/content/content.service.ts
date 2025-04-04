@@ -120,7 +120,9 @@ export class ContentService {
    * @param code
    * @returns {status: string, message: string, data?: any[]}
    */
-  async refreshContentByCode(code: string): Promise<any> {
+  async refreshContentByCode(
+    code: string,
+  ): Promise<{ success: boolean; message: string }> {
     const supabase = this.db.getClient();
     const mediaData = await this.hikerApiService.getMediaInfoByCode(code);
     const media = mediaData?.media_or_ad;
@@ -130,7 +132,7 @@ export class ContentService {
         message: 'Failed to fetch the content. Invalid code.',
       };
     } else {
-      const { data, error } = await supabase
+      const { error } = await supabase
         .from('insta_content')
         .update({
           caption: media?.caption?.text,
@@ -144,10 +146,13 @@ export class ContentService {
       if (error) {
         return {
           success: false,
-          message: error,
+          message: error.message,
         };
       }
-      return data;
+      return {
+        success: true,
+        message: 'Content successfully updated',
+      };
     }
   }
 
