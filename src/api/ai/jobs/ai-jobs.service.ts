@@ -624,13 +624,9 @@ export class AiJobsService {
       ]);
       this.progressState[jobId] = { processed: 0, repeats: 0 };
       /* 4. Prepare AWS service and fetch processed videos concurrently */
-      const queueUrl = this.configService.get<string>(
-        'AWS_SQS_AI_FRAME_COMPARISON_URL',
-      );
+      const queueUrl = this.configService.get<string>('AWS_SSCD_MODEL_URL');
       if (!queueUrl) {
-        throw new Error(
-          'Missing AWS_SQS_AI_FRAME_COMPARISON_URL in environment',
-        );
+        throw new Error('Missing AWS_SSCD_MODEL_URL in environment');
       }
       const awsService = new AwsSqsService(this.configService, queueUrl);
       const [processedVideosResult] = await Promise.all([
@@ -830,6 +826,7 @@ export class AiJobsService {
           jobId,
           jobData.monitored_video,
           batchSize,
+          jobData.model,
           debug,
         ),
       );
@@ -856,12 +853,11 @@ export class AiJobsService {
     jobId: string,
     monitoredVideo: string,
     batchSize: number,
+    model: string,
     debug: boolean,
   ): Promise<void> {
     const supabase = this.db.getClient();
-    const queueUrl = this.configService.get<string>(
-      'AWS_SQS_AI_FRAME_COMPARISON_URL',
-    );
+    const queueUrl = this.configService.get<string>('AWS_SSCD_MODEL_URL');
     const awsService = new AwsSqsService(this.configService, queueUrl);
     try {
       await Promise.all([
@@ -907,7 +903,12 @@ export class AiJobsService {
           if (!processedCodes.has(code)) {
             batch.push(code);
             if (batch.length === BATCH_SIZE) {
-              const msg = this.buildMessage(jobId, monitoredVideo, batch);
+              const msg = this.buildMessage(
+                jobId,
+                monitoredVideo,
+                batch,
+                model,
+              );
               sendPromises.push(this.sendBatch(awsService, msg, debug));
               dispatchedVideos += batch.length;
               batch = [];
@@ -918,7 +919,7 @@ export class AiJobsService {
         hasMore = watched.length === PAGE_SIZE;
       }
       if (batch.length > 0) {
-        const msg = this.buildMessage(jobId, monitoredVideo, batch);
+        const msg = this.buildMessage(jobId, monitoredVideo, batch, model);
         sendPromises.push(this.sendBatch(awsService, msg, debug));
         dispatchedVideos += batch.length;
       }
@@ -946,11 +947,17 @@ export class AiJobsService {
    * @param batch The batch of watched videos.
    * @returns The message to send.
    */
-  private buildMessage(jobId: string, monitored: string, batch: string[]) {
+  private buildMessage(
+    jobId: string,
+    monitored: string,
+    batch: string[],
+    model: string,
+  ) {
     return {
       job_id: jobId,
       monitored_shortcode: monitored,
       watched_shortcodes: [...batch],
+      model: model.toLowerCase(),
       platform: 'instagram',
       extension: 'jpg',
     };
