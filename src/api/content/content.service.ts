@@ -432,6 +432,7 @@ export class ContentService {
   async updateWatchedUsersContent(): Promise<{
     total: number;
     dispatched: number;
+    success: boolean;
   }> {
     try {
       const today = new Date();
@@ -487,7 +488,11 @@ export class ContentService {
         offset += limit;
       }
       await this.updateWatchedContentTimestamp();
-      return { total: totalUsernames, dispatched: dispatchedUsernames };
+      return {
+        total: totalUsernames,
+        dispatched: dispatchedUsernames,
+        success: true,
+      };
     } catch (error) {
       this.logger.error(
         `Error updating watched users content: ${error.message}`,
