@@ -294,7 +294,8 @@ export class HandleSchedulerService {
       .from('oriane_users')
       .select('*', { count: 'exact', head: true })
       .eq('is_watched', true)
-      .eq('is_deactivated', false);
+      .eq('is_deactivated', false)
+      .neq('account_status', 'error');
     if (totalError) {
       throw new HttpException(
         'Error fetching total watched users',
@@ -307,6 +308,7 @@ export class HandleSchedulerService {
       .select('*', { count: 'exact', head: true })
       .eq('is_watched', true)
       .eq('is_deactivated', false)
+      .neq('account_status', 'error')
       .gte('last_checked', todayStart.toISOString())
       .lt('last_checked', tomorrowStart.toISOString());
     if (todayError) {
