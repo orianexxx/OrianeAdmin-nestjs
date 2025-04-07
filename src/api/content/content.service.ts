@@ -882,4 +882,31 @@ export class ContentService {
     }
     return data.publish_date;
   }
+
+  /**
+   * Get frames image by code and frame number
+   * @param code
+   * @param frame_number
+   * @param extension
+   * @returns {Promise<string>}
+   */
+  async getFramesImage(
+    code: string,
+    frame_number: number,
+    platform: 'instagram' | 'tiktok' = 'instagram',
+    extension: string = 'jpg',
+  ): Promise<string> {
+    try {
+      const key = `${platform}/${code}/frames/${frame_number}.${extension}`;
+      const awsService = new AwsS3Service(this.configService);
+      await awsService.onModuleInit();
+      const signedUrl = await awsService.getSignedUrlForKey(key);
+      return signedUrl;
+    } catch (error) {
+      this.logger.error(
+        `Error getting frame image for code ${code}, frame ${frame_number}: ${error.message}`,
+      );
+      throw new HttpException('Frame image not found', HttpStatus.NOT_FOUND);
+    }
+  }
 }
