@@ -8,6 +8,7 @@ import { SupabaseService } from '../../../database/supabase.service';
 import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { ConfigService } from '@nestjs/config';
+import models from '../../../models/models.json';
 
 const MAX_REPEATS = 5;
 
@@ -70,6 +71,12 @@ export class AiJobsService {
   async postAiJob(job: AiJobPost): Promise<AiJob | null> {
     let jobId = '';
     try {
+      if (!models.includes(job.model)) {
+        throw new HttpException(
+          `Invalid model: ${job.model}`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
       const supabase = this.db.getClient();
       const { data: existingJob, error: checkError } = await supabase
         .from('ai_jobs')
@@ -568,7 +575,7 @@ export class AiJobsService {
   async runJobInParallel(
     jobId: string,
     batchSize: number = 100,
-    debug: boolean = false,
+    debug: boolean = true,
   ): Promise<{ total: number; dispatched: number }> {
     try {
       const supabase = this.db.getClient();
@@ -585,6 +592,12 @@ export class AiJobsService {
         throw new HttpException(
           `Error fetching job data: ${jobError.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      if (!models.includes(jobData.model)) {
+        throw new HttpException(
+          `Invalid model: ${jobData.model}`,
+          HttpStatus.NOT_FOUND,
         );
       }
       const isoPublishDate = new Date(jobData.published_date).toISOString();
@@ -694,6 +707,7 @@ export class AiJobsService {
                 job_id: jobId,
                 monitored_shortcode: jobData.monitored_video,
                 watched_shortcodes: [...batch],
+                model: jobData.model.toLowerCase(),
                 platform: 'instagram',
                 extension: 'jpg',
               };
@@ -788,6 +802,12 @@ export class AiJobsService {
         throw new HttpException(
           `Error fetching job data: ${jobError?.message || 'No job found'}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      if (!models.includes(jobData.model)) {
+        throw new HttpException(
+          `Invalid model: ${jobData.model}`,
+          HttpStatus.NOT_FOUND,
         );
       }
       const isoPublishDate = new Date(jobData.published_date).toISOString();
