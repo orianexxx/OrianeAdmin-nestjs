@@ -16,7 +16,7 @@ import type { AiResult, AiResultPost, AiResults } from './ai-results.interface';
 export class AiResultsController {
   constructor(private readonly aiResultsService: AiResultsService) {}
 
-  @Get()
+  @Get('all')
   async getAiResults(
     @Query('offset', ParseIntPipe)
     offset: number,
@@ -26,29 +26,7 @@ export class AiResultsController {
     return this.aiResultsService.getAiResults(offset, limit, search);
   }
 
-  @Get('mock')
-  async getFakeAiResults(
-    @Query('offset') offset: string,
-    @Query('limit') limit: string,
-    @Query('search') search?: string,
-  ) {
-    const off = parseInt(offset, 10) || 0;
-    const lim = parseInt(limit, 10) || 10;
-
-    return this.aiResultsService.fakeAIResults(off, lim, search);
-  }
-
-  @Get('mock-match')
-  async getFakeAiMatches(
-    @Query('offset', ParseIntPipe)
-    offset: number,
-    @Query('limit', ParseIntPipe) limit: number,
-    @Query('search') search?: string,
-  ): Promise<{ data: AiResults; total: number }> {
-    return this.aiResultsService.fakeAIMatches(offset, limit, search);
-  }
-
-  @Get()
+  @Get('matches')
   async getAiMatches(
     @Query('offset', ParseIntPipe)
     offset: number,
@@ -58,6 +36,12 @@ export class AiResultsController {
     return this.aiResultsService.getAiMatches(offset, limit, search);
   }
 
+  @Get('matches/number/:jobId')
+  async getAiMatchesByJobId(@Param('jobId') jobId: string): Promise<{
+    matches: number;
+  }> {
+    return this.aiResultsService.getAiMatchesByJobId(jobId);
+  }
   @Get(':id')
   async getAiResult(@Param('id') id: string): Promise<AiResult> {
     return this.aiResultsService.getAiResult(id);
