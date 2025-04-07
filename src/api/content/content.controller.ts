@@ -68,7 +68,9 @@ export class ContentController {
   }
 
   @Get('refresh-content/:code')
-  async refreshContentByCode(@Param('code') code: string) {
+  async refreshContentByCode(
+    @Param('code') code: string,
+  ): Promise<{ success: boolean; message: string }> {
     return await this.contentService.refreshContentByCode(code);
   }
 
@@ -133,5 +135,10 @@ export class ContentController {
     } else {
       return await this.contentService.getVideoUrlByCode(id_code);
     }
+  }
+
+  @Get('get-published-date/:code')
+  async getPublishDateByCode(@Param('code') code: string) {
+    return await this.contentService.getPublishDateByCode(code);
   }
 }
