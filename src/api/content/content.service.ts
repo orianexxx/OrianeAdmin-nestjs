@@ -427,12 +427,13 @@ export class ContentService {
    * Update watched users content
    * @description This function updates the watched users content by fetching the users from the database and sending them to the queue.
    * It also updates the timestamp of the watched users updates.
-   * @returns {total: number, dispatched: number}
+   * @returns {total: number, dispatched: number, success: boolean, message: string}
    */
   async updateWatchedUsersContent(): Promise<{
     total: number;
     dispatched: number;
     success: boolean;
+    message: string;
   }> {
     try {
       const today = new Date();
@@ -488,10 +489,14 @@ export class ContentService {
         offset += limit;
       }
       await this.updateWatchedContentTimestamp();
+      const success = totalUsernames > 0 && dispatchedUsernames > 0;
       return {
         total: totalUsernames,
         dispatched: dispatchedUsernames,
-        success: true,
+        success,
+        message: success
+          ? `Successfully dispatched ${dispatchedUsernames} out of ${totalUsernames} users for content update`
+          : 'No users were found to update or failed to dispatch any users',
       };
     } catch (error) {
       this.logger.error(
