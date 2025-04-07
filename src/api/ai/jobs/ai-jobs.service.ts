@@ -71,7 +71,7 @@ export class AiJobsService {
   async postAiJob(job: AiJobPost): Promise<AiJob | null> {
     let jobId = '';
     try {
-      if (!models.includes(job.model)) {
+      if (!models.includes(job.model.toUpperCase())) {
         throw new HttpException(
           `Invalid model: ${job.model}`,
           HttpStatus.BAD_REQUEST,
@@ -594,7 +594,7 @@ export class AiJobsService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
-      if (!models.includes(jobData.model)) {
+      if (!models.includes(jobData.model?.toUpperCase())) {
         throw new HttpException(
           `Invalid model: ${jobData.model}`,
           HttpStatus.NOT_FOUND,
@@ -804,7 +804,7 @@ export class AiJobsService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
-      if (!models.includes(jobData.model)) {
+      if (!models.includes(jobData.model?.toUpperCase())) {
         throw new HttpException(
           `Invalid model: ${jobData.model}`,
           HttpStatus.NOT_FOUND,
