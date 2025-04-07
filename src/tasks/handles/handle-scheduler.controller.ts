@@ -47,7 +47,7 @@ export class HandleSchedulerController {
     };
   }
 
-  @Post('refresh-progress')
+  @Get('refresh-progress')
   async refreshAllHandlesProgress() {
     try {
       const result =
