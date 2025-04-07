@@ -141,4 +141,12 @@ export class ContentController {
   async getPublishDateByCode(@Param('code') code: string) {
     return await this.contentService.getPublishDateByCode(code);
   }
+
+  @Get('get-frames-image/:code/:frame_number')
+  async getFramesImage(
+    @Param('code') code: string,
+    @Param('frame_number') frame_number: number,
+  ) {
+    return await this.contentService.getFramesImage(code, frame_number);
+  }
 }
