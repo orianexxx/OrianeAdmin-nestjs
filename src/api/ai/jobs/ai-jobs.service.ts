@@ -8,6 +8,7 @@ import { SupabaseService } from '../../../database/supabase.service';
 import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { ConfigService } from '@nestjs/config';
+import models from '../../../models/models.json';
 
 const MAX_REPEATS = 5;
 
@@ -70,6 +71,12 @@ export class AiJobsService {
   async postAiJob(job: AiJobPost): Promise<AiJob | null> {
     let jobId = '';
     try {
+      if (!models.includes(job.model.toUpperCase())) {
+        throw new HttpException(
+          `Invalid model: ${job.model}`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
       const supabase = this.db.getClient();
       const { data: existingJob, error: checkError } = await supabase
         .from('ai_jobs')
@@ -568,7 +575,7 @@ export class AiJobsService {
   async runJobInParallel(
     jobId: string,
     batchSize: number = 100,
-    debug: boolean = false,
+    debug: boolean = true,
   ): Promise<{ total: number; dispatched: number }> {
     try {
       const supabase = this.db.getClient();
@@ -585,6 +592,12 @@ export class AiJobsService {
         throw new HttpException(
           `Error fetching job data: ${jobError.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      if (!models.includes(jobData.model?.toUpperCase())) {
+        throw new HttpException(
+          `Invalid model: ${jobData.model}`,
+          HttpStatus.NOT_FOUND,
         );
       }
       const isoPublishDate = new Date(jobData.published_date).toISOString();
@@ -611,13 +624,9 @@ export class AiJobsService {
       ]);
       this.progressState[jobId] = { processed: 0, repeats: 0 };
       /* 4. Prepare AWS service and fetch processed videos concurrently */
-      const queueUrl = this.configService.get<string>(
-        'AWS_SQS_AI_FRAME_COMPARISON_URL',
-      );
+      const queueUrl = this.configService.get<string>('AWS_SSCD_MODEL_URL');
       if (!queueUrl) {
-        throw new Error(
-          'Missing AWS_SQS_AI_FRAME_COMPARISON_URL in environment',
-        );
+        throw new Error('Missing AWS_SSCD_MODEL_URL in environment');
       }
       const awsService = new AwsSqsService(this.configService, queueUrl);
       const [processedVideosResult] = await Promise.all([
@@ -694,6 +703,7 @@ export class AiJobsService {
                 job_id: jobId,
                 monitored_shortcode: jobData.monitored_video,
                 watched_shortcodes: [...batch],
+                model: jobData.model.toLowerCase(),
                 platform: 'instagram',
                 extension: 'jpg',
               };
@@ -790,6 +800,12 @@ export class AiJobsService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
+      if (!models.includes(jobData.model?.toUpperCase())) {
+        throw new HttpException(
+          `Invalid model: ${jobData.model}`,
+          HttpStatus.NOT_FOUND,
+        );
+      }
       const isoPublishDate = new Date(jobData.published_date).toISOString();
       // Mark as starting and fetch total
       const [updateRes, totalRes] = await Promise.all([
@@ -810,6 +826,7 @@ export class AiJobsService {
           jobId,
           jobData.monitored_video,
           batchSize,
+          jobData.model,
           debug,
         ),
       );
@@ -836,12 +853,11 @@ export class AiJobsService {
     jobId: string,
     monitoredVideo: string,
     batchSize: number,
+    model: string,
     debug: boolean,
   ): Promise<void> {
     const supabase = this.db.getClient();
-    const queueUrl = this.configService.get<string>(
-      'AWS_SQS_AI_FRAME_COMPARISON_URL',
-    );
+    const queueUrl = this.configService.get<string>('AWS_SSCD_MODEL_URL');
     const awsService = new AwsSqsService(this.configService, queueUrl);
     try {
       await Promise.all([
@@ -887,7 +903,12 @@ export class AiJobsService {
           if (!processedCodes.has(code)) {
             batch.push(code);
             if (batch.length === BATCH_SIZE) {
-              const msg = this.buildMessage(jobId, monitoredVideo, batch);
+              const msg = this.buildMessage(
+                jobId,
+                monitoredVideo,
+                batch,
+                model,
+              );
               sendPromises.push(this.sendBatch(awsService, msg, debug));
               dispatchedVideos += batch.length;
               batch = [];
@@ -898,7 +919,7 @@ export class AiJobsService {
         hasMore = watched.length === PAGE_SIZE;
       }
       if (batch.length > 0) {
-        const msg = this.buildMessage(jobId, monitoredVideo, batch);
+        const msg = this.buildMessage(jobId, monitoredVideo, batch, model);
         sendPromises.push(this.sendBatch(awsService, msg, debug));
         dispatchedVideos += batch.length;
       }
@@ -926,11 +947,17 @@ export class AiJobsService {
    * @param batch The batch of watched videos.
    * @returns The message to send.
    */
-  private buildMessage(jobId: string, monitored: string, batch: string[]) {
+  private buildMessage(
+    jobId: string,
+    monitored: string,
+    batch: string[],
+    model: string,
+  ) {
     return {
       job_id: jobId,
       monitored_shortcode: monitored,
       watched_shortcodes: [...batch],
+      model: model.toLowerCase(),
       platform: 'instagram',
       extension: 'jpg',
     };

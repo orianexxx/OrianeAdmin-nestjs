@@ -12,5 +12,6 @@ export class AiJobsProcessor {
   async handleRunJob(job: Job<{ jobId: string }>): Promise<void> {
     console.log(`Processing job with ID: ${job.data.jobId}`);
     await this.aiJobsService.runJobInParallel(job.data.jobId);
+    console.log(`Finished processing job ${job.data.jobId}`);
   }
 }
