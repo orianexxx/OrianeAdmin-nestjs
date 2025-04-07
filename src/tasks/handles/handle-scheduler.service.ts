@@ -282,80 +282,44 @@ export class HandleSchedulerService {
 
   async refreshAllHandlesProgress(): Promise<{
     total: number;
-    dispatched: number;
-    success: boolean;
-    message: string;
+    fetched: number;
+    progress: number;
   }> {
-    try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const limit = 1000;
-      let offset = 0;
-      let totalUsernames = 0;
-      let dispatchedUsernames = 0;
-
-      while (true) {
-        const { data: users, error } = await this.supabase
-          .getClient()
-          .from('oriane_users')
-          .select('username')
-          .eq('is_deactivated', false)
-          .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`)
-          .range(offset, offset + limit - 1);
-
-        if (error) {
-          throw new HttpException(
-            'Failed to fetch users',
-            HttpStatus.INTERNAL_SERVER_ERROR,
-          );
-        }
-
-        if (!users || users.length === 0) {
-          break;
-        }
-
-        const usernames = users.map((u) => u.username).filter(Boolean);
-        totalUsernames += usernames.length;
-
-        const batchSize = 10;
-        for (let i = 0; i < usernames.length; i += batchSize) {
-          const batch = usernames.slice(i, i + batchSize);
-          const results = await Promise.all(
-            batch.map(async (username) => {
-              try {
-                await this.processSingleUser(username);
-                return true;
-              } catch (err) {
-                this.logger.error(
-                  `Failed to process handle ${username}: ${err.message}`,
-                );
-                return false;
-              }
-            }),
-          );
-          dispatchedUsernames += results.filter(
-            (processed) => processed,
-          ).length;
-        }
-
-        offset += limit;
-      }
-
-      const success = totalUsernames > 0 && dispatchedUsernames > 0;
-      return {
-        total: totalUsernames,
-        dispatched: dispatchedUsernames,
-        success,
-        message: success
-          ? `Successfully processed ${dispatchedUsernames} out of ${totalUsernames} handles`
-          : 'No handles were found to process or failed to process any handles',
-      };
-    } catch (error) {
-      this.logger.error(`Error refreshing handles progress: ${error.message}`);
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const tomorrowStart = new Date(todayStart);
+    tomorrowStart.setDate(todayStart.getDate() + 1);
+    const { count: total, error: totalError } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true)
+      .eq('is_deactivated', false);
+    if (totalError) {
       throw new HttpException(
-        'Failed to refresh handles progress',
+        'Error fetching total watched users',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+    const { count: fetchedToday, error: todayError } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true)
+      .eq('is_deactivated', false)
+      .gte('last_checked', todayStart.toISOString())
+      .lt('last_checked', tomorrowStart.toISOString());
+    if (todayError) {
+      throw new HttpException(
+        'Error fetching today-fetched users',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    const progress = Math.round((fetchedToday / total) * 100 * 100) / 100;
+    return {
+      total,
+      fetched: fetchedToday,
+      progress,
+    };
   }
 }
