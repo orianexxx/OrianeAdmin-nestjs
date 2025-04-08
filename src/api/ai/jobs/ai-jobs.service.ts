@@ -10,7 +10,7 @@ import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { ConfigService } from '@nestjs/config';
 import { MODELS } from '../../../models/models';
 
-const MAX_REPEATS = 5;
+const MAX_REPEATS = 10;
 
 @Injectable()
 export class AiJobsService {
@@ -154,10 +154,9 @@ export class AiJobsService {
     const { data, error } = await supabase
       .from('ai_jobs')
       .select('*')
-      .eq('monitored_video', code)
-      .maybeSingle();
+      .eq('monitored_video', code);
     if (error) throw new Error(error.message);
-    return data;
+    return data ? data[0] : null;
   }
 
   /**
@@ -568,7 +567,7 @@ export class AiJobsService {
    */
   async runJobInParallel(
     jobId: string,
-    batchSize: number = 100,
+    batchSize: number = 10,
     debug: boolean = true,
   ): Promise<{ total: number; dispatched: number }> {
     try {
