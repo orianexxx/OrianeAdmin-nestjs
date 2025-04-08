@@ -71,12 +71,12 @@ export class AiJobsService {
   async postAiJob(job: AiJobPost): Promise<AiJob | null> {
     let jobId = '';
     try {
-      if (!models.includes(job.model.toUpperCase())) {
-        throw new HttpException(
-          `Invalid model: ${job.model}`,
-          HttpStatus.BAD_REQUEST,
-        );
-      }
+      // if (!models?.includes(job.model.toUpperCase())) {
+      //   throw new HttpException(
+      //     `Invalid model: ${job.model}`,
+      //     HttpStatus.BAD_REQUEST,
+      //   );
+      // }
       const supabase = this.db.getClient();
       const { data: existingJob, error: checkError } = await supabase
         .from('ai_jobs')
@@ -594,7 +594,7 @@ export class AiJobsService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
-      if (!models.includes(jobData.model?.toUpperCase())) {
+      if (!models?.includes(jobData.model?.toUpperCase())) {
         throw new HttpException(
           `Invalid model: ${jobData.model}`,
           HttpStatus.NOT_FOUND,
@@ -706,6 +706,7 @@ export class AiJobsService {
                 model: jobData.model.toLowerCase(),
                 platform: 'instagram',
                 extension: 'jpg',
+                frame_details: true,
               };
               if (debug) {
                 console.log(
@@ -800,7 +801,7 @@ export class AiJobsService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
-      if (!models.includes(jobData.model?.toUpperCase())) {
+      if (!models?.includes(jobData.model?.toUpperCase())) {
         throw new HttpException(
           `Invalid model: ${jobData.model}`,
           HttpStatus.NOT_FOUND,
