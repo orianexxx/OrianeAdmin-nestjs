@@ -11,7 +11,7 @@ import { SupabaseService } from '../../database/supabase.service';
 
 const FRAMES_PER_SECOND = 1;
 const BATCH_SIZE = 1000;
-const MAX_REPEATS = 5;
+const MAX_REPEATS = 10;
 
 @Injectable()
 export class FramesExtractorService {
