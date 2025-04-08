@@ -8,7 +8,7 @@ import { SupabaseService } from '../../../database/supabase.service';
 import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { ConfigService } from '@nestjs/config';
-import models from '../../../models/models.json';
+import { MODELS } from '../../../models/models';
 
 const MAX_REPEATS = 5;
 
@@ -71,18 +71,18 @@ export class AiJobsService {
   async postAiJob(job: AiJobPost): Promise<AiJob | null> {
     let jobId = '';
     try {
-      // if (!models?.includes(job.model.toUpperCase())) {
-      //   throw new HttpException(
-      //     `Invalid model: ${job.model}`,
-      //     HttpStatus.BAD_REQUEST,
-      //   );
-      // }
+      if (!MODELS?.includes(job.model.toUpperCase())) {
+        throw new HttpException(
+          `Invalid model: ${job.model}`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
       const supabase = this.db.getClient();
       const { data: existingJob, error: checkError } = await supabase
         .from('ai_jobs')
         .select('id')
         .eq('monitored_video', job.monitored_video)
-        .eq('model', job.model)
+        .eq('model', job.model?.toLowerCase())
         .maybeSingle();
       if (checkError && checkError.code !== 'PGRST116') {
         throw new Error(checkError.message);
@@ -100,12 +100,6 @@ export class AiJobsService {
         .maybeSingle();
       if (error) throw new Error(error.message);
       jobId = data.id;
-      const messageBody = {
-        monitored_video: job.monitored_video,
-        platform: 'instagram',
-        extension: 'jpg',
-      };
-      await this.awsService.sendMessage(messageBody);
       return data;
     } catch (error) {
       console.error(
@@ -594,7 +588,7 @@ export class AiJobsService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
-      if (!models?.includes(jobData.model?.toUpperCase())) {
+      if (!MODELS?.includes(jobData.model?.toUpperCase())) {
         throw new HttpException(
           `Invalid model: ${jobData.model}`,
           HttpStatus.NOT_FOUND,
@@ -801,7 +795,7 @@ export class AiJobsService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
-      if (!models?.includes(jobData.model?.toUpperCase())) {
+      if (!MODELS?.includes(jobData.model?.toUpperCase())) {
         throw new HttpException(
           `Invalid model: ${jobData.model}`,
           HttpStatus.NOT_FOUND,
