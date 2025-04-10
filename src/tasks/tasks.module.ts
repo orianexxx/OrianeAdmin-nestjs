@@ -29,6 +29,8 @@ import { FramesExtractorService } from 'src/api/frames-extractor/frames.service'
 import { FramesExtractorController } from 'src/api/frames-extractor/frames.controller';
 import { ContentCollectorTestService } from './collector/contentCollectorTest.service';
 import { ContentCollectorTestController } from './collector/contentCollectorTest.controller';
+import { AiJobsAnalysisStateCron } from './ai-jobs/analysis.cron';
+import { FramesExtractionStateCron } from './ai-jobs/extraction.cron';
 
 @Module({
   imports: [
@@ -58,6 +60,8 @@ import { ContentCollectorTestController } from './collector/contentCollectorTest
     FramesExtractorService,
     WatchedContentService,
     ProtectedContentService,
+    AiJobsAnalysisStateCron,
+    FramesExtractionStateCron,
   ],
   controllers: [
     HandleSchedulerController,
@@ -86,6 +90,8 @@ import { ContentCollectorTestController } from './collector/contentCollectorTest
     ContentCollectorService,
     WatchedContentService,
     ContentService,
+    AiJobsAnalysisStateCron,
+    FramesExtractionStateCron,
   ],
 })
 export class TasksModule {}

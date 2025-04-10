@@ -2,7 +2,7 @@ import { Job } from 'bull';
 import { Process, Processor } from '@nestjs/bull';
 import { AiJobsService } from './ai-jobs.service';
 
-const CONCURRENCY = 12;
+const CONCURRENCY = 4;
 
 @Processor('aiJobsQueue')
 export class AiJobsProcessor {

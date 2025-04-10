@@ -9,20 +9,15 @@ import type { AiJob, AiJobPost, AiJobs } from './ai-jobs.interface';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { ConfigService } from '@nestjs/config';
 import { MODELS } from '../../../models/models';
-
-const MAX_REPEATS = 10;
+import { AiJobsAnalysisStateCron } from '../../../tasks/ai-jobs/analysis.cron';
 
 @Injectable()
 export class AiJobsService {
-  // In-memory state to track the processed count and repeats per job.
-  private progressState: {
-    [jobId: string]: { processed: number; repeats: number };
-  } = {};
-
   constructor(
     private readonly db: SupabaseService,
     private readonly configService: ConfigService,
     private readonly awsService: AwsSqsService,
+    private readonly analysisStateCron: AiJobsAnalysisStateCron,
   ) {}
 
   /**
@@ -430,7 +425,7 @@ export class AiJobsService {
       const analyzed = analyzedResult.count || 0;
       const progress =
         total > 0 ? Math.round((analyzed / total) * 100 * 100) / 100 : 0;
-      await this.handleJobProgressState(jobId, analyzed);
+
       return { total, analyzed, progress };
     } catch (error) {
       if (error instanceof HttpException) {
@@ -445,7 +440,6 @@ export class AiJobsService {
 
   /**
    * Gets the analysis progress for a specific AI job (Optimal version).
-   * Here we also update the job state using the in-memory progress state logic.
    * @param jobId {string}
    * @returns {Promise<{ total: number; analyzed: number; progress: number }>}
    */
@@ -503,7 +497,7 @@ export class AiJobsService {
         analyzedData && analyzedData[0] ? analyzedData[0].analyzed : 0;
       const progress =
         total > 0 ? Math.round((analyzed / total) * 10000) / 100 : 0;
-      await this.handleJobProgressState(jobId, analyzed);
+
       return { total, analyzed, progress };
     } catch (error) {
       if (error instanceof HttpException) {
@@ -542,20 +536,91 @@ export class AiJobsService {
   }
 
   /**
-   * @description This function gets the state of an AI job.
+   * @description This function gets the state of an AI job from the analysis cron memory.
    * @param jobId {string}
-   * @returns {Promise<{ state: string }>}
+   * @returns {Promise<{ state: string; inMemoryProgress?: { processed: number; total: number; repeats: number } }>}
    */
-  async getJobState(jobId: string): Promise<{ state: string }> {
+  async getJobState(jobId: string): Promise<{
+    state: string;
+    inMemoryProgress?: { processed: number; total: number; repeats: number };
+  }> {
+    // First check if the job exists
     const supabase = this.db.getClient();
     const { data, error } = await supabase
       .from('ai_jobs')
       .select('state')
       .eq('id', jobId)
       .maybeSingle();
+
     if (error) throw new Error(error.message);
     if (!data) throw new NotFoundException(`Job with ID ${jobId} not found`);
-    return { state: data.state };
+    // Get the in-memory progress from the cron
+    const inMemoryProgress =
+      this.analysisStateCron.getJobProgressFromMemory(jobId);
+    return {
+      state: data.state,
+      inMemoryProgress: inMemoryProgress || undefined,
+    };
+  }
+
+  async getJobProgressHistory(
+    jobId: string,
+  ): Promise<{ total: number; analyzed: number; progress: number }> {
+    const supabase = this.db.getClient();
+
+    // First check if the job exists
+    const { data: job, error } = await supabase
+      .from('ai_jobs')
+      .select('id, published_date')
+      .eq('id', jobId)
+      .maybeSingle();
+
+    if (error) throw new Error(error.message);
+    if (!job) throw new NotFoundException(`Job with ID ${jobId} not found`);
+
+    let progressHistory = this.analysisStateCron.getJobProgressHistory(jobId);
+
+    // If no history, fetch from DB and set it
+    if (!progressHistory || !progressHistory.length) {
+      const [totalResult, analyzedResult] = await Promise.all([
+        supabase.rpc('get_total_content_count', {
+          p_date: job.published_date,
+        }),
+        supabase.rpc('get_analyzed_count', {
+          p_job_id: jobId,
+        }),
+      ]);
+
+      if (totalResult.error)
+        throw new Error(
+          `Error getting total count: ${totalResult.error.message}`,
+        );
+      if (analyzedResult.error)
+        throw new Error(
+          `Error getting analyzed count: ${analyzedResult.error.message}`,
+        );
+
+      const total = totalResult.data?.[0]?.total || 0;
+      const analyzed = analyzedResult.data?.[0]?.analyzed || 0;
+
+      // Set into memory
+      this.analysisStateCron.setJobProgressHistory(jobId, [
+        { total, processed: analyzed },
+      ]);
+
+      progressHistory = [{ total, processed: analyzed, repeats: 0 }];
+    }
+
+    return {
+      total: progressHistory[0].total,
+      analyzed: progressHistory[0].processed,
+      progress:
+        progressHistory[0].total > 0
+          ? Math.round(
+              (progressHistory[0].processed / progressHistory[0].total) * 10000,
+            ) / 100
+          : 0,
+    };
   }
 
   /**
@@ -615,7 +680,6 @@ export class AiJobsService {
         }),
         supabase.rpc('append_start_date', { job_id: jobId }),
       ]);
-      this.progressState[jobId] = { processed: 0, repeats: 0 };
       /* 4. Prepare AWS service and fetch processed videos concurrently */
       const queueUrl = this.configService.get<string>('AWS_SSCD_MODEL_URL');
       if (!queueUrl) {
@@ -975,70 +1039,6 @@ export class AiJobsService {
         console.log(`Sent message batch: ${msg.watched_shortcodes.length}`);
     } catch (e) {
       console.error(`Failed to send batch: ${e.message}`);
-    }
-  }
-
-  /**
-   * Private helper method to update the in-memory progress state for a job.
-   * - If the job ID is not in the state, it creates it.
-   * - If the processed value hasn't changed, it increments the repeats.
-   * - If the processed value has changed, it updates the table (if needed) and resets repeats.
-   * @param jobId The job ID to update.
-   * @param processed The new processed (analyzed) value.
-   */
-  private async handleJobProgressState(
-    jobId: string,
-    processed: number,
-  ): Promise<void> {
-    if (!this.progressState[jobId]) {
-      // Initialize state if it does not exist.
-      this.progressState[jobId] = { processed, repeats: 0 };
-    } else {
-      const state = this.progressState[jobId];
-      if (state.processed === processed) {
-        // The processed value hasn't changed, so increase repeats.
-        state.repeats += 1;
-        if (state.repeats >= MAX_REPEATS) {
-          await this.updateJobState(jobId, state);
-        }
-      } else {
-        // Processed value has changed.
-        if (state.repeats > 0) {
-          await this.updateJobState(jobId, state);
-        }
-        this.progressState[jobId] = { processed, repeats: 0 };
-        await this.updateJobState(jobId, this.progressState[jobId]);
-      }
-    }
-  }
-
-  /**
-   * Private helper method to update the ai_jobs state in the database.
-   * In this example, if repeats reach or exceed MAX_REPEATS, we set the state to 'FINISHED';
-   * otherwise, we set it to 'RUNNING'.
-   * @param jobId The job ID to update.
-   * @param state The current progress state { processed, repeats }.
-   */
-  private async updateJobState(
-    jobId: string,
-    state: { processed: number; repeats: number },
-    debug = false,
-  ): Promise<void> {
-    if (debug) {
-      console.log(
-        `Updating job state for ${jobId}: processed=${state.processed}, repeats=${state.repeats}`,
-      );
-    }
-    const supabase = this.db.getClient();
-    const newState = state.repeats >= MAX_REPEATS ? 'FINISHED' : 'RUNNING';
-    const oldState = await supabase
-      .from('ai_jobs')
-      .select('state')
-      .eq('id', jobId)
-      .single();
-    await supabase.from('ai_jobs').update({ state: newState }).eq('id', jobId);
-    if (oldState.data.state !== 'FINISHED' && newState === 'FINISHED') {
-      await supabase.rpc('append_end_date', { job_id: jobId });
     }
   }
 }

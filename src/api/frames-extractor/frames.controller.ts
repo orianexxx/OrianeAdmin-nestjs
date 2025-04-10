@@ -88,4 +88,20 @@ export class FramesExtractorController {
   async getExtractAllFramesProgress() {
     return await this.framesExtractorService.getExtractAllFramesProgress();
   }
+
+  /**
+   * Gets the current state and in-memory progress from the cron service
+   */
+  @Get('extraction/:code/state')
+  async getExtractionState(@Param('code') code: string) {
+    return await this.framesExtractorService.getExtractionState(code);
+  }
+
+  /**
+   * Gets the full progress from the cron service
+   */
+  @Get('extraction/:code/progress-in-memory')
+  async getExtractionProgressHistory(@Param('code') code: string) {
+    return await this.framesExtractorService.getExtractionProgressHistory(code);
+  }
 }

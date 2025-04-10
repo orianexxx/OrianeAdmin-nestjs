@@ -8,22 +8,19 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { AwsSqsService } from '../../aws/aws.sqs.service';
 import { SupabaseService } from '../../database/supabase.service';
+import { FramesExtractionStateCron } from '../../tasks/ai-jobs/extraction.cron';
 
 const FRAMES_PER_SECOND = 1;
 const BATCH_SIZE = 1000;
-const MAX_REPEATS = 10;
 
 @Injectable()
 export class FramesExtractorService {
   private readonly logger = new Logger(FramesExtractorService.name);
-  // State to keep track of processed count and repeats per shortcode.
-  private progressState: {
-    [shortcode: string]: { processed: number; repeats: number };
-  } = {};
 
   constructor(
     private readonly db: SupabaseService,
     private readonly configService: ConfigService,
+    private readonly extractionStateCron: FramesExtractionStateCron,
   ) {}
 
   /**
@@ -155,10 +152,6 @@ export class FramesExtractorService {
     try {
       const supabase = this.db.getClient();
       const codes: string[] = [];
-      await supabase
-        .from('ai_jobs')
-        .update({ is_extracting: true })
-        .eq('published_date', published_date);
       let offset = 0;
       while (true) {
         const { data, error } = await supabase
@@ -175,11 +168,25 @@ export class FramesExtractorService {
           );
         }
         codes.push(...data.map((c) => c.code));
-        if (data.length < BATCH_SIZE) {
+        if (data?.length < BATCH_SIZE) {
           break;
         }
         offset += BATCH_SIZE;
       }
+
+      if (codes?.length > 0) {
+        const { error: updateError } = await supabase
+          .from('insta_content')
+          .update({ is_extracting: true })
+          .in('code', codes);
+
+        if (updateError) {
+          this.logger.error(
+            `Error updating extraction state: ${updateError.message}`,
+          );
+        }
+      }
+
       const queueUrl = this.configService.get<string>(
         'AWS_SQS_FRAMES_BULK_URL',
       );
@@ -296,7 +303,6 @@ export class FramesExtractorService {
    * Get watched videos stats and extraction progress by shortcode.
    * Returns the published_at date, total watched videos, total extracted videos,
    * and progress percentage (extracted/total * 100 rounded to two decimals).
-   * In addition, the progress state is updated using a separate helper function.
    * @param shortcode
    * @returns {Promise<{ published_at: Date; total: number; extracted: number; progress: number }>}
    */
@@ -314,15 +320,18 @@ export class FramesExtractorService {
         .eq('is_monitored', true)
         .eq('code', shortcode)
         .maybeSingle();
+
       if (shortcodeError) {
         throw new HttpException(
           `Error fetching shortcode creation date: ${shortcodeError.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
+
       if (!shortcodeData) {
         throw new NotFoundException(`Shortcode ${shortcode} not found`);
       }
+
       const isoPublishDate = new Date(shortcodeData.publish_date).toISOString();
       const { data, error } = await supabase.rpc(
         'get_watched_and_extracted_stats',
@@ -330,18 +339,20 @@ export class FramesExtractorService {
           p_date: isoPublishDate,
         },
       );
+
       if (error) {
         throw new HttpException(
           `Error counting videos: ${error.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
+
       const stats = data && data[0] ? data[0] : { total: 0, extracted: 0 };
       const total = stats.total || 0;
       const extracted = stats.extracted || 0;
       const progress =
         total > 0 ? Math.round((extracted / total) * 10000) / 100 : 0;
-      await this.handleProgressState(shortcode, extracted);
+
       return {
         published_at: shortcodeData.publish_date,
         total,
@@ -349,14 +360,12 @@ export class FramesExtractorService {
         progress,
       };
     } catch (error) {
-      this.logger.error(
-        `Error getting watched content statistics with progress: ${error.message}`,
-      );
+      this.logger.error(`Error getting extraction progress: ${error.message}`);
       if (error instanceof HttpException) {
         throw error;
       }
       throw new HttpException(
-        `Failed to get watched content statistics with progress: ${error.message}`,
+        `Failed to get extraction progress: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
@@ -408,9 +417,162 @@ export class FramesExtractorService {
   }
 
   /**
+   * Gets the current state and in-memory progress from the cron service
+   */
+  async getExtractionState(code: string): Promise<{
+    state: string;
+    inMemoryProgress?: { total: number; extracted: number; repeats: number };
+  }> {
+    try {
+      const supabase = this.db.getClient();
+
+      // First check if the video exists and is monitored
+      const { data: videoData, error: videoError } = await supabase
+        .from('insta_content')
+        .select('is_extracted')
+        .eq('code', code)
+        .eq('is_monitored', true)
+        .maybeSingle();
+
+      if (videoError) {
+        throw new HttpException(
+          `Error fetching video data: ${videoError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      if (!videoData) {
+        throw new NotFoundException(
+          `Video with code ${code} not found or not monitored`,
+        );
+      }
+
+      // Get the in-memory progress from the cron
+      const inMemoryProgress =
+        this.extractionStateCron.getExtractionProgressFromMemory(code);
+
+      return {
+        state: videoData.is_extracted ? 'RUNNING' : 'FINISHED',
+        inMemoryProgress: inMemoryProgress || undefined,
+      };
+    } catch (error) {
+      this.logger.error(
+        `Error getting extraction state for ${code}: ${error.message}`,
+      );
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      throw new HttpException(
+        `Error getting extraction state: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /**
+   * Gets the full progress history from the cron service
+   * @param code
+   * @returns {Promise<{ total: number; extracted: number; progress: number }>}
+   */
+  async getExtractionProgressHistory(code: string): Promise<{
+    total: number;
+    extracted: number;
+    progress: number;
+  }> {
+    try {
+      const supabase = this.db.getClient();
+
+      // First check if the video exists and is monitored
+      const { data: videoData, error: videoError } = await supabase
+        .from('insta_content')
+        .select('code, publish_date')
+        .eq('code', code)
+        .eq('is_monitored', true)
+        .maybeSingle();
+
+      if (videoError) {
+        throw new HttpException(
+          `Error fetching video data: ${videoError.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      if (!videoData) {
+        throw new NotFoundException(
+          `Video with code ${code} not found or not monitored`,
+        );
+      }
+
+      // Check progress history from the cron
+      let progressHistory =
+        this.extractionStateCron.getExtractionProgressHistory(code);
+
+      let total = 0;
+      let extracted = 0;
+
+      // If no history exists or history is invalid, fetch from DB and update cron
+      if (
+        !progressHistory?.length ||
+        !progressHistory[0].total ||
+        !progressHistory[0].extracted
+      ) {
+        const isoPublishDate = new Date(videoData.publish_date).toISOString();
+        const { data: stats, error: statsError } = await supabase.rpc(
+          'get_watched_and_extracted_stats',
+          {
+            p_date: isoPublishDate,
+          },
+        );
+
+        if (statsError) {
+          throw new HttpException(
+            `Error getting stats: ${statsError.message}`,
+            HttpStatus.INTERNAL_SERVER_ERROR,
+          );
+        }
+
+        const currentStats = stats?.[0] || { total: 0, extracted: 0 };
+        total = currentStats.total || 0;
+        extracted = currentStats.extracted || 0;
+
+        // Update the progress history in the cron manually
+        this.extractionStateCron.setExtractionProgressHistory(code, [
+          { total, extracted },
+        ]);
+
+        progressHistory = [{ total, extracted, repeats: 0 }];
+      } else {
+        // Use existing history
+        total = progressHistory[0].total;
+        extracted = progressHistory[0].extracted;
+      }
+
+      const progress =
+        total > 0 ? Math.round((extracted / total) * 10000) / 100 : 0;
+
+      return {
+        total,
+        extracted,
+        progress,
+      };
+    } catch (error) {
+      this.logger.error(
+        `Error getting extraction progress history for ${code}: ${error.message}`,
+      );
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      throw new HttpException(
+        `Error getting extraction progress history: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /**
    * Returns the progress state of the extraction for a given shortcode.
    * @param shortcode
-   * @returns {Promise<{ processed: number; repeats: number }>}
+   * @returns {Promise<{ state: string }>}
    */
   async getExtractFramesByCodeState(
     shortcode: string,
@@ -418,29 +580,31 @@ export class FramesExtractorService {
     try {
       const supabase = this.db.getClient();
       const { data, error } = await supabase
-        .from('ai_jobs')
-        .select('is_extracting')
-        .eq('monitored_video', shortcode)
+        .from('insta_content')
+        .select('is_extracted')
+        .eq('code', shortcode)
         .maybeSingle();
+
       if (error) {
         throw new HttpException(
-          `Error fetching progress state for ${shortcode}: ${error.message}`,
+          `Error fetching state for ${shortcode}: ${error.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
-      return { state: data.is_extracting ? 'RUNNING' : 'FINISHED' };
+
+      return { state: data.is_extracted ? 'RUNNING' : 'FINISHED' };
     } catch (error) {
       this.logger.error(
-        `Error fetching progress state for ${shortcode}: ${error.message}`,
+        `Error fetching state for ${shortcode}: ${error.message}`,
       );
       throw new HttpException(
-        `Error fetching progress state for ${shortcode}: ${error.message}`,
+        `Error fetching state for ${shortcode}: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
   }
 
-  /*
+  /**
    * Get extraction progress by published date.
    * Calculates the percentage (rounded to two decimals) of insta_content rows where:
    *   - is_watched is true,
@@ -459,26 +623,31 @@ export class FramesExtractorService {
         .select('id', { count: 'exact', head: true })
         .eq('is_watched', true)
         .gt('publish_date', published_date);
+
       if (totalError) {
         throw new HttpException(
           'Error fetching total content',
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
+
       const { count: extracted, error: extractedError } = await supabase
         .from('insta_content')
         .select('id', { count: 'exact', head: true })
         .eq('is_watched', true)
         .gt('publish_date', published_date)
         .eq('is_extracted', true);
+
       if (extractedError) {
         throw new HttpException(
           'Error fetching extracted content',
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
+
       const progress =
         total > 0 ? Math.round((extracted / total) * 100 * 100) / 100 : 0;
+
       return { total, extracted, progress };
     } catch (error) {
       this.logger.error(
@@ -488,75 +657,6 @@ export class FramesExtractorService {
         'Error getting extraction progress by published date',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
-    }
-  }
-
-  /**
-   * Helper method to update the internal progress state for a shortcode.
-   * - If the shortcode is not in the state, it creates it.
-   * - If the processed value hasn't changed, it increments the repeats.
-   * - If the processed value has changed, it updates the table (if needed) and resets repeats.
-   * @param shortcode The shortcode to update.
-   * @param extracted The new processed (extracted) value.
-   * @returns {Promise<void>}
-   */
-  private async handleProgressState(
-    shortcode: string,
-    extracted: number,
-  ): Promise<void> {
-    if (!this.progressState[shortcode]) {
-      // Initialize state if it does not exist.
-      this.progressState[shortcode] = { processed: extracted, repeats: 0 };
-    } else {
-      const state = this.progressState[shortcode];
-      if (state.processed === extracted) {
-        // The processed value hasn't changed, so increase repeats.
-        state.repeats += 1;
-        if (state.repeats >= MAX_REPEATS) {
-          // When repeats reach or exceed MAX_REPEATS, update the table status.
-          await this.updateExtractionStatus(shortcode, state);
-        }
-      } else {
-        // If processed value has changed, update the table if we had repeats > 0,
-        // then reset repeats to 0 and update the processed count.
-        if (state.repeats > 0) {
-          await this.updateExtractionStatus(shortcode, state);
-        }
-        this.progressState[shortcode] = { processed: extracted, repeats: 0 };
-        // Update the table status since we reset the repeats.
-        await this.updateExtractionStatus(
-          shortcode,
-          this.progressState[shortcode],
-        );
-      }
-    }
-  }
-
-  /**
-   * Helper method to update the extraction status in the table.
-   * Replace the body of this function with your actual table update logic.
-   * @param shortcode The shortcode to update.
-   * @param state The current state { processed, repeats }.
-   * @returns {Promise<void>}
-   */
-  private async updateExtractionStatus(
-    shortcode: string,
-    state: { processed: number; repeats: number },
-  ): Promise<void> {
-    this.logger.log(
-      `Updating extraction status for ${shortcode}: processed=${state.processed}, repeats=${state.repeats}`,
-    );
-    const supabase = this.db.getClient();
-    if (state.repeats >= MAX_REPEATS) {
-      await supabase
-        .from('ai_jobs')
-        .update({ is_extracting: false })
-        .eq('monitored_video', shortcode);
-    } else {
-      await supabase
-        .from('ai_jobs')
-        .update({ is_extracting: true })
-        .eq('monitored_video', shortcode);
     }
   }
 }
