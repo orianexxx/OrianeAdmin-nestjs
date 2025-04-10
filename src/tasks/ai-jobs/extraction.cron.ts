@@ -1,16 +1,22 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { SupabaseService } from '../../database/supabase.service';
 
-const MAX_REPEATS = 10;
+const MAX_STAGNANT = 10;
+const RESTART_THRESHOLD = 3; // Only restart if there have been at least 3 stagnant cycles
+
+interface ExtractionProgressEntry {
+  total: number;
+  extracted: number;
+  repeats: number;
+}
 
 @Injectable()
 export class FramesExtractionStateCron {
-  // In-memory storage for extraction progress
-  private extractionProgress: Map<
-    string,
-    { total: number; extracted: number; repeats: number }[]
-  > = new Map();
+  private readonly logger = new Logger(FramesExtractionStateCron.name);
+  // In-memory storage for extraction progress keyed by video code.
+  private extractionProgress: Map<string, ExtractionProgressEntry[]> =
+    new Map();
 
   constructor(private readonly db: SupabaseService) {}
 
@@ -19,8 +25,8 @@ export class FramesExtractionStateCron {
     const supabase = this.db.getClient();
 
     try {
-      // Set statement timeout to 5 seconds
-      await supabase.rpc('set_statement_timeout', { timeout_ms: 5000 });
+      // Set a statement timeout to limit long-running queries.
+      await this.setTimeout(5000);
 
       const { data: monitoredVideos, error: videosError } = await supabase
         .from('insta_content')
@@ -28,39 +34,44 @@ export class FramesExtractionStateCron {
         .eq('is_monitored', true);
 
       if (videosError) {
-        console.error('Error fetching monitored videos:', videosError.message);
+        this.logger.error(
+          `Error fetching monitored videos: ${videosError.message}`,
+        );
         return;
       }
 
-      if (!monitoredVideos?.length) return;
+      if (!monitoredVideos || monitoredVideos.length === 0) return;
 
       for (const video of monitoredVideos) {
         try {
           const currentProgress = await this.getCurrentProgress(video.code);
           if (!currentProgress) continue;
 
-          // Initialize progress history if needed
+          // Initialize progress history if needed.
           if (!this.extractionProgress.has(video.code)) {
             this.extractionProgress.set(video.code, []);
           }
-
-          const progressHistory = this.extractionProgress.get(video.code);
-          if (!progressHistory) continue; // Safety check
-
+          const progressHistory = this.extractionProgress.get(video.code)!;
           const lastProgress =
             progressHistory.length > 0
               ? progressHistory[progressHistory.length - 1]
               : null;
 
-          // If the video is already marked finished but there is still work to do,
-          // restart the extraction.
+          // If the video is marked finished (is_extracted === false) but not all frames are extracted,
+          // consider restarting extraction if a minimum stagnant period has been reached.
           if (
             video.is_extracted === false &&
-            currentProgress.total > currentProgress.extracted
+            currentProgress.total > currentProgress.extracted &&
+            lastProgress?.repeats >= RESTART_THRESHOLD
           ) {
+            this.logger.log(
+              `Restarting extraction for video ${video.code} after ${lastProgress.repeats} stagnant cycles.`,
+            );
             await this.restartExtraction(video.code);
             currentProgress.repeats = 0;
-          } else if (
+          }
+          // If progress hasn't changed, increment the stagnant counter.
+          else if (
             lastProgress &&
             lastProgress.extracted === currentProgress.extracted &&
             lastProgress.total === currentProgress.total
@@ -71,31 +82,44 @@ export class FramesExtractionStateCron {
           }
 
           progressHistory.push(currentProgress);
-
-          if (progressHistory.length > MAX_REPEATS) {
+          if (progressHistory.length > MAX_STAGNANT) {
             progressHistory.shift();
           }
 
           await this.updateExtractionState(video.code, currentProgress);
         } catch (error) {
-          console.error(`Error processing video ${video.code}:`, error);
+          this.logger.error(`Error processing video ${video.code}: ${error}`);
         }
       }
 
       this.cleanupCompletedExtractions();
     } catch (error) {
-      console.error('Error in analyzeExtractionProgress:', error);
+      this.logger.error(`Error in analyzeExtractionProgress: ${error}`);
     }
   }
 
+  // Helper to set statement timeout on the Supabase client.
+  private async setTimeout(timeoutMs: number): Promise<void> {
+    const supabase = this.db.getClient();
+    try {
+      const { error } = await supabase.rpc('set_statement_timeout', {
+        timeout_ms: timeoutMs,
+      });
+      if (error) {
+        this.logger.warn(`Failed to set statement timeout: ${error.message}`);
+      }
+    } catch (error) {
+      this.logger.error(`Error setting statement timeout: ${error}`);
+    }
+  }
+
+  // Retrieves current extraction progress stats via RPC.
   private async getCurrentProgress(
     code: string,
-  ): Promise<{ total: number; extracted: number; repeats: number } | null> {
+  ): Promise<ExtractionProgressEntry | null> {
+    const supabase = this.db.getClient();
     try {
-      const supabase = this.db.getClient();
-
-      // Set statement timeout for this query
-      await supabase.rpc('set_statement_timeout', { timeout_ms: 5000 });
+      await this.setTimeout(5000);
 
       const { data: videoData, error: videoError } = await supabase
         .from('insta_content')
@@ -104,15 +128,13 @@ export class FramesExtractionStateCron {
         .single();
 
       if (videoError) {
-        console.error(
-          `Error fetching video data for ${code}:`,
-          videoError.message,
+        this.logger.error(
+          `Error fetching video data for ${code}: ${videoError.message}`,
         );
         return null;
       }
 
       const isoPublishDate = new Date(videoData.publish_date).toISOString();
-
       const { data, error } = await supabase.rpc(
         'get_watched_and_extracted_stats',
         {
@@ -121,7 +143,7 @@ export class FramesExtractionStateCron {
       );
 
       if (error) {
-        console.error(`Error getting stats for ${code}:`, error.message);
+        this.logger.error(`Error getting stats for ${code}: ${error.message}`);
         return null;
       }
 
@@ -133,119 +155,125 @@ export class FramesExtractionStateCron {
         repeats: 0,
       };
     } catch (error) {
-      console.error(`Error getting progress for video ${code}:`, error);
+      this.logger.error(`Error getting progress for video ${code}: ${error}`);
       return null;
     }
   }
 
+  // Restart extraction by updating the video record and clearing its progress history.
   private async restartExtraction(code: string): Promise<void> {
     const supabase = this.db.getClient();
+    try {
+      const { error: updateError } = await supabase
+        .from('insta_content')
+        .update({ is_extracted: true }) // Mark extraction as running.
+        .eq('code', code);
 
-    const { error: updateError } = await supabase
-      .from('insta_content')
-      .update({ is_extracted: true }) // Mark as running (extraction in progress)
-      .eq('code', code);
+      if (updateError) {
+        this.logger.error(
+          `Error restarting extraction for ${code}: ${updateError.message}`,
+        );
+        return;
+      }
 
-    if (updateError) {
-      console.error(
-        `Error restarting extraction for ${code}:`,
-        updateError.message,
+      this.extractionProgress.delete(code);
+      this.logger.log(`Extraction restarted for video ${code}`);
+    } catch (error) {
+      this.logger.error(
+        `Exception restarting extraction for ${code}: ${error}`,
       );
-      return;
     }
-
-    // Clear the progress history for this video
-    this.extractionProgress.delete(code);
   }
 
+  // Update the extraction state in the database based on the current progress.
   private async updateExtractionState(
     code: string,
-    currentProgress: { total: number; extracted: number; repeats: number },
+    currentProgress: ExtractionProgressEntry,
   ): Promise<void> {
     const supabase = this.db.getClient();
+    try {
+      // Determine if extraction should be marked as finished.
+      const shouldFinish =
+        currentProgress.repeats >= MAX_STAGNANT &&
+        currentProgress.extracted === currentProgress.total;
+      // Convention: is_extracted === false means finished.
+      let newState = shouldFinish ? false : true;
 
-    // Compute whether we should finish extraction:
-    // Finished if we've extracted everything and the progress hasn't changed for MAX_REPEATS.
-    const shouldFinish =
-      currentProgress.repeats >= MAX_REPEATS &&
-      currentProgress.extracted === currentProgress.total;
+      const { data: video, error: videoError } = await supabase
+        .from('insta_content')
+        .select('is_extracted')
+        .eq('code', code)
+        .single();
 
-    // By design, is_extracted === false means finished.
-    let newState = shouldFinish ? false : true;
+      if (videoError) {
+        this.logger.error(
+          `Error fetching state for video ${code}: ${videoError.message}`,
+        );
+        return;
+      }
 
-    // Fetch the latest state of the video from the database.
-    const { data: job, error: jobError } = await supabase
-      .from('insta_content')
-      .select('is_extracted')
-      .eq('code', code)
-      .single();
+      // Preserve finished state if already set.
+      if (video.is_extracted === false) {
+        newState = false;
+      }
 
-    if (jobError) {
-      console.error(
-        `Error fetching state for video ${code}:`,
-        jobError.message,
+      if (video.is_extracted === newState) return;
+
+      const { error: updateError } = await supabase
+        .from('insta_content')
+        .update({ is_extracted: newState })
+        .eq('code', code);
+
+      if (updateError) {
+        this.logger.error(
+          `Error updating state for ${code}: ${updateError.message}`,
+        );
+      } else {
+        this.logger.log(
+          `Extraction state updated for video ${code}: ${newState ? 'in progress' : 'finished'}`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `Exception updating extraction state for video ${code}: ${error}`,
       );
-      return;
-    }
-
-    // If the video is already finished, lock the state to finished.
-    if (job.is_extracted === false) {
-      newState = false;
-    }
-
-    // Only update if there is a change in state.
-    if (job.is_extracted === newState) return;
-
-    const { error: updateError } = await supabase
-      .from('insta_content')
-      .update({ is_extracted: newState })
-      .eq('code', code);
-
-    if (updateError) {
-      console.error(`Error updating state for ${code}:`, updateError.message);
-      return;
     }
   }
 
+  // Remove progress histories that have reached the maximum stagnant cycle count.
   private cleanupCompletedExtractions() {
-    for (const [code, progress] of this.extractionProgress.entries()) {
-      const lastProgress = progress[progress.length - 1];
-      if (lastProgress?.repeats >= MAX_REPEATS) {
+    for (const [code, progressHistory] of this.extractionProgress.entries()) {
+      const lastProgress = progressHistory[progressHistory.length - 1];
+      if (lastProgress?.repeats >= MAX_STAGNANT) {
         this.extractionProgress.delete(code);
+        this.logger.log(`Cleaned up extraction progress for video ${code}`);
       }
     }
   }
 
-  // Helper getters / setters for extraction progress
-
+  // External access helper methods.
   getExtractionProgressFromMemory(
     code: string,
-  ): { total: number; extracted: number; repeats: number } | null {
+  ): ExtractionProgressEntry | null {
     const progressHistory = this.extractionProgress.get(code);
-    if (!progressHistory || progressHistory.length === 0) {
-      return null;
-    }
+    if (!progressHistory || progressHistory.length === 0) return null;
     return progressHistory[progressHistory.length - 1];
   }
 
-  getExtractionProgressHistory(
-    code: string,
-  ): { total: number; extracted: number; repeats: number }[] | null {
+  getExtractionProgressHistory(code: string): ExtractionProgressEntry[] | null {
     const progressHistory = this.extractionProgress.get(code);
-    if (!progressHistory || progressHistory.length === 0) {
-      return null;
-    }
+    if (!progressHistory || progressHistory.length === 0) return null;
     return [...progressHistory];
   }
 
   setExtractionProgressHistory(
     code: string,
-    history: { total: number; extracted: number; repeats?: number }[],
+    history: Partial<ExtractionProgressEntry>[],
   ): void {
     if (!Array.isArray(history)) return;
     const normalizedHistory = history.map((entry) => ({
-      total: entry.total,
-      extracted: entry.extracted,
+      total: entry.total || 0,
+      extracted: entry.extracted || 0,
       repeats: entry.repeats ?? 0,
     }));
     this.extractionProgress.set(code, normalizedHistory);

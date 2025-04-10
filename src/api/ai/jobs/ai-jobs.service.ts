@@ -989,10 +989,6 @@ export class AiJobsService {
         dispatchedVideos += batch.length;
       }
       await Promise.all(sendPromises);
-      await supabase
-        .from('ai_jobs')
-        .update({ state: 'COMPLETED' })
-        .eq('id', jobId);
       if (debug) {
         console.log(`Job ${jobId} completed. Dispatched: ${dispatchedVideos}`);
       }

@@ -452,8 +452,14 @@ export class FramesExtractorService {
         this.extractionStateCron.getExtractionProgressFromMemory(code);
 
       return {
-        state: videoData.is_extracted ? 'RUNNING' : 'FINISHED',
-        inMemoryProgress: inMemoryProgress || undefined,
+        state: videoData.is_extracted ? 'FINISHED' : 'RUNNING',
+        inMemoryProgress: inMemoryProgress
+          ? {
+              total: inMemoryProgress.total,
+              extracted: inMemoryProgress.extracted,
+              repeats: inMemoryProgress.repeats,
+            }
+          : undefined,
       };
     } catch (error) {
       this.logger.error(

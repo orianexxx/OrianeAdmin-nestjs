@@ -3,9 +3,9 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { SupabaseService } from '../../database/supabase.service';
 
 const MAX_REPEATS_TO_FINISH = 10; // cycles of stagnant progress to mark as finished (for running jobs)
-const MAX_REPEATS_TO_RUN = 3; // cycles of consistent progress changes after finishing, to trigger a restart
+// const MAX_REPEATS_TO_RUN = 3; // removed automatic restart threshold
 
-// Track both stagnant (for running jobs) and changed progress (for already finished jobs)
+// Track both stagnant (for running jobs) and changed progress (for finished jobs)
 interface JobProgressEntry {
   processed: number;
   total: number;
@@ -47,30 +47,20 @@ export class AiJobsAnalysisStateCron {
         if (!this.jobProgress.has(job.id)) {
           this.jobProgress.set(job.id, []);
         }
-        const progressHistory = this.jobProgress.get(job.id);
+        const progressHistory = this.jobProgress.get(job.id)!;
         const lastProgress =
           progressHistory.length > 0
             ? progressHistory[progressHistory.length - 1]
             : null;
 
         if (job.state === 'FINISHED') {
-          // In finished state, detect changes in progress.
-          currentProgress.changedRepeats = this.calculateChangedRepeats(
-            lastProgress,
-            currentProgress,
-          );
-          // Also carry forward the old 'repeats' (unused for FINISHED jobs).
+          // For a finished job, we record changes but do not trigger an automatic restart.
+          currentProgress.changedRepeats = lastProgress
+            ? this.calculateChangedRepeats(lastProgress, currentProgress)
+            : 0;
+          // Carry over the 'repeats' if needed, though they are not used here.
           currentProgress.repeats = lastProgress ? lastProgress.repeats : 0;
-
-          // If there are enough consistent changes and still more work to process, restart the job.
-          if (
-            currentProgress.changedRepeats >= MAX_REPEATS_TO_RUN &&
-            currentProgress.total > currentProgress.processed
-          ) {
-            await this.restartJob(job.id);
-            this.jobProgress.delete(job.id);
-            continue; // Skip further processing for this job this cycle.
-          }
+          // **Removed restart logic:** We no longer restart a finished job automatically.
         } else {
           // For non-finished jobs, update the stagnant repeats counter.
           if (
@@ -86,13 +76,14 @@ export class AiJobsAnalysisStateCron {
           currentProgress.changedRepeats = 0;
         }
 
-        // Save current progress and trim history if needed.
+        // Save current progress entry.
         progressHistory.push(currentProgress);
+        // Keep history capped to avoid unbounded memory growth.
         if (progressHistory.length > MAX_REPEATS_TO_FINISH) {
           progressHistory.shift();
         }
 
-        // Update the job state based on the current progress and previous state.
+        // Update job state based on current progress.
         await this.updateJobState(job.id, job.state, currentProgress);
       } catch (error) {
         this.logger.error(`Error processing job ${job.id}: ${error}`);
@@ -102,9 +93,9 @@ export class AiJobsAnalysisStateCron {
     this.cleanupCompletedJobs();
   }
 
-  // Increment changedRepeats if progress changed, otherwise preserve the value.
+  // Increment changedRepeats if progress has changed compared to the last entry.
   private calculateChangedRepeats(
-    last: JobProgressEntry | null,
+    last: JobProgressEntry,
     current: {
       processed: number;
       total: number;
@@ -112,15 +103,14 @@ export class AiJobsAnalysisStateCron {
       changedRepeats?: number;
     },
   ): number {
-    if (!last) return 0;
     if (last.processed !== current.processed || last.total !== current.total) {
       return last.changedRepeats + 1;
     }
-    // No new change—keep the finished state.
+    // No new change—preserve the finished status.
     return last.changedRepeats;
   }
 
-  // Wrap RPC call with retry mechanism.
+  // Wrap RPC call with a retry mechanism.
   private async rpcWithRetry(
     rpcName: string,
     params: any,
@@ -173,12 +163,7 @@ export class AiJobsAnalysisStateCron {
       const total = totalResult.data?.[0]?.total || 0;
       const processed = analyzedResult.data?.[0]?.analyzed || 0;
 
-      return {
-        total,
-        processed,
-        repeats: 0,
-        changedRepeats: 0,
-      };
+      return { total, processed, repeats: 0, changedRepeats: 0 };
     } catch (error) {
       this.logger.error(`Error getting progress for job ${jobId}: ${error}`);
       return null;
@@ -186,6 +171,7 @@ export class AiJobsAnalysisStateCron {
   }
 
   // Restart job by updating its state back to RUNNING.
+  // Note: In the revised logic, we no longer call this method automatically for finished jobs.
   private async restartJob(jobId: string): Promise<void> {
     const supabase = this.db.getClient();
     const { error: updateError } = await supabase
@@ -202,7 +188,7 @@ export class AiJobsAnalysisStateCron {
     this.jobProgress.delete(jobId);
   }
 
-  // Update the job state. For jobs already FINISHED, the state is preserved.
+  // Update the job state. If the job is already finished, keep it as FINISHED.
   private async updateJobState(
     jobId: string,
     currentDbState: string,
@@ -229,9 +215,10 @@ export class AiJobsAnalysisStateCron {
 
     let newState: string;
     if (job.state === 'FINISHED') {
-      // If already finished, always keep it as FINISHED.
+      // Preserve the finished state.
       newState = 'FINISHED';
     } else {
+      // For running jobs, mark as FINISHED if progress has stagnated or processing is complete.
       newState =
         currentProgress.repeats >= MAX_REPEATS_TO_FINISH ||
         currentProgress.processed === currentProgress.total
@@ -270,7 +257,7 @@ export class AiJobsAnalysisStateCron {
     }
   }
 
-  // Clean up job progress entries that are stale.
+  // Clean up in-memory job progress entries that have become stale.
   private cleanupCompletedJobs() {
     for (const [jobId, progressHistory] of this.jobProgress.entries()) {
       const lastEntry = progressHistory[progressHistory.length - 1];
