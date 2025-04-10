@@ -39,7 +39,7 @@ export class FramesExtractionStateCron {
           const currentProgress = await this.getCurrentProgress(video.code);
           if (!currentProgress) continue;
 
-          // Initialize if not exists
+          // Initialize progress history if needed
           if (!this.extractionProgress.has(video.code)) {
             this.extractionProgress.set(video.code, []);
           }
@@ -52,8 +52,10 @@ export class FramesExtractionStateCron {
               ? progressHistory[progressHistory.length - 1]
               : null;
 
+          // If the video is already marked finished but there is still work to do,
+          // restart the extraction.
           if (
-            !video.is_extracted &&
+            video.is_extracted === false &&
             currentProgress.total > currentProgress.extracted
           ) {
             await this.restartExtraction(video.code);
@@ -141,15 +143,18 @@ export class FramesExtractionStateCron {
 
     const { error: updateError } = await supabase
       .from('insta_content')
-      .update({ is_extracted: true })
+      .update({ is_extracted: true }) // Mark as running (extraction in progress)
       .eq('code', code);
 
     if (updateError) {
-      console.error(`Error restarting extraction for ${code}:`, updateError);
+      console.error(
+        `Error restarting extraction for ${code}:`,
+        updateError.message,
+      );
       return;
     }
 
-    // Clear the progress history
+    // Clear the progress history for this video
     this.extractionProgress.delete(code);
   }
 
@@ -159,29 +164,46 @@ export class FramesExtractionStateCron {
   ): Promise<void> {
     const supabase = this.db.getClient();
 
-    // Only mark as finished if we've extracted everything and progress hasn't changed
+    // Compute whether we should finish extraction:
+    // Finished if we've extracted everything and the progress hasn't changed for MAX_REPEATS.
     const shouldFinish =
       currentProgress.repeats >= MAX_REPEATS &&
       currentProgress.extracted === currentProgress.total;
 
-    const newState = shouldFinish ? false : true; // is_extracted: false means finished
+    // By design, is_extracted === false means finished.
+    let newState = shouldFinish ? false : true;
 
-    const { data: oldState } = await supabase
+    // Fetch the latest state of the video from the database.
+    const { data: job, error: jobError } = await supabase
       .from('insta_content')
       .select('is_extracted')
       .eq('code', code)
       .single();
 
-    if (oldState?.is_extracted === newState) return;
+    if (jobError) {
+      console.error(
+        `Error fetching state for video ${code}:`,
+        jobError.message,
+      );
+      return;
+    }
 
-    // Update state
+    // If the video is already finished, lock the state to finished.
+    if (job.is_extracted === false) {
+      newState = false;
+    }
+
+    // Only update if there is a change in state.
+    if (job.is_extracted === newState) return;
+
     const { error: updateError } = await supabase
       .from('insta_content')
       .update({ is_extracted: newState })
       .eq('code', code);
 
     if (updateError) {
-      console.error(`Error updating state for ${code}:`, updateError);
+      console.error(`Error updating state for ${code}:`, updateError.message);
+      return;
     }
   }
 
@@ -194,9 +216,8 @@ export class FramesExtractionStateCron {
     }
   }
 
-  /**
-   * Get the latest progress entry for a video from memory
-   */
+  // Helper getters / setters for extraction progress
+
   getExtractionProgressFromMemory(
     code: string,
   ): { total: number; extracted: number; repeats: number } | null {
@@ -207,9 +228,6 @@ export class FramesExtractionStateCron {
     return progressHistory[progressHistory.length - 1];
   }
 
-  /**
-   * Get the full progress history for a video from memory
-   */
   getExtractionProgressHistory(
     code: string,
   ): { total: number; extracted: number; repeats: number }[] | null {
@@ -220,22 +238,16 @@ export class FramesExtractionStateCron {
     return [...progressHistory];
   }
 
-  /**
-   * Manually set the extraction progress history for a video.
-   */
   setExtractionProgressHistory(
     code: string,
     history: { total: number; extracted: number; repeats?: number }[],
   ): void {
     if (!Array.isArray(history)) return;
-
-    // Normalize history by ensuring `repeats` field is present
     const normalizedHistory = history.map((entry) => ({
       total: entry.total,
       extracted: entry.extracted,
       repeats: entry.repeats ?? 0,
     }));
-
     this.extractionProgress.set(code, normalizedHistory);
   }
 }
