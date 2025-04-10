@@ -608,7 +608,14 @@ export class AiJobsService {
         { total, processed: analyzed },
       ]);
 
-      progressHistory = [{ total, processed: analyzed, repeats: 0 }];
+      progressHistory = [
+        {
+          total,
+          processed: analyzed,
+          repeats: 0,
+          changedRepeats: 0,
+        },
+      ];
     }
 
     return {
