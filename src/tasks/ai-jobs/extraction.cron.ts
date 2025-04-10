@@ -25,9 +25,6 @@ export class FramesExtractionStateCron {
     const supabase = this.db.getClient();
 
     try {
-      // Set a statement timeout to limit long-running queries.
-      await this.setTimeout(5000);
-
       const { data: monitoredVideos, error: videosError } = await supabase
         .from('insta_content')
         .select('code, publish_date, is_extracted')
@@ -98,29 +95,12 @@ export class FramesExtractionStateCron {
     }
   }
 
-  // Helper to set statement timeout on the Supabase client.
-  private async setTimeout(timeoutMs: number): Promise<void> {
-    const supabase = this.db.getClient();
-    try {
-      const { error } = await supabase.rpc('set_statement_timeout', {
-        timeout_ms: timeoutMs,
-      });
-      if (error) {
-        this.logger.warn(`Failed to set statement timeout: ${error.message}`);
-      }
-    } catch (error) {
-      this.logger.error(`Error setting statement timeout: ${error}`);
-    }
-  }
-
   // Retrieves current extraction progress stats via RPC.
   private async getCurrentProgress(
     code: string,
   ): Promise<ExtractionProgressEntry | null> {
     const supabase = this.db.getClient();
     try {
-      await this.setTimeout(5000);
-
       const { data: videoData, error: videoError } = await supabase
         .from('insta_content')
         .select('publish_date')
