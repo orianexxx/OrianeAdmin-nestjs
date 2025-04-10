@@ -2,19 +2,25 @@ import { Injectable } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { SupabaseService } from '../../database/supabase.service';
 
-const MAX_REPEATS = 10;
+const MAX_REPEATS_TO_FINISH = 10; // cycles with stagnant progress to mark as finished
+const MAX_REPEATS_TO_RUN = 3; // cycles with changed progress to trigger a restart from FINISHED
+
+// We’re adding an optional changedRepeats property to track changed progress counts.
+interface JobProgressEntry {
+  processed: number;
+  total: number;
+  repeats: number; // for stagnant progress (used when job is running)
+  changedRepeats?: number; // for tracking changed progress when job is FINISHED
+}
 
 @Injectable()
 export class AiJobsAnalysisStateCron {
-  // In-memory storage for job progress
-  private jobProgress: Map<
-    string,
-    { processed: number; total: number; repeats: number }[]
-  > = new Map();
+  // In-memory storage for job progress (each job id maps to a history of progress entries)
+  private jobProgress: Map<string, JobProgressEntry[]> = new Map();
 
   constructor(private readonly db: SupabaseService) {}
 
-  @Cron(CronExpression.EVERY_30_SECONDS)
+  @Cron(CronExpression.EVERY_10_SECONDS)
   async analyzeJobsProgress() {
     const supabase = this.db.getClient();
 
@@ -44,44 +50,61 @@ export class AiJobsAnalysisStateCron {
         const progressHistory = this.jobProgress.get(job.id);
         const lastProgress = progressHistory[progressHistory.length - 1];
 
-        // Check if we need to restart a FINISHED job
-        if (
-          job.state === 'FINISHED' &&
-          currentProgress.total > currentProgress.processed
-        ) {
-          // There's new content to analyze, restart the job
-          await this.restartJob(job.id);
-          currentProgress.repeats = 0;
-        }
-        // Check if progress has changed
-        else if (
-          lastProgress &&
-          lastProgress.processed === currentProgress.processed &&
-          lastProgress.total === currentProgress.total
-        ) {
-          // Progress hasn't changed, increment repeats
-          currentProgress.repeats = lastProgress.repeats + 1;
+        if (job.state === 'FINISHED') {
+          // When the job is finished, we only want to transition it back to RUNNING
+          // if the current progress has changed compared to the last cycle.
+          if (
+            lastProgress &&
+            (lastProgress.processed !== currentProgress.processed ||
+              lastProgress.total !== currentProgress.total)
+          ) {
+            // Increment a separate counter for changed progress
+            currentProgress.repeats = (lastProgress.repeats || 0) + 1;
+          } else {
+            currentProgress.repeats = 0;
+          }
+
+          // Only if we see consistent change for MAX_REPEATS_TO_RUN cycles
+          // and there is new content to process, then restart the job.
+          if (
+            currentProgress.repeats >= MAX_REPEATS_TO_RUN &&
+            currentProgress.total > currentProgress.processed
+          ) {
+            // Restarting the job will update the state to RUNNING and clear memory for this job.
+            await this.restartJob(job.id);
+            // Clear the history after restart to start fresh monitoring.
+            this.jobProgress.delete(job.id);
+            // Skip further processing for this job in the current cycle.
+            continue;
+          }
         } else {
-          // Progress has changed, reset repeats
-          currentProgress.repeats = 0;
+          // For non-finished jobs, check if the progress is stagnant:
+          if (
+            lastProgress &&
+            lastProgress.processed === currentProgress.processed &&
+            lastProgress.total === currentProgress.total
+          ) {
+            currentProgress.repeats = lastProgress.repeats + 1;
+          } else {
+            currentProgress.repeats = 0;
+          }
         }
 
-        // Add to history
+        // Save the current progress entry
         progressHistory.push(currentProgress);
-
-        // Keep only last MAX_REPEATS entries
-        if (progressHistory.length > MAX_REPEATS) {
+        // Keep history under the threshold to avoid unbounded memory growth.
+        if (progressHistory.length > MAX_REPEATS_TO_FINISH) {
           progressHistory.shift();
         }
 
-        // Update job state if needed
+        // Update the job state as needed (this will handle appending end_dates correctly)
         await this.updateJobState(job.id, currentProgress);
       } catch (error) {
         console.error(`Error processing job ${job.id}:`, error);
       }
     }
 
-    // Clean up completed jobs from memory that haven't changed in a while
+    // Clean up in-memory data for jobs that have been stable for MAX_REPEATS_TO_FINISH cycles.
     this.cleanupCompletedJobs();
   }
 
@@ -101,7 +124,7 @@ export class AiJobsAnalysisStateCron {
       if (jobError)
         throw new Error(`Error fetching job data: ${jobError.message}`);
 
-      // Get total and analyzed counts
+      // Get total and analyzed counts concurrently
       const [totalResult, analyzedResult] = await Promise.all([
         supabase.rpc('get_total_content_count', {
           p_date: jobData.published_date,
@@ -126,7 +149,7 @@ export class AiJobsAnalysisStateCron {
       return {
         total,
         processed,
-        repeats: 0,
+        repeats: 0, // initial repeat count
       };
     } catch (error) {
       console.error(`Error getting progress for job ${jobId}:`, error);
@@ -137,21 +160,20 @@ export class AiJobsAnalysisStateCron {
   private async restartJob(jobId: string): Promise<void> {
     const supabase = this.db.getClient();
 
-    // Update state to RUNNING and clear the progress tracking
+    // Update state to RUNNING and optionally reset any other relevant fields
     const { error: updateError } = await supabase
       .from('ai_jobs')
       .update({
         state: 'RUNNING',
-        // Reset any other relevant fields if needed
       })
       .eq('id', jobId);
 
     if (updateError) {
-      console.error(`Error restarting job ${jobId}:`, updateError);
+      console.error(`Error restarting job ${jobId}:`, updateError.message);
       return;
     }
 
-    // Clear the progress history for this job
+    // Clear the in-memory progress history for this job
     this.jobProgress.delete(jobId);
   }
 
@@ -161,16 +183,18 @@ export class AiJobsAnalysisStateCron {
   ): Promise<void> {
     const supabase = this.db.getClient();
 
-    // Determine if the job should be finished: progress has not changed for MAX_REPEATS cycles
-    // and everything has been processed.
+    // Determine if the job should be marked as finished.
+    // For non-finished jobs, we require stagnant progress (no change) for MAX_REPEATS_TO_FINISH cycles
+    // and that the work is complete.
     const shouldFinish =
-      currentProgress.repeats >= MAX_REPEATS &&
+      currentProgress.repeats >= MAX_REPEATS_TO_FINISH &&
       currentProgress.processed === currentProgress.total;
 
-    // Decide new state based on progress
+    // Decide new state based on progress.
+    // When progress is changing in FINISHED state, we handle the transition externally (via restartJob).
     const newState = shouldFinish ? 'FINISHED' : 'RUNNING';
 
-    // Fetch current job details including state, start_dates, and end_dates arrays.
+    // Fetch current job details including state and the start_dates/end_dates arrays.
     const { data: job, error: jobError } = await supabase
       .from('ai_jobs')
       .select('state, start_dates, end_dates')
@@ -185,11 +209,11 @@ export class AiJobsAnalysisStateCron {
       return;
     }
 
-    // If current state is already FINISHED and new state is FINISHED,
+    // If the current state is already FINISHED and new state is FINISHED,
     // no update is needed.
     if (job.state === 'FINISHED' && newState === 'FINISHED') return;
 
-    // Update the job state only if there's a change.
+    // Update the job state only if it has changed.
     if (job.state !== newState) {
       const { error: updateError } = await supabase
         .from('ai_jobs')
@@ -197,13 +221,17 @@ export class AiJobsAnalysisStateCron {
         .eq('id', jobId);
 
       if (updateError) {
-        console.error(`Error updating state for job ${jobId}:`, updateError);
+        console.error(
+          `Error updating state for job ${jobId}:`,
+          updateError.message,
+        );
         return;
       }
     }
 
-    // If transitioning to FINISHED and ensuring we add exactly one finished date:
-    // Only append a finished date if there are more start_dates than end_dates.
+    // Append a finished date ONLY if transitioning to FINISHED and:
+    // a) both start_dates and end_dates are arrays, and
+    // b) there are fewer end_dates than start_dates.
     if (
       newState === 'FINISHED' &&
       Array.isArray(job.start_dates) &&
@@ -223,20 +251,17 @@ export class AiJobsAnalysisStateCron {
   }
 
   private cleanupCompletedJobs() {
+    // Remove jobs from memory that have been stable (stagnant progress)
+    // for at least MAX_REPEATS_TO_FINISH cycles.
     for (const [jobId, progress] of this.jobProgress.entries()) {
       const lastProgress = progress[progress.length - 1];
-      // Only remove from memory if it's been stable for MAX_REPEATS
-      if (lastProgress?.repeats >= MAX_REPEATS) {
+      if (lastProgress?.repeats >= MAX_REPEATS_TO_FINISH) {
         this.jobProgress.delete(jobId);
       }
     }
   }
 
-  /**
-   * Get the latest progress entry for a job from memory
-   * @param jobId The job ID to get progress for
-   * @returns The latest progress entry or null if not found
-   */
+  // Helper methods for external access (getters and setter for job progress)
   getJobProgressFromMemory(
     jobId: string,
   ): { processed: number; total: number; repeats: number } | null {
@@ -247,11 +272,6 @@ export class AiJobsAnalysisStateCron {
     return progressHistory[progressHistory.length - 1];
   }
 
-  /**
-   * Get the full progress history for a job from memory
-   * @param jobId The job ID to get history for
-   * @returns Array of progress entries or null if not found
-   */
   getJobProgressHistory(
     jobId: string,
   ): { processed: number; total: number; repeats: number }[] | null {
@@ -259,14 +279,9 @@ export class AiJobsAnalysisStateCron {
     if (!progressHistory) {
       return null;
     }
-    return [...progressHistory]; // Return a copy to prevent external modifications
+    return [...progressHistory];
   }
 
-  /**
-   * Manually set the job progress history for a given job.
-   * @param jobId The job ID
-   * @param history Array of progress entries to store
-   */
   setJobProgressHistory(
     jobId: string,
     history: { processed: number; total: number; repeats?: number }[],
