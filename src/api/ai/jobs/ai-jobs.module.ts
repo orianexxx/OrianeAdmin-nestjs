@@ -5,10 +5,12 @@ import { AiJobsService } from './ai-jobs.service';
 import { DatabaseModule } from '../../../database/database.module';
 import { AiJobsProcessor } from './ai-jobs.processor';
 import { AwsModule } from '../../../aws/aws.module';
+import { TasksModule } from '../../../tasks/tasks.module';
 
 @Module({
   imports: [
     DatabaseModule,
+    TasksModule,
     AwsModule,
     BullModule.registerQueue({
       name: 'aiJobsQueue',
