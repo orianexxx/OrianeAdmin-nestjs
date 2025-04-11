@@ -14,15 +14,17 @@ export class AiResultsService {
   async getAiResults(
     offset: number,
     limit: number,
-    search?: string,
+    order?: 'asc' | 'desc' | null,
+    sortBy?: string | null,
+    search?: string | null,
   ): Promise<{ data: AiResults; total: number }> {
-    const { data, error } = await this.db
-      .getClient()
-      .rpc('search_ai_results_json', {
-        p_offset: offset,
-        p_limit: limit,
-        p_search: search || '',
-      });
+    const { data, error } = await this.db.getClient().rpc('search_ai_results', {
+      p_offset: offset,
+      p_limit: limit,
+      p_search: search || '',
+      p_order: order || 'desc',
+      p_sort: sortBy || 'created_at',
+    });
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
@@ -33,15 +35,17 @@ export class AiResultsService {
   async getAiMatches(
     offset: number,
     limit: number,
-    search?: string,
+    order?: 'asc' | 'desc' | null,
+    sortBy?: string | null,
+    search?: string | null,
   ): Promise<{ data: AiResults; total: number }> {
-    const { data, error } = await this.db
-      .getClient()
-      .rpc('search_ai_matches_json', {
-        p_offset: offset,
-        p_limit: limit,
-        p_search: search || '',
-      });
+    const { data, error } = await this.db.getClient().rpc('search_ai_matches', {
+      p_offset: offset,
+      p_limit: limit,
+      p_search: search || '',
+      p_order: order || 'desc',
+      p_sort: sortBy || 'created_at',
+    });
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
