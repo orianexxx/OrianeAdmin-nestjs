@@ -521,12 +521,12 @@ export class AiJobsService {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
       .from('ai_jobs')
-      .select('processed_videos, start_dates, end_dates')
+      .select('start_videos, end_videos, start_dates, end_dates')
       .eq('id', jobId)
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new NotFoundException(`Job with ID ${jobId} not found`);
-    const sum = data.processed_videos.reduce(
+    const sum = data.start_videos.reduce(
       (acc: number, curr: number) => acc + curr,
       0,
     );
