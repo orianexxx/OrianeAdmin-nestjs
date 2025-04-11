@@ -200,9 +200,10 @@ export class AiJobsAnalysisStateCron {
     },
   ): Promise<void> {
     const supabase = this.db.getClient();
+    // Query additional fields start_videos and end_videos along with dates.
     const { data: job, error: jobError } = await supabase
       .from('ai_jobs')
-      .select('state, start_dates, end_dates')
+      .select('state, start_dates, end_dates, start_videos, end_videos')
       .eq('id', jobId)
       .single();
 
@@ -226,6 +227,7 @@ export class AiJobsAnalysisStateCron {
           : 'RUNNING';
     }
 
+    // If the state hasn't changed, no need to update.
     if (job.state === newState) return;
 
     const { error: updateError } = await supabase
@@ -239,20 +241,42 @@ export class AiJobsAnalysisStateCron {
       return;
     }
 
-    // Append finished date if transitioning to FINISHED and if needed.
-    if (
-      newState === 'FINISHED' &&
-      Array.isArray(job.start_dates) &&
-      Array.isArray(job.end_dates) &&
-      job.start_dates.length > job.end_dates.length
-    ) {
-      const { error: endDateError } = await supabase.rpc('append_end_date', {
-        job_id: jobId,
-      });
-      if (endDateError) {
-        this.logger.error(
-          `Error appending end date for job ${jobId}: ${endDateError.message}`,
+    // If transitioning to FINISHED, handle appending additional metadata.
+    if (newState === 'FINISHED') {
+      // Append end date only if there is a pending run (start_dates.length > end_dates.length)
+      if (
+        Array.isArray(job.start_dates) &&
+        Array.isArray(job.end_dates) &&
+        job.start_dates.length > job.end_dates.length
+      ) {
+        const { error: endDateError } = await supabase.rpc('append_end_date', {
+          job_id: jobId,
+        });
+        if (endDateError) {
+          this.logger.error(
+            `Error appending end date for job ${jobId}: ${endDateError.message}`,
+          );
+        }
+      }
+
+      // Append processed videos only if there is a pending run (start_videos.length > end_videos.length)
+      if (
+        Array.isArray(job.start_videos) &&
+        Array.isArray(job.end_videos) &&
+        job.start_videos.length > job.end_videos.length
+      ) {
+        const { error: endVideosError } = await supabase.rpc(
+          'append_end_video',
+          {
+            job_id: jobId,
+            video_batch: currentProgress.processed,
+          },
         );
+        if (endVideosError) {
+          this.logger.error(
+            `Error appending end videos for job ${jobId}: ${endVideosError.message}`,
+          );
+        }
       }
     }
   }

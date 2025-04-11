@@ -681,7 +681,7 @@ export class AiJobsService {
         totalRes.data && totalRes.data[0] ? totalRes.data[0].total : 0;
       /* 3. Run RPC calls concurrently */
       await Promise.all([
-        supabase.rpc('append_processed_video', {
+        supabase.rpc('append_start_video', {
           job_id: jobId,
           video_batch: total,
         }),
