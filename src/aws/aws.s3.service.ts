@@ -8,6 +8,7 @@ import { Readable } from 'stream';
 export class AwsS3Service implements OnModuleInit {
   private s3Client: S3Client;
   private readonly logger = new Logger(AwsS3Service.name);
+  private debug: boolean = false;
 
   constructor(private configService: ConfigService) {}
 
@@ -17,13 +18,11 @@ export class AwsS3Service implements OnModuleInit {
     const secretAccessKey = this.configService.get<string>(
       'AWS_SECRET_ACCESS_KEY',
     );
-
     if (!region || !accessKeyId || !secretAccessKey) {
       throw new Error(
         'Missing required AWS configuration. Please check your environment variables.',
       );
     }
-
     this.s3Client = new S3Client({
       region,
       credentials: {
@@ -31,7 +30,9 @@ export class AwsS3Service implements OnModuleInit {
         secretAccessKey,
       },
     });
-    this.logger.log('AWS S3 client initialized successfully');
+    if (this.debug) {
+      this.logger.log('AWS S3 client initialized successfully');
+    }
   }
 
   /**
@@ -73,7 +74,9 @@ export class AwsS3Service implements OnModuleInit {
       });
       const response = await this.s3Client.send(command);
       const stream = response.Body as Readable;
-      this.logger.log(`Successfully downloaded video from S3: ${key}`);
+      if (this.debug) {
+        this.logger.log(`Successfully downloaded video from S3: ${key}`);
+      }
       return await this.streamToBuffer(stream);
     } catch (error) {
       this.logger.error(`Error downloading video from S3: ${key}`, error);
@@ -108,7 +111,9 @@ export class AwsS3Service implements OnModuleInit {
       });
       const response = await this.s3Client.send(command);
       const stream = response.Body as Readable;
-      this.logger.log(`Successfully downloaded image from S3: ${key}`);
+      if (this.debug) {
+        this.logger.log(`Successfully downloaded image from S3: ${key}`);
+      }
       return await this.streamToBuffer(stream);
     } catch (error) {
       this.logger.error(`Error downloading image from S3: ${key}`, error);
@@ -138,7 +143,9 @@ export class AwsS3Service implements OnModuleInit {
       const signedUrl = await getSignedUrl(this.s3Client, command, {
         expiresIn,
       });
-      this.logger.log(`Generated signed URL for key: ${key}`);
+      if (this.debug) {
+        this.logger.log(`Generated signed URL for key: ${key}`);
+      }
       return signedUrl;
     } catch (error) {
       this.logger.error(`Error generating signed URL for key: ${key}`, error);

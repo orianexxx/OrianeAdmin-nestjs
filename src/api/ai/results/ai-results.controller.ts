@@ -21,9 +21,17 @@ export class AiResultsController {
     @Query('offset', ParseIntPipe)
     offset: number,
     @Query('limit', ParseIntPipe) limit: number,
-    @Query('search') search?: string,
+    @Query('order') order?: 'asc' | 'desc' | null,
+    @Query('sort_by') sortBy?: string | null,
+    @Query('search') search?: string | null,
   ): Promise<{ data: AiResults; total: number }> {
-    return this.aiResultsService.getAiResults(offset, limit, search);
+    return this.aiResultsService.getAiResults(
+      offset,
+      limit,
+      order,
+      sortBy,
+      search,
+    );
   }
 
   @Get('matches')
@@ -31,9 +39,17 @@ export class AiResultsController {
     @Query('offset', ParseIntPipe)
     offset: number,
     @Query('limit', ParseIntPipe) limit: number,
-    @Query('search') search?: string,
+    @Query('order') order?: 'asc' | 'desc' | null,
+    @Query('sort_by') sortBy?: string | null,
+    @Query('search') search?: string | null,
   ): Promise<{ data: AiResults; total: number }> {
-    return this.aiResultsService.getAiMatches(offset, limit, search);
+    return this.aiResultsService.getAiMatches(
+      offset,
+      limit,
+      order,
+      sortBy,
+      search,
+    );
   }
 
   @Get('matches/number/:jobId')
