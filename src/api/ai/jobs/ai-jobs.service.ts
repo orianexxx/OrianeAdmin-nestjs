@@ -1044,4 +1044,31 @@ export class AiJobsService {
       console.error(`Failed to send batch: ${e.message}`);
     }
   }
+
+  /** Updates the threshold for an AI job
+   * @param id {string}
+   * @param threshold {number}
+   * @returns {Promise<void>}
+   */
+  async updateThreshold(id: string, threshold: number): Promise<boolean> {
+    try {
+      const supabase = this.db.getClient();
+      const { error } = await supabase
+        .from('ai_jobs')
+        .update({ threshold })
+        .eq('id', id);
+      if (error) {
+        throw new HttpException(
+          error.message,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      return true;
+    } catch (error) {
+      console.error(
+        `Failed to update threshold for job ${id}: ${error.message}`,
+      );
+      return false;
+    }
+  }
 }

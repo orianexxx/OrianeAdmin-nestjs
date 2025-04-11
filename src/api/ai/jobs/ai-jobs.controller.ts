@@ -202,6 +202,19 @@ export class AiJobsController {
     return await this.aiJobsService.putAiJob(jobData);
   }
 
+  @Put(':id/update-threshold')
+  @ApiOperation({ summary: 'Update the threshold for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Threshold updated successfully',
+  })
+  async updateThreshold(
+    @Param('id') id: string,
+    @Body('threshold') threshold: number,
+  ): Promise<boolean> {
+    return await this.aiJobsService.updateThreshold(id, threshold);
+  }
+
   @Patch(':id')
   @ApiOperation({ summary: 'Patch an AI job' })
   @ApiResponse({

@@ -49,11 +49,15 @@ export class AiResultsService {
     return { data: parsed.rows || [], total: parsed.total || 0 };
   }
 
-  async getAiMatchesByJobId(jobId: string): Promise<{ matches: number }> {
+  async getAiMatchesByJobId(
+    jobId: string,
+    threshold: number,
+  ): Promise<{ matches: number }> {
     const { data, error } = await this.db
       .getClient()
       .rpc('count_high_similarity_for_job', {
-        job: jobId,
+        job_id_param: jobId,
+        threshold_param: threshold,
       });
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
