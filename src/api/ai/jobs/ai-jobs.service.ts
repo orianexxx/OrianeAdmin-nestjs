@@ -1071,4 +1071,39 @@ export class AiJobsService {
       return false;
     }
   }
+
+  /** Get threshold by JobId
+   * @param id {string}
+   * @returns {Promise<number>}
+   */
+  async getThreshold(id: string): Promise<number> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs')
+      .select('threshold')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    return data.threshold;
+  }
+
+  /** Get all jobs thresholds
+   * @returns {Promise<Record<string, number>>}
+   */
+  async getAllThresholds(): Promise<Record<string, number>> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs')
+      .select('id, threshold')
+      .not('threshold', 'is', null);
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    return data.reduce((acc, job) => {
+      acc[job.id] = job.threshold;
+      return acc;
+    }, {});
+  }
 }

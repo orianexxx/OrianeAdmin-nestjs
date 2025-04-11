@@ -160,6 +160,26 @@ export class AiJobsController {
     return await this.aiJobsService.getAiJobByCode(code);
   }
 
+  @Get('threshold/:id')
+  @ApiOperation({ summary: 'Get the threshold for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Threshold retrieved successfully',
+  })
+  async getThreshold(@Param('id') id: string): Promise<number> {
+    return await this.aiJobsService.getThreshold(id);
+  }
+
+  @Get('all-thresholds')
+  @ApiOperation({ summary: 'Get all jobs thresholds' })
+  @ApiResponse({
+    status: 200,
+    description: 'All jobs thresholds retrieved successfully',
+  })
+  async getAllThresholds(): Promise<Record<string, number>> {
+    return await this.aiJobsService.getAllThresholds();
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get an AI job by ID' })
   @ApiResponse({
@@ -202,19 +222,6 @@ export class AiJobsController {
     return await this.aiJobsService.putAiJob(jobData);
   }
 
-  @Put(':id/update-threshold')
-  @ApiOperation({ summary: 'Update the threshold for an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'Threshold updated successfully',
-  })
-  async updateThreshold(
-    @Param('id') id: string,
-    @Body('threshold') threshold: number,
-  ): Promise<boolean> {
-    return await this.aiJobsService.updateThreshold(id, threshold);
-  }
-
   @Patch(':id')
   @ApiOperation({ summary: 'Patch an AI job' })
   @ApiResponse({
@@ -239,5 +246,18 @@ export class AiJobsController {
   async deleteAiJob(@Param('id') id: string): Promise<{ message: string }> {
     await this.aiJobsService.deleteAiJob(id);
     return { message: `Job with ID ${id} has been deleted` };
+  }
+
+  @Put(':id/update-threshold')
+  @ApiOperation({ summary: 'Update the threshold for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Threshold updated successfully',
+  })
+  async updateThreshold(
+    @Param('id') id: string,
+    @Body('threshold') threshold: number,
+  ): Promise<boolean> {
+    return await this.aiJobsService.updateThreshold(id, threshold);
   }
 }
