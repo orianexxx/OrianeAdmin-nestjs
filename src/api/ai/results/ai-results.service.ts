@@ -116,12 +116,16 @@ export class AiResultsService {
     if (error) throw new Error(error.message);
   }
 
-  async postAiMatchesMistake(id: string): Promise<{ message: string }> {
+  async postAiMatchesMistake(
+    id: string,
+  ): Promise<{ message: string; success: boolean }> {
     const supabase = this.db.getClient();
     const { error } = await supabase
       .from('mistaken_matches')
       .insert({ ai_result_id: id });
-    if (error) throw new Error(error.message);
-    return { message: 'Match marked as mistake' };
+    if (error) {
+      return { message: error.message, success: false };
+    }
+    return { message: 'Match marked as mistake', success: true };
   }
 }

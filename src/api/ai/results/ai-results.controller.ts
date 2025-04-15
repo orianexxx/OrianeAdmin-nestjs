@@ -63,7 +63,7 @@ export class AiResultsController {
   @Post('matches/mistake/:id')
   async postAiMatchesMistake(
     @Param('id') id: string,
-  ): Promise<{ message: string }> {
+  ): Promise<{ message: string; success: boolean }> {
     return this.aiResultsService.postAiMatchesMistake(id);
   }
 
