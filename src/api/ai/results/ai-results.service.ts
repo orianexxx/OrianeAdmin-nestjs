@@ -115,4 +115,13 @@ export class AiResultsService {
     const { error } = await supabase.from('ai_results').delete().eq('id', id);
     if (error) throw new Error(error.message);
   }
+
+  async postAiMatchesMistake(id: string): Promise<{ message: string }> {
+    const supabase = this.db.getClient();
+    const { error } = await supabase
+      .from('mistaken_matches')
+      .insert({ ai_result_id: id });
+    if (error) throw new Error(error.message);
+    return { message: 'Match marked as mistake' };
+  }
 }

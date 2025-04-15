@@ -60,6 +60,13 @@ export class AiResultsController {
     return this.aiResultsService.getAiMatchesByJobId(jobId, threshold);
   }
 
+  @Post('matches/mistake/:id')
+  async postAiMatchesMistake(
+    @Param('id') id: string,
+  ): Promise<{ message: string }> {
+    return this.aiResultsService.postAiMatchesMistake(id);
+  }
+
   @Get(':id')
   async getAiResult(@Param('id') id: string): Promise<AiResult> {
     return this.aiResultsService.getAiResult(id);
