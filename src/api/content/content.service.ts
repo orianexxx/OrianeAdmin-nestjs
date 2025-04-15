@@ -48,7 +48,7 @@ export class ContentService {
       query = query.eq('is_watched', true);
     }
     if (search) {
-      query = query.ilike('username', `%${search}%`);
+      query = query.or(`username.ilike.%${search}%,code.ilike.%${search}%`);
     }
     const { count, error: countError } = await query;
     if (countError) {
@@ -345,85 +345,6 @@ export class ContentService {
   }
 
   /**
-   * Refresh all content
-   * @description This function refreshes all content by fetching the content from the database and refreshing it.
-   * @returns {status: string, message: string, data?: any[]}
-   */
-  async refreshAllContent(): Promise<{
-    status: string;
-    message: string;
-    data?: any[];
-  }> {
-    try {
-      const supabase = this.db.getClient();
-      const { data, error } = await supabase
-        .from('insta_content')
-        .select('code')
-        .eq('is_deactivated', false);
-      if (error) {
-        throw new HttpException(
-          'Error fetching content',
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      const codes = data.map((c) => c.code);
-      await Promise.all(
-        codes.map(async (code) => {
-          await this.refreshContentByCode(code);
-        }),
-      );
-      return { status: 'success', message: `All content refreshed` };
-    } catch (error) {
-      this.logger.error(`Error refreshing all content: ${error.message}`);
-      throw new HttpException(
-        'Error refreshing all content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
-  /**
-   * Get the progress of the refresh all content
-   * @description This function gets the progress of the refresh all content by fetching the total number of content and the number of content refreshed.
-   * @returns {total: number, refreshed: number, progress: number}
-   */
-  async getRefreshAllContentProgress(): Promise<{
-    total: number;
-    refreshed: number;
-    progress: number;
-  }> {
-    try {
-      const supabase = this.db.getClient();
-      const { data, error } = await supabase
-        .from('insta_content')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_deactivated', false);
-      if (error) {
-        throw new HttpException(
-          'Error fetching content',
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      const total = data.length;
-      const refreshed = data.filter((c) => c.last_refreshed_at).length;
-      const progress = Math.round((refreshed / total) * 100 * 100) / 100;
-      return {
-        total,
-        refreshed,
-        progress,
-      };
-    } catch (error) {
-      this.logger.error(
-        `Error getting refresh all content progress: ${error.message}`,
-      );
-      throw new HttpException(
-        'Error getting refresh all content progress',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
-  /**
    * Update watched users content
    * @description This function updates the watched users content by fetching the users from the database and sending them to the queue.
    * It also updates the timestamp of the watched users updates.
@@ -455,6 +376,7 @@ export class ContentService {
           .select('username')
           .eq('is_watched', true)
           .eq('is_deactivated', false)
+          .eq('state_error', false)
           .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`)
           .range(offset, offset + limit - 1);
         if (error) {
@@ -517,7 +439,7 @@ export class ContentService {
    * @returns {status: string, message: string}
    */
   async updateWatchedUsersContentByUsername(username: string): Promise<{
-    status: string;
+    success: boolean;
     message: string;
   }> {
     try {
@@ -547,17 +469,17 @@ export class ContentService {
         );
       });
       return {
-        status: 'success',
+        success: true,
         message: `Content update triggered for ${username}`,
       };
     } catch (error) {
       this.logger.error(
         `Error updating watched users content: ${error.message}`,
       );
-      throw new HttpException(
-        `Failed to run update watched user content for ${username}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      return {
+        success: false,
+        message: `Failed to run update watched user content for ${username}`,
+      };
     }
   }
 
@@ -580,7 +502,8 @@ export class ContentService {
       .from('oriane_users')
       .select('*', { count: 'exact', head: true })
       .eq('is_watched', true)
-      .eq('is_deactivated', false);
+      .eq('is_deactivated', false)
+      .eq('state_error', false);
     if (totalError) {
       throw new HttpException(
         'Error fetching total watched users',
@@ -593,6 +516,7 @@ export class ContentService {
       .select('*', { count: 'exact', head: true })
       .eq('is_watched', true)
       .eq('is_deactivated', false)
+      .eq('state_error', false)
       .gte('last_fetched', todayStart.toISOString())
       .lt('last_fetched', tomorrowStart.toISOString());
     if (todayError) {

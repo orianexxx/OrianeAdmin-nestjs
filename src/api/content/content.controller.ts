@@ -74,16 +74,6 @@ export class ContentController {
     return await this.contentService.refreshContentByCode(code);
   }
 
-  @Get('refresh-content/all')
-  async refreshAllContent() {
-    return await this.contentService.refreshAllContent();
-  }
-
-  @Get('refresh-content/all/progress')
-  async getRefreshContentProgress() {
-    return await this.contentService.getRefreshAllContentProgress();
-  }
-
   @Get('run-update-watched-content/all')
   async updateAllWatchedContent() {
     return await this.contentService.updateWatchedUsersContent();
