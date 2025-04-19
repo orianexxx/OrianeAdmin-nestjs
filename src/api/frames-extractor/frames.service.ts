@@ -177,7 +177,7 @@ export class FramesExtractorService {
       if (codes?.length > 0) {
         const { error: updateError } = await supabase
           .from('insta_content')
-          .update({ is_extracting: true })
+          .update({ is_extracted: true })
           .in('code', codes);
 
         if (updateError) {
