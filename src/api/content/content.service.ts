@@ -345,6 +345,26 @@ export class ContentService {
   }
 
   /**
+   * @description This function gets the last content collector timestamp from the database.
+   * @returns {string}
+   */
+  async getLastContentCollectorTimestamp(): Promise<string> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('global_events')
+      .select('last_content_collector_at')
+      .eq('id', 0)
+      .single();
+    if (error) {
+      throw new HttpException(
+        'Failed to get last content collector timestamp',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return data?.last_content_collector_at || null;
+  }
+
+  /**
    * Update watched users content
    * @description This function updates the watched users content by fetching the users from the database and sending them to the queue.
    * It also updates the timestamp of the watched users updates.

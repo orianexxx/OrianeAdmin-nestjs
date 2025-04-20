@@ -74,6 +74,11 @@ export class ContentController {
     return await this.contentService.refreshContentByCode(code);
   }
 
+  @Get('last-acquisition-timestamp')
+  async getLastContentCollectorTimestamp() {
+    return await this.contentService.getLastContentCollectorTimestamp();
+  }
+
   @Get('run-update-watched-content/all')
   async updateAllWatchedContent() {
     return await this.contentService.updateWatchedUsersContent();
