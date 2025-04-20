@@ -14,8 +14,8 @@ const FRAMES_PER_SECOND = 1;
 const BATCH_SIZE = 1000;
 
 @Injectable()
-export class FramesExtractorService {
-  private readonly logger = new Logger(FramesExtractorService.name);
+export class ExtractionService {
+  private readonly logger = new Logger(ExtractionService.name);
 
   constructor(
     private readonly db: SupabaseService,
@@ -664,5 +664,24 @@ export class FramesExtractorService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+  }
+
+  /**
+   * Gets the last extraction timestamp
+   */
+  async getLastExtractionTimestamp(): Promise<string> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('global_events')
+      .select('last_extraction_at')
+      .eq('id', 0)
+      .single();
+    if (error) {
+      throw new HttpException(
+        'Failed to get last extraction timestamp',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return data?.last_extraction_at || null;
   }
 }

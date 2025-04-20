@@ -1,13 +1,11 @@
 import { Controller, Get, Logger, Param } from '@nestjs/common';
-import { FramesExtractorService } from './frames.service';
+import { ExtractionService } from './extraction.service';
 
-@Controller('video-frames')
-export class FramesExtractorController {
-  private readonly logger = new Logger(FramesExtractorController.name);
+@Controller('video-extraction')
+export class ExtractionController {
+  private readonly logger = new Logger(ExtractionController.name);
 
-  constructor(
-    private readonly framesExtractorService: FramesExtractorService,
-  ) {}
+  constructor(private readonly extractionService: ExtractionService) {}
 
   /*
    * Checks if the given code has already been extracted.
@@ -15,33 +13,31 @@ export class FramesExtractorController {
    */
   @Get('verify-extraction/:code')
   async verifyExtractionByCode(@Param('code') code: string) {
-    return await this.framesExtractorService.verifyExtractionByCode(code);
+    return await this.extractionService.verifyExtractionByCode(code);
   }
 
   /*
    * Sends a single message to SQS for the provided code.
    */
-  @Get('run-extract-frames/code/:code')
+  @Get('run-extraction/code/:code')
   async extractFramesByCode(@Param('code') code: string) {
-    return await this.framesExtractorService.extractFramesByCode(code);
+    return await this.extractionService.extractFramesByCode(code);
   }
 
   /*
    * Returns the extraction progress (percentage rounded to two decimals) for the provided code.
    */
-  @Get('run-extract-frames/code/:code/progress')
+  @Get('run-extraction/code/:code/progress')
   async getExtractFramesByCodeProgress(@Param('code') code: string) {
-    return await this.framesExtractorService.getExtractFramesByCodeProgress(
-      code,
-    );
+    return await this.extractionService.getExtractFramesByCodeProgress(code);
   }
 
   /*
    * Returns the progress state of the extraction for a given shortcode.
    */
-  @Get('run-extract-frames/code/:code/state')
+  @Get('run-extraction/code/:code/state')
   async getExtractFramesByCodeState(@Param('code') code: string) {
-    return await this.framesExtractorService.getExtractFramesByCodeState(code);
+    return await this.extractionService.getExtractFramesByCodeState(code);
   }
 
   /*
@@ -49,11 +45,11 @@ export class FramesExtractorController {
    * with publish_date greater than the provided date.
    * Sends each shortcode to the SQS queue.
    */
-  @Get('run-extract-frames/date/:published_date')
+  @Get('run-extraction/date/:published_date')
   async extractFramesByPublishedDate(
     @Param('published_date') published_date: string,
   ) {
-    return await this.framesExtractorService.extractFramesByPublishedDate(
+    return await this.extractionService.extractFramesByPublishedDate(
       published_date,
     );
   }
@@ -63,11 +59,11 @@ export class FramesExtractorController {
    * where is_watched is true and publish_date is greater than the provided date,
    * based on the ones where is_extracted is true.
    */
-  @Get('run-extract-frames/date/:published_date/progress')
+  @Get('run-extraction/date/:published_date/progress')
   async getExtractFramesByPublishedDateProgress(
     @Param('published_date') published_date: Date,
   ) {
-    return await this.framesExtractorService.getExtractFramesByPublishedDateProgress(
+    return await this.extractionService.getExtractFramesByPublishedDateProgress(
       published_date,
     );
   }
@@ -75,18 +71,18 @@ export class FramesExtractorController {
   /*
    * Sends extraction jobs for all insta_content rows that are not extracted.
    */
-  @Get('run-extract-frames/all')
+  @Get('run-extraction/all')
   async extractAllFrames() {
-    return await this.framesExtractorService.extractAllFrames();
+    return await this.extractionService.extractAllFrames();
   }
 
   /*
    * Returns the overall extraction progress: the percentage (rounded to two decimals)
    * of non-deactivated insta_content rows that have been extracted.
    */
-  @Get('run-extract-frames/all/progress')
+  @Get('run-extraction/all/progress')
   async getExtractAllFramesProgress() {
-    return await this.framesExtractorService.getExtractAllFramesProgress();
+    return await this.extractionService.getExtractAllFramesProgress();
   }
 
   /**
@@ -94,7 +90,7 @@ export class FramesExtractorController {
    */
   @Get('extraction/:code/state')
   async getExtractionState(@Param('code') code: string) {
-    return await this.framesExtractorService.getExtractionState(code);
+    return await this.extractionService.getExtractionState(code);
   }
 
   /**
@@ -102,6 +98,14 @@ export class FramesExtractorController {
    */
   @Get('extraction/:code/progress-in-memory')
   async getExtractionProgressHistory(@Param('code') code: string) {
-    return await this.framesExtractorService.getExtractionProgressHistory(code);
+    return await this.extractionService.getExtractionProgressHistory(code);
+  }
+
+  /**
+   * Gets the last extraction timestamp
+   */
+  @Get('last-extraction-timestamp')
+  async getLastExtractionTimestamp() {
+    return await this.extractionService.getLastExtractionTimestamp();
   }
 }
