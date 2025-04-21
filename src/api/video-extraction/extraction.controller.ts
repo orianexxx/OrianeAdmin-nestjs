@@ -20,24 +20,24 @@ export class ExtractionController {
    * Sends a single message to SQS for the provided code.
    */
   @Get('run-extraction/code/:code')
-  async extractFramesByCode(@Param('code') code: string) {
-    return await this.extractionService.extractFramesByCode(code);
+  async extractVideosByCode(@Param('code') code: string) {
+    return await this.extractionService.extractVideosByCode(code);
   }
 
   /*
    * Returns the extraction progress (percentage rounded to two decimals) for the provided code.
    */
   @Get('run-extraction/code/:code/progress')
-  async getExtractFramesByCodeProgress(@Param('code') code: string) {
-    return await this.extractionService.getExtractFramesByCodeProgress(code);
+  async getExtractVideosByCodeProgress(@Param('code') code: string) {
+    return await this.extractionService.getExtractVideosByCodeProgress(code);
   }
 
   /*
    * Returns the progress state of the extraction for a given shortcode.
    */
   @Get('run-extraction/code/:code/state')
-  async getExtractFramesByCodeState(@Param('code') code: string) {
-    return await this.extractionService.getExtractFramesByCodeState(code);
+  async getExtractVideosByCodeState(@Param('code') code: string) {
+    return await this.extractionService.getExtractVideosByCodeState(code);
   }
 
   /*
@@ -46,10 +46,10 @@ export class ExtractionController {
    * Sends each shortcode to the SQS queue.
    */
   @Get('run-extraction/date/:published_date')
-  async extractFramesByPublishedDate(
+  async extractVideosByPublishedDate(
     @Param('published_date') published_date: string,
   ) {
-    return await this.extractionService.extractFramesByPublishedDate(
+    return await this.extractionService.extractVideosByPublishedDate(
       published_date,
     );
   }
@@ -60,10 +60,10 @@ export class ExtractionController {
    * based on the ones where is_extracted is true.
    */
   @Get('run-extraction/date/:published_date/progress')
-  async getExtractFramesByPublishedDateProgress(
+  async getExtractVideosByPublishedDateProgress(
     @Param('published_date') published_date: Date,
   ) {
-    return await this.extractionService.getExtractFramesByPublishedDateProgress(
+    return await this.extractionService.getExtractVideosByPublishedDateProgress(
       published_date,
     );
   }
@@ -72,8 +72,8 @@ export class ExtractionController {
    * Sends extraction jobs for all insta_content rows that are not extracted.
    */
   @Get('run-extraction/all')
-  async extractAllFrames() {
-    return await this.extractionService.extractAllFrames();
+  async extractAllVideos() {
+    return await this.extractionService.extractAllVideos();
   }
 
   /*
@@ -81,8 +81,8 @@ export class ExtractionController {
    * of non-deactivated insta_content rows that have been extracted.
    */
   @Get('run-extraction/all/progress')
-  async getExtractAllFramesProgress() {
-    return await this.extractionService.getExtractAllFramesProgress();
+  async getExtractAllVideosProgress() {
+    return await this.extractionService.getExtractAllVideosProgress();
   }
 
   /**

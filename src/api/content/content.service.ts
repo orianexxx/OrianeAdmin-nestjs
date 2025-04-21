@@ -858,4 +858,42 @@ export class ContentService {
       throw new HttpException('Frame image not found', HttpStatus.NOT_FOUND);
     }
   }
+
+  /**
+   * Delete content by code
+   * @param code
+   * @returns {Promise<void>}
+   */
+  async deleteContent(code: string): Promise<void> {
+    const supabase = this.db.getClient();
+    const { error } = await supabase
+      .from('insta_content')
+      .delete()
+      .eq('code', code);
+    if (error) {
+      throw new HttpException(
+        'Error deleting content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /**
+   * Delete content by id_code
+   * @param id_code
+   * @returns {Promise<void>}
+   */
+  async deleteContentById(id_code: string): Promise<void> {
+    const supabase = this.db.getClient();
+    const { error } = await supabase
+      .from('insta_content')
+      .delete()
+      .eq('id_code', id_code);
+    if (error) {
+      throw new HttpException(
+        'Error deleting content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
 }

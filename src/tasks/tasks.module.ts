@@ -30,7 +30,7 @@ import { ExtractionController } from 'src/api/video-extraction/extraction.contro
 import { ContentCollectorTestService } from './collector/contentCollectorTest.service';
 import { ContentCollectorTestController } from './collector/contentCollectorTest.controller';
 import { AiJobsAnalysisStateCron } from './ai-jobs/analysis.cron';
-import { FramesExtractionStateCron } from './ai-jobs/extraction.cron';
+import { VideosExtractionStateCron } from './ai-jobs/extraction.cron';
 
 @Module({
   imports: [
@@ -61,7 +61,7 @@ import { FramesExtractionStateCron } from './ai-jobs/extraction.cron';
     WatchedContentService,
     ProtectedContentService,
     AiJobsAnalysisStateCron,
-    FramesExtractionStateCron,
+    VideosExtractionStateCron,
   ],
   controllers: [
     HandleSchedulerController,
@@ -91,7 +91,7 @@ import { FramesExtractionStateCron } from './ai-jobs/extraction.cron';
     WatchedContentService,
     ContentService,
     AiJobsAnalysisStateCron,
-    FramesExtractionStateCron,
+    VideosExtractionStateCron,
   ],
 })
 export class TasksModule {}
