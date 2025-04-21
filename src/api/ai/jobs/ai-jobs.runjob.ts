@@ -136,6 +136,7 @@ export class AiJobRunnerService {
         .from('insta_content')
         .select('code, publish_date')
         .eq('is_watched', true)
+        .eq('is_extracted', true)
         .gte('publish_date', thresholdDate)
         .order('publish_date', { ascending: true })
         .range(offset, offset + this.pageLimit - 1);

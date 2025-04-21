@@ -8,6 +8,7 @@ import {
   Logger,
   Query,
   Body,
+  Delete,
 } from '@nestjs/common';
 import { ContentService } from './content.service';
 
@@ -145,13 +146,13 @@ export class ContentController {
     return await this.contentService.getFramesImage(code, frame_number);
   }
 
-  @Get('delete-content/:code')
+  @Delete('delete-content/:code')
   async deleteContent(@Param('code') code: string) {
     return await this.contentService.deleteContent(code);
   }
 
-  @Get('delete-content/:id_code')
-  async deleteContentById(@Param('id_code') id_code: string) {
-    return await this.contentService.deleteContentById(id_code);
+  @Delete('delete-content/:id')
+  async deleteContentById(@Param('id') id: string) {
+    return await this.contentService.deleteContentById(id);
   }
 }
