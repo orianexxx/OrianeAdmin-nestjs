@@ -96,8 +96,17 @@ export class AiJobsController {
     );
   }
 
+  @Get(':monitoredVideo/:model/run-job')
+  async runJob(
+    @Param('monitoredVideo') monitoredVideo: string,
+    @Param('model') model: string,
+  ): Promise<{ message: string }> {
+    await this.aiJobsQueue.add('run-job', { monitoredVideo, model });
+    return { message: 'Job enqueued successfully' };
+  }
+
   @Get(':id/run-job')
-  async runJob(@Param('id') id: string): Promise<{ message: string }> {
+  async runJobById(@Param('id') id: string): Promise<{ message: string }> {
     this.aiJobsQueue
       .add('run-job', { jobId: id })
       .catch((err) => console.error(`Error enqueuing job: ${err.message}`));

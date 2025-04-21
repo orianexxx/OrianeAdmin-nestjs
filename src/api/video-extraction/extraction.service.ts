@@ -8,19 +8,19 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { AwsSqsService } from '../../aws/aws.sqs.service';
 import { SupabaseService } from '../../database/supabase.service';
-import { FramesExtractionStateCron } from '../../tasks/ai-jobs/extraction.cron';
+import { VideosExtractionStateCron } from '../../tasks/ai-jobs/extraction.cron';
 
 const FRAMES_PER_SECOND = 1;
 const BATCH_SIZE = 1000;
 
 @Injectable()
-export class FramesExtractorService {
-  private readonly logger = new Logger(FramesExtractorService.name);
+export class ExtractionService {
+  private readonly logger = new Logger(ExtractionService.name);
 
   constructor(
     private readonly db: SupabaseService,
     private readonly configService: ConfigService,
-    private readonly extractionStateCron: FramesExtractionStateCron,
+    private readonly extractionStateCron: VideosExtractionStateCron,
   ) {}
 
   /**
@@ -101,7 +101,7 @@ export class FramesExtractorService {
    * @param code
    * @returns {Promise<{ status: string; message: string }>}
    */
-  async extractFramesByCode(
+  async extractVideosByCode(
     code: string,
   ): Promise<{ status: string; message: string }> {
     try {
@@ -146,7 +146,7 @@ export class FramesExtractorService {
    * @param published_date
    * @returns {Promise<{ message: string }>}
    */
-  async extractFramesByPublishedDate(
+  async extractVideosByPublishedDate(
     published_date: string,
   ): Promise<{ message: string }> {
     try {
@@ -177,7 +177,7 @@ export class FramesExtractorService {
       if (codes?.length > 0) {
         const { error: updateError } = await supabase
           .from('insta_content')
-          .update({ is_extracting: true })
+          .update({ is_extracted: true })
           .in('code', codes);
 
         if (updateError) {
@@ -230,7 +230,7 @@ export class FramesExtractorService {
    *   - is_extracted is false.
    * @returns {Promise<{ message: string; total: number; dispatched: number }>}
    */
-  async extractAllFrames(): Promise<{
+  async extractAllVideos(): Promise<{
     message: string;
     total: number;
     dispatched: number;
@@ -306,7 +306,7 @@ export class FramesExtractorService {
    * @param shortcode
    * @returns {Promise<{ published_at: Date; total: number; extracted: number; progress: number }>}
    */
-  async getExtractFramesByCodeProgress(shortcode: string): Promise<{
+  async getExtractVideosByCodeProgress(shortcode: string): Promise<{
     published_at: Date;
     total: number;
     extracted: number;
@@ -376,7 +376,7 @@ export class FramesExtractorService {
    * Calculates the percentage (rounded to two decimals) of insta_content rows that have been extracted.
    * @returns {Promise<{ total: number; extracted: number; progress: number }>}
    */
-  async getExtractAllFramesProgress(): Promise<{
+  async getExtractAllVideosProgress(): Promise<{
     total: number;
     extracted: number;
     progress: number;
@@ -580,7 +580,7 @@ export class FramesExtractorService {
    * @param shortcode
    * @returns {Promise<{ state: string }>}
    */
-  async getExtractFramesByCodeState(
+  async getExtractVideosByCodeState(
     shortcode: string,
   ): Promise<{ state: string }> {
     try {
@@ -619,7 +619,7 @@ export class FramesExtractorService {
    * @param published_date
    * @returns {Promise<{ total: number; extracted: number; progress: number }>}
    */
-  async getExtractFramesByPublishedDateProgress(
+  async getExtractVideosByPublishedDateProgress(
     published_date: Date,
   ): Promise<{ total: number; extracted: number; progress: number }> {
     try {
@@ -664,5 +664,24 @@ export class FramesExtractorService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+  }
+
+  /**
+   * Gets the last extraction timestamp
+   */
+  async getLastExtractionTimestamp(): Promise<string> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('global_events')
+      .select('last_extraction_at')
+      .eq('id', 0)
+      .single();
+    if (error) {
+      throw new HttpException(
+        'Failed to get last extraction timestamp',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return data?.last_extraction_at || null;
   }
 }

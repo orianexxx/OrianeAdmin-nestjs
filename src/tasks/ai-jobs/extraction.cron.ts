@@ -12,8 +12,8 @@ interface ExtractionProgressEntry {
 }
 
 @Injectable()
-export class FramesExtractionStateCron {
-  private readonly logger = new Logger(FramesExtractionStateCron.name);
+export class VideosExtractionStateCron {
+  private readonly logger = new Logger(VideosExtractionStateCron.name);
   // In-memory storage for extraction progress keyed by video code.
   private extractionProgress: Map<string, ExtractionProgressEntry[]> =
     new Map();

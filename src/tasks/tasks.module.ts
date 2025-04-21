@@ -25,12 +25,12 @@ import { WatchedContentController } from '../api/content/watched/watched.control
 import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.service';
 import { ContentService } from 'src/api/content/content.service';
 import { ContentController } from 'src/api/content/content.controller';
-import { FramesExtractorService } from 'src/api/frames-extractor/frames.service';
-import { FramesExtractorController } from 'src/api/frames-extractor/frames.controller';
+import { ExtractionService } from 'src/api/video-extraction/extraction.service';
+import { ExtractionController } from 'src/api/video-extraction/extraction.controller';
 import { ContentCollectorTestService } from './collector/contentCollectorTest.service';
 import { ContentCollectorTestController } from './collector/contentCollectorTest.controller';
 import { AiJobsAnalysisStateCron } from './ai-jobs/analysis.cron';
-import { FramesExtractionStateCron } from './ai-jobs/extraction.cron';
+import { VideosExtractionStateCron } from './ai-jobs/extraction.cron';
 
 @Module({
   imports: [
@@ -57,11 +57,11 @@ import { FramesExtractionStateCron } from './ai-jobs/extraction.cron';
     ContentSchedulerService,
     ContentCollectorService,
     ContentCollectorTestService,
-    FramesExtractorService,
+    ExtractionService,
     WatchedContentService,
     ProtectedContentService,
     AiJobsAnalysisStateCron,
-    FramesExtractionStateCron,
+    VideosExtractionStateCron,
   ],
   controllers: [
     HandleSchedulerController,
@@ -71,7 +71,7 @@ import { FramesExtractionStateCron } from './ai-jobs/extraction.cron';
     ContentCollectorController,
     ContentCollectorTestController,
     ContentController,
-    FramesExtractorController,
+    ExtractionController,
     ProtectedContentController,
     WatchedContentController,
   ],
@@ -91,7 +91,7 @@ import { FramesExtractionStateCron } from './ai-jobs/extraction.cron';
     WatchedContentService,
     ContentService,
     AiJobsAnalysisStateCron,
-    FramesExtractionStateCron,
+    VideosExtractionStateCron,
   ],
 })
 export class TasksModule {}

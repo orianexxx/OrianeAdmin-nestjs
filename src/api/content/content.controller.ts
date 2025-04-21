@@ -74,6 +74,11 @@ export class ContentController {
     return await this.contentService.refreshContentByCode(code);
   }
 
+  @Get('last-acquisition-timestamp')
+  async getLastContentCollectorTimestamp() {
+    return await this.contentService.getLastContentCollectorTimestamp();
+  }
+
   @Get('run-update-watched-content/all')
   async updateAllWatchedContent() {
     return await this.contentService.updateWatchedUsersContent();
@@ -138,5 +143,15 @@ export class ContentController {
     @Param('frame_number') frame_number: number,
   ) {
     return await this.contentService.getFramesImage(code, frame_number);
+  }
+
+  @Get('delete-content/:code')
+  async deleteContent(@Param('code') code: string) {
+    return await this.contentService.deleteContent(code);
+  }
+
+  @Get('delete-content/:id_code')
+  async deleteContentById(@Param('id_code') id_code: string) {
+    return await this.contentService.deleteContentById(id_code);
   }
 }
