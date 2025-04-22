@@ -369,29 +369,33 @@ export class ContentService {
    * @description This function updates the watched users content by fetching the users from the database
    *   (and counting them first) and then sending them—page by page—to SQS,
    *   with per‑message error handling.
+   * @param debug  If true, emit detailed debug logs
    * @returns {total: number, dispatched: number, success: boolean, message: string}
    */
-  async updateWatchedUsersContent(): Promise<{
+  async updateWatchedUsersContent(debug = false): Promise<{
     total: number;
     dispatched: number;
+    errors: number;
     success: boolean;
     message: string;
   }> {
     const limit = 1000;
     let dispatchedUsernames = 0;
 
-    // 1) get queue URL
+    // 1) Init SQS
     const queueUrl = this.configService.get<string>('AWS_SQS_CONTENT_URL');
-    if (!queueUrl) {
+    if (!queueUrl)
       throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
-    }
     const awsService = new AwsSqsService(this.configService, queueUrl);
     await awsService.onModuleInit();
 
-    // 2) build base filter
+    // 2) Build date‐cutoff
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const baseQuery = this.db
+    if (debug) this.logger.debug(`cutoff = ${today.toISOString()}`);
+
+    // 3) Count total
+    const countQuery = this.db
       .getClient()
       .from('oriane_users')
       .select('username', { count: 'exact', head: true })
@@ -400,18 +404,21 @@ export class ContentService {
       .eq('state_error', false)
       .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`);
 
-    // 3) fetch total count
-    const { count: totalUsers, error: countErr } = await baseQuery;
+    if (debug) this.logger.debug(`running count query…`);
+    const { count: totalUsers, error: countErr } = await countQuery;
     if (countErr) {
-      this.logger.error(`Failed to count watched users: ${countErr.message}`);
+      this.logger.error(`Count failed: ${countErr.message}`);
       throw new HttpException(
         'Failed to count watched users',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+    if (debug) this.logger.debug(`totalUsers = ${totalUsers}`);
 
-    // 4) page through users in a for‑loop
-    for (let offset = 0; offset < (totalUsers || 0); offset += limit) {
+    // 4) Page through everyone
+    for (let offset = 0; offset < (totalUsers ?? 0); offset += limit) {
+      if (debug) this.logger.debug(`fetching users offset=${offset}`);
+
       const { data: users, error: fetchErr } = await this.db
         .getClient()
         .from('oriane_users')
@@ -424,40 +431,47 @@ export class ContentService {
 
       if (fetchErr) {
         this.logger.error(
-          `Failed to fetch users at offset ${offset}: ${fetchErr.message}`,
+          `Fetch failed at offset ${offset}: ${fetchErr.message}`,
         );
-        // decide: continue to next page, or abort entirely?
         continue;
       }
       if (!users?.length) {
+        if (debug)
+          this.logger.debug(`o users at offset ${offset}, done paging`);
         break;
       }
+      if (debug) this.logger.debug(`got ${users.length} users`);
 
-      // 5) send each username with its own try/catch
       for (const { username } of users) {
         if (!username) continue;
+        if (debug) this.logger.debug(`sending for ${username}`);
         try {
           await awsService.sendMessage({ username });
           dispatchedUsernames++;
-        } catch (err) {
+          if (debug) this.logger.debug(`successfully sent ${username}`);
+        } catch (err: any) {
           this.logger.error(
-            `Failed to send message for ${username}: ${err.message}`,
+            `Failed to send message for ${username}: ${err.message || err}`,
           );
         }
       }
     }
 
-    // 6) update timestamp once at the end
+    // 6) Stamp last‐run
     await this.updateWatchedContentTimestamp();
 
-    const success = totalUsers! > 0 && dispatchedUsernames > 0;
+    // 7) Return
+    const total = totalUsers || 0;
+    const dispatched = dispatchedUsernames;
+    const success = total > 0 && dispatched > 0;
     return {
-      total: totalUsers || 0,
-      dispatched: dispatchedUsernames,
+      total,
+      dispatched,
+      errors: total - dispatched,
       success,
       message: success
-        ? `Successfully dispatched ${dispatchedUsernames} out of ${totalUsers} users for content update`
-        : 'No users were found to update or failed to dispatch any users',
+        ? `Successfully dispatched ${dispatched} out of ${total} users for content update`
+        : `Dispatched ${dispatched} out of ${total} users (check logs for failures)`,
     };
   }
 
