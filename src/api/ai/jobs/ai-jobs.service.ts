@@ -285,7 +285,7 @@ export class AiJobsService {
    * @param search {string}
    * @returns {Promise<{ data: { username: string; video_codes: { code: string; is_extracted: boolean; }[]; }[]; total: number }>}
    */
-  async getMonitoredVideosByUsernames(
+  async getMonitoredVideosByUsernamesOrCodes(
     offset: number,
     limit: number,
     search?: string,
@@ -302,7 +302,7 @@ export class AiJobsService {
       .select('id, username, code, is_extracted')
       .eq('is_monitored', true);
     if (search) {
-      query = query.ilike('username', `%${search}%`);
+      query = query.or(`username.ilike.%${search}%,code.ilike.%${search}%`);
     }
     query = query.range(offset, offset + limit - 1);
     const { data: videosData, error: videosError } = await query;

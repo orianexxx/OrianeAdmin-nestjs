@@ -66,14 +66,14 @@ export class AiJobsController {
     return await this.aiJobsService.getPublishedDate(id);
   }
 
-  @Get('monitored-videos-by-usernames')
-  @ApiOperation({ summary: 'Get video codes by usernames' })
+  @Get('monitored-videos-by-usernames-or-codes')
+  @ApiOperation({ summary: 'Get video codes by usernames or codes' })
   @ApiResponse({
     status: 200,
     description: 'Handles with video counts retrieved successfully.',
   })
   @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async getMonitoredVideosByUsernames(
+  async getMonitoredVideosByUsernamesOrCodes(
     @Query('offset') offset: string,
     @Query('limit') limit: string,
     @Query('search') search?: string,
@@ -89,7 +89,7 @@ export class AiJobsController {
   }> {
     const parsedOffset = parseInt(offset, 10) || 0;
     const parsedLimit = parseInt(limit, 10) || 500;
-    return await this.aiJobsService.getMonitoredVideosByUsernames(
+    return await this.aiJobsService.getMonitoredVideosByUsernamesOrCodes(
       parsedOffset,
       parsedLimit,
       search,
