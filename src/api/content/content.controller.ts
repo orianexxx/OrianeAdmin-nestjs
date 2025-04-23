@@ -146,12 +146,12 @@ export class ContentController {
     return await this.contentService.getFramesImage(code, frame_number);
   }
 
-  @Delete('delete-content/:code')
+  @Delete('code/:code')
   async deleteContent(@Param('code') code: string) {
     return await this.contentService.deleteContent(code);
   }
 
-  @Delete('delete-content/:id')
+  @Delete('id/:id')
   async deleteContentById(@Param('id') id: string) {
     return await this.contentService.deleteContentById(id);
   }

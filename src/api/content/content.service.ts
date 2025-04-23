@@ -903,16 +903,16 @@ export class ContentService {
   }
 
   /**
-   * Delete content by id_code
-   * @param id_code
+   * Delete content by id
+   * @param id
    * @returns {Promise<void>}
    */
-  async deleteContentById(id_code: string): Promise<void> {
+  async deleteContentById(id: string): Promise<void> {
     const supabase = this.db.getClient();
     const { error } = await supabase
       .from('insta_content')
       .delete()
-      .eq('id_code', id_code);
+      .eq('id', id);
     if (error) {
       throw new HttpException(
         'Error deleting content',
