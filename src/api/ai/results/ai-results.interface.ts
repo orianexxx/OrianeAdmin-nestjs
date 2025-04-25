@@ -13,7 +13,5 @@ export interface AiResult {
   frame_results: JSON[]; // array of JSON objects with frame_number and similarity score
   processed_in_secs: number; // time taken to process the video
 }
-
 export type AiResults = AiResult[];
-
 export type AiResultPost = Omit<AiResult, 'id' | 'created_at'>;

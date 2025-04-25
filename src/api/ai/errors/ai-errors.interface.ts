@@ -6,7 +6,5 @@ export interface AiError {
   watched_video: string; // shortcode
   error_message: string;
 }
-
 export type AiErrors = AiError[];
-
 export type AiErrorPost = Omit<AiError, 'id' | 'created_at'>;

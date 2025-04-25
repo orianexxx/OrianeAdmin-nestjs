@@ -1,3 +1,5 @@
+export type AiJobState = 'STARTING' | 'RUNNING' | 'FINISHED' | 'FAILED';
+
 export interface AiJob {
   id: string;
   created_at: Date;
@@ -7,6 +9,8 @@ export interface AiJob {
   published_date: Date;
   threshold: number;
 }
+export type AiJobs = AiJob[];
+export type AiJobPost = Omit<AiJob, 'id' | 'created_at'>;
 
 export interface AiJobRun {
   id: string;
@@ -21,11 +25,5 @@ export interface AiJobRun {
   finished_at: Date | null;
   state: AiJobState;
 }
-
-export type AiJobState = 'STARTING' | 'RUNNING' | 'FINISHED' | 'FAILED';
-
-export type AiJobs = AiJob[];
 export type AiJobRuns = AiJobRun[];
-
-export type AiJobPost = Omit<AiJob, 'id' | 'created_at'>;
 export type AiJobRunPost = Omit<AiJobRun, 'id' | 'created_at'>;
