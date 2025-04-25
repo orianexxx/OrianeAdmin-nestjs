@@ -11,17 +11,12 @@ import {
   ParseIntPipe,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { InjectQueue } from '@nestjs/bull';
-import { Queue } from 'bull';
 import { AiJobsService } from './ai-jobs.service';
 import type { AiJob, AiJobRun, AiJobs } from './ai-jobs.interface';
 
 @Controller('ai-jobs')
 export class AiJobsController {
-  constructor(
-    private readonly aiJobsService: AiJobsService,
-    @InjectQueue('aiJobsQueue') private readonly aiJobsQueue: Queue,
-  ) {}
+  constructor(private readonly aiJobsService: AiJobsService) {}
 
   @Get()
   @ApiOperation({ summary: 'Get all AI jobs' })
