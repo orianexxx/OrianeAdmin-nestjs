@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { SupabaseService } from '../../database/supabase.service';
 
-const MAX_REPEATS_TO_FINISH = 10; // cycles of stagnant progress to mark as finished (for running jobs)
+const MAX_REPEATS_TO_FINISH = 100; // cycles of stagnant progress to mark as finished (for running jobs)
 // const MAX_REPEATS_TO_RUN = 3; // removed automatic restart threshold
 
 // Track both stagnant (for running jobs) and changed progress (for finished jobs)

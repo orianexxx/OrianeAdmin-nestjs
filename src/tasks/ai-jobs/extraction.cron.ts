@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { SupabaseService } from '../../database/supabase.service';
 
-const MAX_STAGNANT = 10;
+const MAX_STAGNANT = 100;
 const RESTART_THRESHOLD = 3; // Only restart if there have been at least 3 stagnant cycles
 
 interface ExtractionProgressEntry {

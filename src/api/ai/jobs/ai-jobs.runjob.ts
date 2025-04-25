@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../../../database/supabase.service';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
@@ -18,19 +19,26 @@ interface JobData {
 }
 
 @Injectable()
-export class AiJobRunnerService {
+export class AiJobRunnerService implements OnModuleInit {
   public readonly logger = new Logger(AiJobRunnerService.name);
   private readonly batchSize = 100; // SQS message payload batch size
   private readonly pageLimit = 1000; // pagination limit for DB queries
   private readonly sqsRetryCount = 5; // times
   private readonly sqsRetryDelay = 5000; // ms
   private readonly supabase: SupabaseClient;
+  private awsSqsService: AwsSqsService;
 
   constructor(
     private readonly supabaseService: SupabaseService,
-    private readonly awsSqsService: AwsSqsService,
+    private readonly configService: ConfigService,
   ) {
     this.supabase = supabaseService.getClient();
+  }
+
+  async onModuleInit() {
+    const queueUrl = this.configService.get<string>('AWS_SSCD_MODEL_URL');
+    this.awsSqsService = new AwsSqsService(this.configService, queueUrl);
+    await this.awsSqsService.onModuleInit();
   }
 
   /**
@@ -140,7 +148,6 @@ export class AiJobRunnerService {
         .gte('publish_date', thresholdDate)
         .order('publish_date', { ascending: true })
         .range(offset, offset + this.pageLimit - 1);
-
       if (error) {
         this.logger.error(`Error fetching watched videos: ${error.message}`);
         throw new HttpException(
@@ -148,15 +155,12 @@ export class AiJobRunnerService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
-
       if (!data || data.length === 0) {
         break;
       }
-
       // yield just the codes for processing.
       const codes = data.map((item: any) => item.code);
       yield codes;
-
       if (data.length < this.pageLimit) {
         break;
       }

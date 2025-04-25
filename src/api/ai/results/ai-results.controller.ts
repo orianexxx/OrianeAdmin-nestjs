@@ -12,7 +12,7 @@ import {
 import { AiResultsService } from './ai-results.service';
 import type { AiResult, AiResultPost, AiResults } from './ai-results.interface';
 
-@Controller('ai/results')
+@Controller('ai-results')
 export class AiResultsController {
   constructor(private readonly aiResultsService: AiResultsService) {}
 

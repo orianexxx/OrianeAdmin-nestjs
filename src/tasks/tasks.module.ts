@@ -25,11 +25,11 @@ import { WatchedContentController } from '../api/content/watched/watched.control
 import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.service';
 import { ContentService } from 'src/api/content/content.service';
 import { ContentController } from 'src/api/content/content.controller';
-import { ExtractionService } from 'src/api/video-extraction/extraction.service';
-import { ExtractionController } from 'src/api/video-extraction/extraction.controller';
+import { ExtractionService } from 'src/api/extraction/extraction.service';
+import { ExtractionController } from 'src/api/extraction/extraction.controller';
 import { ContentCollectorTestService } from './collector/contentCollectorTest.service';
 import { ContentCollectorTestController } from './collector/contentCollectorTest.controller';
-import { AiJobsAnalysisStateCron } from './ai-jobs/analysis.cron';
+// import { AiJobsAnalysisStateCron } from './ai-jobs/analysis.cron';
 import { VideosExtractionStateCron } from './ai-jobs/extraction.cron';
 
 @Module({
@@ -60,7 +60,7 @@ import { VideosExtractionStateCron } from './ai-jobs/extraction.cron';
     ExtractionService,
     WatchedContentService,
     ProtectedContentService,
-    AiJobsAnalysisStateCron,
+    // AiJobsAnalysisStateCron,
     VideosExtractionStateCron,
   ],
   controllers: [
@@ -90,7 +90,7 @@ import { VideosExtractionStateCron } from './ai-jobs/extraction.cron';
     ContentCollectorService,
     WatchedContentService,
     ContentService,
-    AiJobsAnalysisStateCron,
+    // AiJobsAnalysisStateCron,
     VideosExtractionStateCron,
   ],
 })

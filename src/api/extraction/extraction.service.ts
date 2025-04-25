@@ -285,6 +285,17 @@ export class ExtractionService {
         }
         offset += BATCH_SIZE;
       }
+      const { error: updateError } = await supabase
+        .from('global_events')
+        .update({
+          last_extraction_at: new Date().toISOString(),
+        })
+        .eq('id', 0);
+      if (updateError) {
+        this.logger.error(
+          `Error updating last extraction timestamp: ${updateError.message}`,
+        );
+      }
       return {
         message: `Extraction started for ${totalMessagesSent} content(s)`,
         total: totalMessagesSent,
