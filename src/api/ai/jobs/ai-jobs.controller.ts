@@ -53,52 +53,17 @@ export class AiJobsController {
     return await this.aiJobsService.runJob(id);
   }
 
-  @Get(':id/progress')
-  @ApiOperation({ summary: 'Get analysis progress for an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'Analysis progress retrieved successfully',
-  })
-  async getJobAnalysisProgress(
-    @Param('id') id: string,
-  ): Promise<{ total: number; analyzed: number; progress: number }> {
-    return await this.aiJobsService.getJobAnalysisProgressOptimal(id);
-  }
-
-  @Get(':id/progress-in-memory')
-  @ApiOperation({ summary: 'Get the progress history for an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'Progress history retrieved successfully',
-  })
-  async getJobProgressHistory(
-    @Param('id') id: string,
-  ): Promise<{ total: number; analyzed: number; progress: number }> {
-    return await this.aiJobsService.getJobProgressHistory(id);
-  }
-
-  @Get(':id/total-processed-videos')
-  @ApiOperation({ summary: 'Get the total processed videos for an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'Total processed videos retrieved successfully',
-  })
-  async getJobProcessedVideosSum(@Param('id') id: string): Promise<{
-    total: number;
-  }> {
-    return await this.aiJobsService.getJobProcessedVideosSum(id);
-  }
-
-  @Get(':id/published-date')
-  @ApiOperation({ summary: 'Get published date for an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'Published date retrieved successfully',
-  })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async getPublishedDate(@Param('id') id: string): Promise<Date> {
-    return await this.aiJobsService.getPublishedDate(id);
-  }
+  // @Get(':id/:job-run-id/progress')
+  // @ApiOperation({ summary: 'Get analysis progress for an AI job' })
+  // @ApiResponse({
+  //   status: 200,
+  //   description: 'Analysis progress retrieved successfully',
+  // })
+  // async getJobAnalysisProgress(
+  //   @Param('id') id: string,
+  // ): Promise<{ total: number; analyzed: number; progress: number }> {
+  //   return await this.aiJobsService.getJobAnalysisProgressOptimal(id);
+  // }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get an AI job by ID' })
@@ -160,6 +125,17 @@ export class AiJobsController {
   async deleteAiJob(@Param('id') id: string): Promise<{ message: string }> {
     await this.aiJobsService.deleteAiJob(id);
     return { message: `Job with ID ${id} has been deleted` };
+  }
+
+  @Get(':id/published-date')
+  @ApiOperation({ summary: 'Get published date for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Published date retrieved successfully',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async getPublishedDate(@Param('id') id: string): Promise<Date> {
+    return await this.aiJobsService.getPublishedDate(id);
   }
 
   @Get('all-thresholds')

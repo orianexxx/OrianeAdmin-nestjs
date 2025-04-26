@@ -5,6 +5,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../../../database/supabase.service';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { sleep } from '../../../utils';
+
 interface JobData {
   id: string;
   monitored_video: string;
