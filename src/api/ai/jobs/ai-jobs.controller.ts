@@ -240,27 +240,14 @@ export class AiJobsController {
     return await this.aiJobsService.runJob(id);
   }
 
-  @Get(':id/runs')
-  @ApiOperation({ summary: 'Get all runs for an AI job' })
+  @Get(':id/username')
+  @ApiOperation({ summary: 'Get monitored content username for an AI job' })
   @ApiResponse({
     status: 200,
-    description: 'All runs retrieved successfully',
+    description: 'Monitored content username retrieved successfully',
   })
-  async getAiJobRuns(@Param('id') id: string): Promise<AiJobRun[]> {
-    return await this.aiJobsService.getAiJobRuns(id);
-  }
-
-  @Get(':id/:runId')
-  @ApiOperation({ summary: 'Get an AI job run by ID' })
-  @ApiResponse({
-    status: 200,
-    description: 'AI job run retrieved successfully',
-  })
-  async getAiJobRunById(
-    @Param('id') id: string,
-    @Param('runId') runId: string,
-  ): Promise<AiJobRun> {
-    return await this.aiJobsService.getAiJobRunById(id, runId);
+  async getMonitoredContentUsername(@Param('id') id: string): Promise<string> {
+    return await this.aiJobsService.getMonitoredContentUsername(id);
   }
 
   @Get(':id/published-date')
@@ -284,5 +271,28 @@ export class AiJobsController {
     @Param('id') id: string,
   ): Promise<{ total: number; downloaded: number; extracted: number }> {
     return await this.aiJobsService.getNewContents(id);
+  }
+
+  @Get(':id/runs')
+  @ApiOperation({ summary: 'Get all runs for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'All runs retrieved successfully',
+  })
+  async getAiJobRuns(@Param('id') id: string): Promise<AiJobRun[]> {
+    return await this.aiJobsService.getAiJobRuns(id);
+  }
+
+  @Get(':id/:runId')
+  @ApiOperation({ summary: 'Get an AI job run by ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'AI job run retrieved successfully',
+  })
+  async getAiJobRunById(
+    @Param('id') id: string,
+    @Param('runId') runId: string,
+  ): Promise<AiJobRun> {
+    return await this.aiJobsService.getAiJobRunById(id, runId);
   }
 }

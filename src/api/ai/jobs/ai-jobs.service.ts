@@ -961,4 +961,32 @@ export class AiJobsService {
       extracted: videosData.filter((run) => run.is_extracted).length,
     };
   }
+
+  /** Get monitored content username for an AI job
+   * @param id {string}
+   * @returns {Promise<string>}
+   */
+  async getMonitoredContentUsername(id: string): Promise<string> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs')
+      .select('monitored_video')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    const { data: contentData, error: contentError } = await supabase
+      .from('insta_content')
+      .select('username')
+      .eq('code', data.monitored_video)
+      .maybeSingle();
+    if (contentError) {
+      throw new HttpException(
+        contentError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return contentData.username;
+  }
 }
