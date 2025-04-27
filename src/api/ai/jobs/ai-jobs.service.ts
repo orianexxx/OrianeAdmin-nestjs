@@ -71,7 +71,7 @@ export class AiJobsService {
   }
 
   /**
-   * description: This function starts a new AI job: Post the job and runs the first Run.
+   * description This function starts a new AI job: Post the job and runs the first Run.
    * @param monitoredVideo {string}
    * @param model {string}
    * @param useGpu {boolean}
@@ -87,14 +87,16 @@ export class AiJobsService {
   }> {
     const postAiJobRes = await this.postAiJob(monitoredVideo, model, useGpu);
     if (
+      (postAiJobRes as any)?.error ||
       postAiJobRes instanceof Error ||
       postAiJobRes instanceof HttpException
     ) {
+      const errorMessage =
+        (postAiJobRes as any)?.error?.message ??
+        (postAiJobRes as unknown as Error).message;
       throw new HttpException(
-        `Failed to start (POST) the new AI Job for ${monitoredVideo}: ${postAiJobRes.message}`,
-        postAiJobRes instanceof HttpException
-          ? postAiJobRes.getStatus()
-          : HttpStatus.INTERNAL_SERVER_ERROR,
+        `Failed to start (POST) the new AI Job for ${monitoredVideo}: ${errorMessage}`,
+        (postAiJobRes as any)?.status ?? HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
     const jobId = (postAiJobRes as AiJob)?.id || null;
@@ -112,11 +114,18 @@ export class AiJobsService {
   }
 
   /**
-   * description: This function runs a ai-job run.
+   * description This function runs a ai-job run.
    * @param jobId {string}
    * @returns {Promise<AiJob>}
    */
   async runJob(jobId: string): Promise<AiJobRun> {
+    if (
+      !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
+        jobId,
+      )
+    ) {
+      throw new Error(`Invalid UUID for jobId: ${jobId}`);
+    }
     const supabase = this.db.getClient();
     const { data: aiJobData, error: aiJobError } = await supabase
       .from('ai_jobs')
@@ -154,9 +163,10 @@ export class AiJobsService {
       comparisons_to_process: comparisonsToProcess,
       comparisons_processed: 0,
       comparisons_failed: 0,
-      started_at: null,
+      warnings_count: 0,
       last_video_code: null,
       last_published_date: null,
+      started_at: null,
       finished_at: null,
       state: 'STARTING',
     };
@@ -170,6 +180,7 @@ export class AiJobsService {
     // TODO: processRunJob in background
     const aiJobRunRes = await this.processRunJob(
       jobId,
+      aiJobRun.id,
       aiJobData.model,
       aiJobData.monitored_video,
       aiJobData.published_date,
@@ -184,7 +195,6 @@ export class AiJobsService {
     }
     const updatedAiJobRun = await this.updateAiJobRun({
       ...aiJobRun,
-      comparisons_processed: aiJobRunRes.dispatched,
       comparisons_failed: aiJobRunRes.total - aiJobRunRes.dispatched,
       last_video_code: aiJobRunRes.lastPublishedCode,
       last_published_date: aiJobRunRes.lastPublishedDate,
@@ -201,7 +211,7 @@ export class AiJobsService {
   }
 
   /**
-   * description: This function processes a run job by getting all the videos shortcodes from the last published date
+   * description This function processes a run job by getting all the videos shortcodes from the last published date
    * and then sending them to the SQS queue.
    * @param jobId {string}
    * @param publishedDate {Date}
@@ -209,6 +219,7 @@ export class AiJobsService {
    */
   async processRunJob(
     jobId: string,
+    runId: string,
     model: string,
     monitoredVideo: string,
     lastPublishedDate: Date,
@@ -221,7 +232,11 @@ export class AiJobsService {
     lastPublishedCode: string;
   }> {
     let dispatched = 0;
-    let newLastPublishedDate = lastPublishedDate;
+    const safeLastPublishedDate =
+      lastPublishedDate instanceof Date
+        ? lastPublishedDate
+        : new Date(lastPublishedDate);
+    let newLastPublishedDate = safeLastPublishedDate;
     let newLastPublishedCode = '';
     const iterations = Math.ceil(watchedVideos / limit) + 1;
     const supabase = this.db.getClient();
@@ -230,23 +245,28 @@ export class AiJobsService {
         .from('insta_content')
         .select('code, publish_date')
         .eq('is_watched', true)
-        .gte('publish_date', lastPublishedDate)
+        .gte('publish_date', safeLastPublishedDate.toISOString())
         .order('publish_date', { ascending: false })
         .range(i * limit, (i + 1) * limit - 1);
       if (error) throw new Error(error.message);
-      if (data || data.length === 0) {
+      if (!data || data.length === 0) {
         if (i === 0) {
           throw new HttpException(
-            `No newer watched videos found for job ${jobId} after ${lastPublishedDate.toISOString()}`,
+            `No newer watched videos found for job ${jobId} after ${safeLastPublishedDate.toISOString()}`,
             HttpStatus.NOT_MODIFIED,
           );
         }
         break;
       }
+      const parsedData = data.map((item) => ({
+        ...item,
+        publish_date: new Date(item.publish_date),
+      }));
       const message = this.buildMessage(
         jobId,
+        runId,
         monitoredVideo,
-        data.map((item) => item.code),
+        parsedData.map((item) => item.code),
         model,
       );
       if (message.watched_shortcodes.length === 0) {
@@ -255,7 +275,7 @@ export class AiJobsService {
       await this.sendBatch(this.awsService, message);
       dispatched += message.watched_shortcodes.length || 0;
       const oldestPublishedDate: { publish_date: Date; code: string } =
-        data.sort(
+        parsedData.sort(
           (a, b) => a.publish_date.getTime() - b.publish_date.getTime(),
         )[0];
       if (oldestPublishedDate.publish_date > newLastPublishedDate) {
@@ -299,12 +319,14 @@ export class AiJobsService {
    */
   private buildMessage(
     jobId: string,
+    runId: string,
     monitored: string,
     batch: string[],
     model: string,
   ) {
     return {
       job_id: jobId,
+      job_run_id: runId,
       monitored_shortcode: monitored,
       watched_shortcodes: [...batch],
       model: model.toLowerCase(),
@@ -315,22 +337,19 @@ export class AiJobsService {
   }
 
   /**
-   * description: This function gets the last AI job run.
+   * description This function gets the last AI job run.
    * @param jobId {string}
    * @returns {Promise<AiJobRun>}
    */
-  async getLastAiJobRun(jobId: string): Promise<AiJobRun> {
+  async getLastAiJobRun(jobId: string): Promise<AiJobRun | null> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_job_runs')
+    const { data } = await supabase
+      .from('ai_jobs_runs')
       .select('*')
       .eq('job_id', jobId)
       .order('created_at', { ascending: false })
       .maybeSingle();
-    if (error) throw new Error(error.message);
-    if (!data)
-      throw new NotFoundException(`Last AI job run for job ${jobId} not found`);
-    return data;
+    return data ?? null;
   }
 
   /**
@@ -341,23 +360,25 @@ export class AiJobsService {
   async postAiJobRun(aiJobRun: AiJobRunPost): Promise<AiJobRun> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
-      .from('ai_job_runs')
+      .from('ai_jobs_runs')
       .insert(aiJobRun)
-      .select()
-      .maybeSingle();
-    if (error) throw new Error(error.message);
+      .select('*')
+      .single();
+    if (error) {
+      throw new Error(error.message ?? 'Unknown error during postAiJobRun');
+    }
     return data;
   }
 
   /**
-   * description: This function updates an AI job run.
+   * description This function updates an AI job run.
    * @param aiJobRun {AiJobRun}
    * @returns {Promise<AiJobRun>}
    */
   async updateAiJobRun(aiJobRun: AiJobRun): Promise<AiJobRun> {
     const supabase = this.db.getClient();
     const { data, error } = await supabase
-      .from('ai_job_runs')
+      .from('ai_jobs_runs')
       .update(aiJobRun)
       .eq('id', aiJobRun.id)
       .select()
@@ -414,8 +435,8 @@ export class AiJobsService {
       const { data, error } = await supabase
         .from('ai_jobs')
         .insert(postAiJob)
-        .select()
-        .maybeSingle();
+        .select('*')
+        .single();
       if (error) throw new Error(error.message);
       return data;
     } catch (error) {
@@ -537,6 +558,39 @@ export class AiJobsService {
     const supabase = this.db.getClient();
     const { error } = await supabase.from('ai_jobs').delete().eq('id', id);
     if (error) throw new Error(error.message);
+  }
+
+  /**
+   * @description This function gets all runs for an AI job.
+   * @param id {string}
+   * @returns {Promise<AiJobRun[]>}
+   */
+  async getAiJobRuns(id: string): Promise<AiJobRun[]> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs_runs')
+      .select('*')
+      .eq('job_id', id);
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  /**
+   * @description This function gets the AI job run by ID.
+   * @param id {string}
+   * @param runId {string}
+   * @returns {Promise<AiJobRun | null>}
+   */
+  async getAiJobRunById(id: string, runId: string): Promise<AiJobRun | null> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs_runs')
+      .select('*')
+      .eq('job_id', id)
+      .eq('id', runId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data;
   }
 
   /**

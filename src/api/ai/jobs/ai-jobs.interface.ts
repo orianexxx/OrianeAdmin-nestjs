@@ -18,6 +18,7 @@ export interface AiJobRun {
   job_id: string;
   comparisons_to_process: number;
   comparisons_processed: number;
+  warnings_count: number;
   comparisons_failed: number;
   last_video_code: string | null;
   last_published_date: Date | null;

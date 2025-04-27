@@ -18,6 +18,86 @@ import type { AiJob, AiJobRun, AiJobs } from './ai-jobs.interface';
 export class AiJobsController {
   constructor(private readonly aiJobsService: AiJobsService) {}
 
+  @Get('watched-videos-stats/:shortcode')
+  @ApiOperation({ summary: 'Get watched videos stats by shortcode' })
+  @ApiResponse({
+    status: 200,
+    description: 'Watched videos stats retrieved successfully.',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async getWatchedVideosStatsByShortcode(
+    @Param('shortcode') shortcode: string,
+  ): Promise<{
+    published_at: Date;
+    watched_videos: number;
+    extracted: number;
+  }> {
+    return await this.aiJobsService.getWatchedVideosStatsByShortcode(shortcode);
+  }
+
+  @Get('monitored-videos-by-usernames-or-codes')
+  @ApiOperation({ summary: 'Get video codes by usernames or codes' })
+  @ApiResponse({
+    status: 200,
+    description: 'Handles with video counts retrieved successfully.',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  async getMonitoredVideosByUsernamesOrCodes(
+    @Query('offset') offset: string,
+    @Query('limit') limit: string,
+    @Query('search') search?: string,
+  ): Promise<{
+    data: {
+      username: string;
+      video_codes: {
+        code: string;
+        is_extracted: boolean;
+      }[];
+    }[];
+    total: number;
+  }> {
+    const parsedOffset = parseInt(offset, 10) || 0;
+    const parsedLimit = parseInt(limit, 10) || 500;
+    return await this.aiJobsService.getMonitoredVideosByUsernamesOrCodes(
+      parsedOffset,
+      parsedLimit,
+      search,
+    );
+  }
+
+  @Get('all-thresholds')
+  @ApiOperation({ summary: 'Get all jobs thresholds' })
+  @ApiResponse({
+    status: 200,
+    description: 'All jobs thresholds retrieved successfully',
+  })
+  async getAllThresholds(): Promise<Record<string, number>> {
+    return await this.aiJobsService.getAllThresholds();
+  }
+
+  @Get('threshold/:id')
+  @ApiOperation({ summary: 'Get the threshold for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Threshold retrieved successfully',
+  })
+  async getThreshold(@Param('id') id: string): Promise<number> {
+    return await this.aiJobsService.getThreshold(id);
+  }
+
+  @Put(':id/update-threshold')
+  @ApiOperation({ summary: 'Update the threshold for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Threshold updated successfully',
+  })
+  async updateThreshold(
+    @Param('id') id: string,
+    @Body('threshold') threshold: number,
+  ): Promise<boolean> {
+    return await this.aiJobsService.updateThreshold(id, threshold);
+  }
+
   @Get()
   @ApiOperation({ summary: 'Get all AI jobs' })
   @ApiResponse({
@@ -31,39 +111,6 @@ export class AiJobsController {
   ): Promise<{ data: AiJobs; total: number }> {
     return await this.aiJobsService.getAiJobs(offset, limit, search);
   }
-
-  @Post(':monitoredVideo/:model/:gpu/start-job')
-  async startJob(
-    @Param('monitoredVideo') monitoredVideo: string,
-    @Param('model') model: string,
-    @Param('useGpu') useGpu: number, // 1 or 0
-  ): Promise<{
-    aiJob: AiJob;
-    aiJobRun: AiJobRun;
-  }> {
-    return await this.aiJobsService.startJob(
-      monitoredVideo,
-      model,
-      Boolean(useGpu),
-    );
-  }
-
-  @Post(':id/run-job')
-  async runJobById(@Param('id') id: string): Promise<AiJobRun> {
-    return await this.aiJobsService.runJob(id);
-  }
-
-  // @Get(':id/:job-run-id/progress')
-  // @ApiOperation({ summary: 'Get analysis progress for an AI job' })
-  // @ApiResponse({
-  //   status: 200,
-  //   description: 'Analysis progress retrieved successfully',
-  // })
-  // async getJobAnalysisProgress(
-  //   @Param('id') id: string,
-  // ): Promise<{ total: number; analyzed: number; progress: number }> {
-  //   return await this.aiJobsService.getJobAnalysisProgressOptimal(id);
-  // }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get an AI job by ID' })
@@ -127,6 +174,60 @@ export class AiJobsController {
     return { message: `Job with ID ${id} has been deleted` };
   }
 
+  @Post(':monitoredVideo/:model/:gpu/start-job')
+  @ApiOperation({ summary: 'Start an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'AI job started successfully',
+  })
+  async startJob(
+    @Param('monitoredVideo') monitoredVideo: string,
+    @Param('model') model: string,
+    @Param('useGpu') useGpu: number, // 1 or 0
+  ): Promise<{
+    aiJob: AiJob;
+    aiJobRun: AiJobRun;
+  }> {
+    return await this.aiJobsService.startJob(
+      monitoredVideo,
+      model,
+      Boolean(useGpu),
+    );
+  }
+
+  @Post(':id/run-job')
+  @ApiOperation({ summary: 'Run an AI job by ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'AI job run retrieved successfully',
+  })
+  async runJobById(@Param('id') id: string): Promise<AiJobRun> {
+    return await this.aiJobsService.runJob(id);
+  }
+
+  @Get(':id/runs')
+  @ApiOperation({ summary: 'Get all runs for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'All runs retrieved successfully',
+  })
+  async getAiJobRuns(@Param('id') id: string): Promise<AiJobRun[]> {
+    return await this.aiJobsService.getAiJobRuns(id);
+  }
+
+  @Get(':id/:runId')
+  @ApiOperation({ summary: 'Get an AI job run by ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'AI job run retrieved successfully',
+  })
+  async getAiJobRunById(
+    @Param('id') id: string,
+    @Param('runId') runId: string,
+  ): Promise<AiJobRun> {
+    return await this.aiJobsService.getAiJobRunById(id, runId);
+  }
+
   @Get(':id/published-date')
   @ApiOperation({ summary: 'Get published date for an AI job' })
   @ApiResponse({
@@ -136,85 +237,5 @@ export class AiJobsController {
   @ApiResponse({ status: 400, description: 'Invalid input.' })
   async getPublishedDate(@Param('id') id: string): Promise<Date> {
     return await this.aiJobsService.getPublishedDate(id);
-  }
-
-  @Get('all-thresholds')
-  @ApiOperation({ summary: 'Get all jobs thresholds' })
-  @ApiResponse({
-    status: 200,
-    description: 'All jobs thresholds retrieved successfully',
-  })
-  async getAllThresholds(): Promise<Record<string, number>> {
-    return await this.aiJobsService.getAllThresholds();
-  }
-
-  @Get('threshold/:id')
-  @ApiOperation({ summary: 'Get the threshold for an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'Threshold retrieved successfully',
-  })
-  async getThreshold(@Param('id') id: string): Promise<number> {
-    return await this.aiJobsService.getThreshold(id);
-  }
-
-  @Put(':id/update-threshold')
-  @ApiOperation({ summary: 'Update the threshold for an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'Threshold updated successfully',
-  })
-  async updateThreshold(
-    @Param('id') id: string,
-    @Body('threshold') threshold: number,
-  ): Promise<boolean> {
-    return await this.aiJobsService.updateThreshold(id, threshold);
-  }
-
-  @Get('watched-videos-stats/:shortcode')
-  @ApiOperation({ summary: 'Get watched videos stats by shortcode' })
-  @ApiResponse({
-    status: 200,
-    description: 'Watched videos stats retrieved successfully.',
-  })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async getWatchedVideosStatsByShortcode(
-    @Param('shortcode') shortcode: string,
-  ): Promise<{
-    published_at: Date;
-    watched_videos: number;
-    extracted: number;
-  }> {
-    return await this.aiJobsService.getWatchedVideosStatsByShortcode(shortcode);
-  }
-
-  @Get('monitored-videos-by-usernames-or-codes')
-  @ApiOperation({ summary: 'Get video codes by usernames or codes' })
-  @ApiResponse({
-    status: 200,
-    description: 'Handles with video counts retrieved successfully.',
-  })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async getMonitoredVideosByUsernamesOrCodes(
-    @Query('offset') offset: string,
-    @Query('limit') limit: string,
-    @Query('search') search?: string,
-  ): Promise<{
-    data: {
-      username: string;
-      video_codes: {
-        code: string;
-        is_extracted: boolean;
-      }[];
-    }[];
-    total: number;
-  }> {
-    const parsedOffset = parseInt(offset, 10) || 0;
-    const parsedLimit = parseInt(limit, 10) || 500;
-    return await this.aiJobsService.getMonitoredVideosByUsernamesOrCodes(
-      parsedOffset,
-      parsedLimit,
-      search,
-    );
   }
 }

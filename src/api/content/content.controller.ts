@@ -33,6 +33,11 @@ export class ContentController {
     );
   }
 
+  @Get('all/count')
+  async getContentCount() {
+    return this.contentService.getContentCount();
+  }
+
   @Post('add-monitored-content')
   async addMonitoredContent(@Body() body: { url: string; username: string }) {
     return this.contentService.addMonitoredContent(body.url, body.username);

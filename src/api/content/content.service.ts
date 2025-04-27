@@ -920,4 +920,22 @@ export class ContentService {
       );
     }
   }
+
+  /**
+   * Get content count
+   * @returns {Promise<number>}
+   */
+  async getContentCount(): Promise<number> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true });
+    if (error) {
+      throw new HttpException(
+        'Error fetching content count',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return data.length;
+  }
 }
