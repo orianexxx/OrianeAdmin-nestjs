@@ -927,7 +927,7 @@ export class ContentService {
    */
   async getContentCount(): Promise<number> {
     const supabase = this.db.getClient();
-    const { data, error } = await supabase
+    const { count, error } = await supabase
       .from('insta_content')
       .select('*', { count: 'exact', head: true });
     if (error) {
@@ -936,6 +936,82 @@ export class ContentService {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    return data.length;
+    return count || 0;
+  }
+
+  /**
+   * Get monitored content count
+   * @returns {Promise<number>}
+   */
+  async getMonitoredContentCount(): Promise<number> {
+    const supabase = this.db.getClient();
+    const { count, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_monitored', true);
+    if (error) {
+      throw new HttpException(
+        'Error fetching content count',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return count || 0;
+  }
+
+  /**
+   * Get watched content count
+   * @returns {Promise<number>}
+   */
+  async getWatchedContentCount(): Promise<number> {
+    const supabase = this.db.getClient();
+    const { count, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true);
+    if (error) {
+      throw new HttpException(
+        'Error fetching content count',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return count || 0;
+  }
+
+  /**
+   * Get downloaded videos count
+   * @returns {Promise<number>}
+   */
+  async getDownloadedVideosCount(): Promise<number> {
+    const supabase = this.db.getClient();
+    const { count, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_downloaded', true);
+    if (error) {
+      throw new HttpException(
+        'Error fetching content count',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return count || 0;
+  }
+
+  /**
+   * Get extracted videos count
+   * @returns {Promise<number>}
+   */
+  async getExtractedVideosCount(): Promise<number> {
+    const supabase = this.db.getClient();
+    const { count, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_extracted', true);
+    if (error) {
+      throw new HttpException(
+        'Error fetching content count',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return count || 0;
   }
 }

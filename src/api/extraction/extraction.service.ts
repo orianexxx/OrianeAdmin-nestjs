@@ -385,10 +385,11 @@ export class ExtractionService {
   /*
    * Get overall extraction progress.
    * Calculates the percentage (rounded to two decimals) of insta_content rows that have been extracted.
-   * @returns {Promise<{ total: number; extracted: number; progress: number }>}
+   * @returns {Promise<{ total: number; extracted: number; not_downloaded: number; progress: number }>}
    */
   async getExtractAllVideosProgress(): Promise<{
     total: number;
+    downloaded: number;
     extracted: number;
     progress: number;
   }> {
@@ -403,6 +404,16 @@ export class ExtractionService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
+      const { count: downloaded, error: downloadedError } = await supabase
+        .from('insta_content')
+        .select('id', { count: 'exact', head: true })
+        .eq('is_downloaded', true);
+      if (downloadedError) {
+        throw new HttpException(
+          'Error fetching downloaded content',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
       const { count: extracted, error: extractedError } = await supabase
         .from('insta_content')
         .select('id', { count: 'exact', head: true })
@@ -414,8 +425,17 @@ export class ExtractionService {
         );
       }
       const progress =
-        total > 0 ? Math.round((extracted / total) * 100 * 100) / 100 : 0;
-      return { total, extracted, progress };
+        total > 0
+          ? Math.round(
+              ((extracted + (total - downloaded)) / total) * 100 * 100,
+            ) / 100
+          : 0;
+      return {
+        total,
+        downloaded,
+        extracted,
+        progress,
+      };
     } catch (error) {
       this.logger.error(
         `Error getting overall extraction progress: ${error.message}`,

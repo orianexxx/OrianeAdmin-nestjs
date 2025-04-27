@@ -596,13 +596,14 @@ export class AiJobsService {
   }
 
   /**
-   * @description This function gets the watched videos stats by shortcode.
+   * @description This function gets the videos to compare stats by shortcode.
    * @param shortcode {string}
-   * @returns {Promise<{ published_at: Date; watched_videos: number; extracted: number; }>}
+   * @returns {Promise<{ published_at: Date; total: number; downloaded: number; extracted: number; }>}
    */
-  async getWatchedVideosStatsByShortcode(shortcode: string): Promise<{
+  async getVideosToCompareStatsByShortcode(shortcode: string): Promise<{
     published_at: Date;
-    watched_videos: number;
+    total: number;
+    downloaded: number;
     extracted: number;
   }> {
     try {
@@ -623,7 +624,7 @@ export class AiJobsService {
         throw new NotFoundException(`Shortcode ${shortcode} not found`);
       }
       const isoPublishDate = new Date(shortcodeData.publish_date).toISOString();
-      const [totalRes, extractedRes] = await Promise.all([
+      const [totalRes, downloadedRes, extractedRes] = await Promise.all([
         supabase
           .from('insta_content')
           .select('*', { count: 'exact' })
@@ -633,12 +634,25 @@ export class AiJobsService {
           .from('insta_content')
           .select('*', { count: 'exact', head: true })
           .eq('is_watched', true)
-          .gte('publish_date', isoPublishDate)
-          .eq('is_extracted', true),
+          .eq('is_downloaded', true)
+          .gte('publish_date', isoPublishDate),
+        supabase
+          .from('insta_content')
+          .select('*', { count: 'exact', head: true })
+          .eq('is_watched', true)
+          .eq('is_downloaded', true)
+          .eq('is_extracted', true)
+          .gte('publish_date', isoPublishDate),
       ]);
       if (totalRes.error) {
         throw new HttpException(
           `Error counting watched videos: ${totalRes.error.message}`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      if (downloadedRes.error) {
+        throw new HttpException(
+          `Error counting downloaded videos: ${downloadedRes.error.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
@@ -650,7 +664,8 @@ export class AiJobsService {
       }
       return {
         published_at: shortcodeData.publish_date,
-        watched_videos: totalRes.count || 0,
+        total: totalRes.count || 0,
+        downloaded: downloadedRes.count || 0,
         extracted: extractedRes.count || 0,
       };
     } catch (error) {
@@ -909,5 +924,41 @@ export class AiJobsService {
    */
   async getEstimatedCostByComparisons(comparisons: number): Promise<number> {
     return getSscdLambdaExpCost(comparisons);
+  }
+
+  /** Get new contents for an AI job
+   * @param id {string}
+   * @returns {Promise<{ total: number; downloaded: number; extracted: number }>}
+   */
+  async getNewContents(
+    id: string,
+  ): Promise<{ total: number; downloaded: number; extracted: number }> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs')
+      .select('published_date')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    const { data: videosData, error: videosError } = await supabase
+      .from('insta_content')
+      .select('*')
+      .eq('is_downloaded', true)
+      .eq('is_extracted', true)
+      .eq('is_watched', true)
+      .gte('publish_date', data.published_date);
+    if (videosError) {
+      throw new HttpException(
+        videosError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return {
+      total: videosData.length,
+      downloaded: videosData.filter((run) => run.is_downloaded).length,
+      extracted: videosData.filter((run) => run.is_extracted).length,
+    };
   }
 }

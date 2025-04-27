@@ -38,6 +38,26 @@ export class ContentController {
     return this.contentService.getContentCount();
   }
 
+  @Get('all/monitored/count')
+  async getMonitoredContentCount() {
+    return this.contentService.getMonitoredContentCount();
+  }
+
+  @Get('all/watched/count')
+  async getWatchedContentCount() {
+    return this.contentService.getWatchedContentCount();
+  }
+
+  @Get('all/downloaded/count')
+  async getDownloadedVideosCount() {
+    return await this.contentService.getDownloadedVideosCount();
+  }
+
+  @Get('all/extracted/count')
+  async getExtractedVideosCount() {
+    return await this.contentService.getExtractedVideosCount();
+  }
+
   @Post('add-monitored-content')
   async addMonitoredContent(@Body() body: { url: string; username: string }) {
     return this.contentService.addMonitoredContent(body.url, body.username);

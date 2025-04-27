@@ -18,21 +18,24 @@ import type { AiJob, AiJobRun, AiJobs } from './ai-jobs.interface';
 export class AiJobsController {
   constructor(private readonly aiJobsService: AiJobsService) {}
 
-  @Get('watched-videos-stats/:shortcode')
-  @ApiOperation({ summary: 'Get watched videos stats by shortcode' })
+  @Get('videos-to-compare-stats/:shortcode')
+  @ApiOperation({ summary: 'Get videos to compare stats by shortcode' })
   @ApiResponse({
     status: 200,
-    description: 'Watched videos stats retrieved successfully.',
+    description: 'Videos to compare stats retrieved successfully.',
   })
   @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async getWatchedVideosStatsByShortcode(
+  async getVideosToCompareStatsByShortcode(
     @Param('shortcode') shortcode: string,
   ): Promise<{
     published_at: Date;
-    watched_videos: number;
+    total: number;
+    downloaded: number;
     extracted: number;
   }> {
-    return await this.aiJobsService.getWatchedVideosStatsByShortcode(shortcode);
+    return await this.aiJobsService.getVideosToCompareStatsByShortcode(
+      shortcode,
+    );
   }
 
   @Get('monitored-videos-by-usernames-or-codes')
@@ -269,5 +272,17 @@ export class AiJobsController {
   @ApiResponse({ status: 400, description: 'Invalid input.' })
   async getPublishedDate(@Param('id') id: string): Promise<Date> {
     return await this.aiJobsService.getPublishedDate(id);
+  }
+
+  @Get(':id/new-contents')
+  @ApiOperation({ summary: 'Get new contents for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'New contents retrieved successfully',
+  })
+  async getNewContents(
+    @Param('id') id: string,
+  ): Promise<{ total: number; downloaded: number; extracted: number }> {
+    return await this.aiJobsService.getNewContents(id);
   }
 }
