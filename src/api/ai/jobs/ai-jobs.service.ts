@@ -942,23 +942,42 @@ export class AiJobsService {
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-    const { data: videosData, error: videosError } = await supabase
+    const { count: total, error: totalError } = await supabase
       .from('insta_content')
-      .select('*')
-      .eq('is_downloaded', true)
-      .eq('is_extracted', true)
-      .eq('is_watched', true)
+      .select('*', { count: 'exact', head: true })
       .gte('publish_date', data.published_date);
-    if (videosError) {
+    if (totalError) {
       throw new HttpException(
-        videosError.message,
+        totalError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    const { count: downloaded, error: downloadedError } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_downloaded', true)
+      .gte('publish_date', data.published_date);
+    if (downloadedError) {
+      throw new HttpException(
+        downloadedError.message,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    const { count: extracted, error: extractedError } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_extracted', true)
+      .gte('publish_date', data.published_date);
+    if (extractedError) {
+      throw new HttpException(
+        extractedError.message,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
     return {
-      total: videosData.length,
-      downloaded: videosData.filter((run) => run.is_downloaded).length,
-      extracted: videosData.filter((run) => run.is_extracted).length,
+      total,
+      downloaded,
+      extracted,
     };
   }
 
