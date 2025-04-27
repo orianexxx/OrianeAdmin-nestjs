@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { SupabaseService } from '../../../database/supabase.service';
 import type {
   AiJob,
@@ -14,7 +15,7 @@ import type {
   AiJobs,
 } from './ai-jobs.interface';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
-import { ConfigService } from '@nestjs/config';
+import { getSscdLambdaExpCost } from '../../../aws/utils';
 import { MODELS } from '../../../models/models';
 
 const AI_JOB_RUN_BATCH_SIZE = 1000;
@@ -169,6 +170,7 @@ export class AiJobsService {
       started_at: null,
       finished_at: null,
       state: 'STARTING',
+      estimated_cost: getSscdLambdaExpCost(comparisonsToProcess),
     };
     const aiJobRun = await this.postAiJobRun(aiJobRunPost);
     if (!aiJobRun?.id) {
@@ -856,5 +858,56 @@ export class AiJobsService {
       acc[job.id] = job.threshold;
       return acc;
     }, {});
+  }
+
+  /** Get estimated cost for an AI job
+   * @param id {string}
+   * @returns {Promise<number>}
+   */
+  async getJobEstimatedCost(id: string): Promise<number> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs_runs')
+      .select('estimated_cost')
+      .eq('job_id', id);
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    if (!data) {
+      throw new HttpException(
+        `No estimated cost found for job ${id}`,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return (
+      data
+        ?.map((run) => run.estimated_cost)
+        .reduce((acc, curr) => acc + curr, 0) ?? 0
+    );
+  }
+
+  /** Get estimated cost for an AI job run
+   * @param id {string}
+   * @returns {Promise<number>}
+   */
+  async getJobRunEstimatedCost(id: string): Promise<number> {
+    const supabase = this.db.getClient();
+    const { data, error } = await supabase
+      .from('ai_jobs_runs')
+      .select('estimated_cost')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) {
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    return data.estimated_cost;
+  }
+
+  /** Get estimated cost by number of comparisons
+   * @param comparisons {number}
+   * @returns {Promise<number>}
+   */
+  async getEstimatedCostByComparisons(comparisons: number): Promise<number> {
+    return getSscdLambdaExpCost(comparisons);
   }
 }

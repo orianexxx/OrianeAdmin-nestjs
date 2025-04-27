@@ -98,6 +98,38 @@ export class AiJobsController {
     return await this.aiJobsService.updateThreshold(id, threshold);
   }
 
+  @Get('estimated-cost')
+  @ApiOperation({ summary: 'Get estimated cost for all AI jobs' })
+  @ApiResponse({
+    status: 200,
+    description: 'Estimated cost retrieved successfully',
+  })
+  async getEstimatedCostByComparisons(
+    @Query('comparisons') comparisons: number,
+  ): Promise<number> {
+    return await this.aiJobsService.getEstimatedCostByComparisons(comparisons);
+  }
+
+  @Get(':id/estimated-cost')
+  @ApiOperation({ summary: 'Get estimated cost for an AI job' })
+  @ApiResponse({
+    status: 200,
+    description: 'Estimated cost retrieved successfully',
+  })
+  async getJobEstimatedCost(@Param('id') id: string): Promise<number> {
+    return await this.aiJobsService.getJobEstimatedCost(id);
+  }
+
+  @Get(':runId/estimated-cost')
+  @ApiOperation({ summary: 'Get estimated cost for an AI job run' })
+  @ApiResponse({
+    status: 200,
+    description: 'Estimated cost retrieved successfully',
+  })
+  async getJobRunEstimatedCost(@Param('id') id: string): Promise<number> {
+    return await this.aiJobsService.getJobRunEstimatedCost(id);
+  }
+
   @Get()
   @ApiOperation({ summary: 'Get all AI jobs' })
   @ApiResponse({

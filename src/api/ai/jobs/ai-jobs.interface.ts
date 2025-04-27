@@ -25,6 +25,7 @@ export interface AiJobRun {
   started_at: Date | null;
   finished_at: Date | null;
   state: AiJobState;
+  estimated_cost: number;
 }
 export type AiJobRuns = AiJobRun[];
 export type AiJobRunPost = Omit<AiJobRun, 'id' | 'created_at'>;
