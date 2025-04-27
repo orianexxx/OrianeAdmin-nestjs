@@ -29,8 +29,6 @@ import { ExtractionService } from 'src/api/extraction/extraction.service';
 import { ExtractionController } from 'src/api/extraction/extraction.controller';
 import { ContentCollectorTestService } from './collector/contentCollectorTest.service';
 import { ContentCollectorTestController } from './collector/contentCollectorTest.controller';
-// import { AiJobsAnalysisStateCron } from './ai-jobs/analysis.cron';
-import { VideosExtractionStateCron } from './ai-jobs/extraction.cron';
 
 @Module({
   imports: [
@@ -60,8 +58,6 @@ import { VideosExtractionStateCron } from './ai-jobs/extraction.cron';
     ExtractionService,
     WatchedContentService,
     ProtectedContentService,
-    // AiJobsAnalysisStateCron,
-    VideosExtractionStateCron,
   ],
   controllers: [
     HandleSchedulerController,
@@ -90,8 +86,6 @@ import { VideosExtractionStateCron } from './ai-jobs/extraction.cron';
     ContentCollectorService,
     WatchedContentService,
     ContentService,
-    // AiJobsAnalysisStateCron,
-    VideosExtractionStateCron,
   ],
 })
 export class TasksModule {}
