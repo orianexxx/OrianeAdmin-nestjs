@@ -1,14 +1,14 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AwsSqsService } from '../../aws/aws.sqs.service';
-import { SupabaseService } from '../../database/supabase.service';
+import { AwsSqsService } from '../../../aws/aws.sqs.service';
+import { SupabaseService } from '../../../database/supabase.service';
 
 const FRAMES_PER_SECOND = 1;
 const BATCH_SIZE = 1000;
 
 @Injectable()
-export class ExtractionService {
-  private readonly logger = new Logger(ExtractionService.name);
+export class FramesExtractionService {
+  private readonly logger = new Logger(FramesExtractionService.name);
 
   constructor(
     private readonly db: SupabaseService,
@@ -216,12 +216,12 @@ export class ExtractionService {
   }
 
   /**
-   * Get the extraction progress for a given code.
-   * @param code
-   * @returns {Promise<{ total: number; extracted: number; progress: number }>}
+   * Get the extraction progress.
+   * @returns {Promise<{ total: number; downloaded: number; extracted: number; progress: number }>}
    */
   async getExtractionProgress(): Promise<{
     total: number;
+    downloaded: number;
     extracted: number;
     progress: number;
   }> {
@@ -234,10 +234,17 @@ export class ExtractionService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
+      if (!data) {
+        throw new HttpException(
+          `No data returned from extraction_progress function.`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
       return {
-        total: data[0].total,
-        extracted: data[0].extracted,
-        progress: data[0].progress,
+        total: data.total,
+        downloaded: data.downloaded,
+        extracted: data.extracted,
+        progress: data.progress,
       };
     } catch (error) {
       this.logger.error(`Error getting extraction progress: ${error.message}`);

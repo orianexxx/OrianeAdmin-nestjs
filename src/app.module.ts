@@ -9,12 +9,15 @@ import { AuthModule } from './auth/auth.module';
 import { LoginModule } from './api/auth/login/login.module';
 import { LogoutModule } from './api/auth/logout/logout.module';
 import { InstagramUserModule } from './api/users/instagram/insta_profile.module';
-import { ProtectedContentModule } from './api/content/protected/protected.module';
-import { WatchedContentModule } from './api/content/watched/watched.module';
+import { HandlesModule } from './api/handles/handles.module';
+import { ContentModule } from './api/content/content.module';
+import { FramesExtractionModule } from './api/extraction/frames/frames.module';
+import { AcquisitionModule } from './api/acquisition/acquisition.module';
 import { AiJobsModule } from './api/ai/jobs/ai-jobs.module';
 import { AiResultsModule } from './api/ai/results/ai-results.module';
 import { AiErrorsModule } from './api/ai/errors/ai-errors.module';
-import { TasksModule } from './tasks/tasks.module';
+import { HikerApiClientModule } from './api/hiker-api-client/hikerApiClient.module';
+// import { TasksModule } from './tasks/tasks.module';
 import { LoggerMiddleware } from './middleware/logger.middleware';
 
 @Module({
@@ -33,12 +36,15 @@ import { LoggerMiddleware } from './middleware/logger.middleware';
     LoginModule,
     LogoutModule,
     InstagramUserModule,
-    ProtectedContentModule,
-    WatchedContentModule,
+    HandlesModule,
+    ContentModule,
+    AcquisitionModule,
+    FramesExtractionModule,
     AiJobsModule,
     AiResultsModule,
     AiErrorsModule,
-    TasksModule,
+    HikerApiClientModule,
+    // TasksModule,
   ],
 })
 export class AppModule {

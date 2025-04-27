@@ -100,28 +100,6 @@ export class ContentController {
     return await this.contentService.refreshContentByCode(code);
   }
 
-  @Get('last-acquisition-timestamp')
-  async getLastContentCollectorTimestamp() {
-    return await this.contentService.getLastContentCollectorTimestamp();
-  }
-
-  @Get('run-update-watched-content/all')
-  async updateAllWatchedContent() {
-    return await this.contentService.updateWatchedUsersContent();
-  }
-
-  @Get('run-update-watched-content/all/progress')
-  async getUpdateWatchedContentProgress() {
-    return await this.contentService.getUpdateWatchedContentProgress();
-  }
-
-  @Get('run-update-watched-content/:username')
-  async updateAllWatchedContentByUsername(@Param('username') username: string) {
-    return await this.contentService.updateWatchedUsersContentByUsername(
-      username,
-    );
-  }
-
   @Get('get-image/buffer/:id_code')
   async getPortraitImage(@Param('id_code') id_code: string) {
     if (id_code.length > 22) {

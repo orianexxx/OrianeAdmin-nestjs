@@ -1,51 +1,53 @@
 import { Controller, Get, Logger, Param } from '@nestjs/common';
-import { ExtractionService } from './extraction.service';
+import { FramesExtractionService } from './frames.service';
 
-@Controller('video-extraction')
-export class ExtractionController {
-  private readonly logger = new Logger(ExtractionController.name);
+@Controller('extraction')
+export class FramesExtractionController {
+  private readonly logger = new Logger(FramesExtractionController.name);
 
-  constructor(private readonly extractionService: ExtractionService) {}
+  constructor(
+    private readonly framesExtractionService: FramesExtractionService,
+  ) {}
 
   /*
    * Sends extraction jobs for all insta_content rows that are not extracted.
    */
-  @Get('extraction/run/all')
+  @Get('frames/run/all')
   async extractAllVideos() {
-    return await this.extractionService.extractAllVideos();
+    return await this.framesExtractionService.extractAllVideos();
   }
 
   /*
    * Sends a single message to SQS for the provided code.
    */
-  @Get('extraction/run/:code')
+  @Get('frames/run/:code')
   async extractVideosByCode(@Param('code') code: string) {
-    return await this.extractionService.extractVideosByCode(code);
+    return await this.framesExtractionService.extractVideosByCode(code);
   }
 
   /*
    * Returns the overall extraction progress: the percentage (rounded to two decimals)
    * of non-deactivated insta_content rows that have been extracted.
    */
-  @Get('extraction/progress')
+  @Get('frames/progress')
   async getExtractionProgress() {
-    return await this.extractionService.getExtractionProgress();
+    return await this.framesExtractionService.getExtractionProgress();
   }
 
   /*
    * Checks if the given code has already been extracted.
    * Returns true if is_extracted is true, false otherwise.
    */
-  @Get('verify-extraction/:code')
+  @Get('frames/verify-extraction/:code')
   async verifyExtractionByCode(@Param('code') code: string) {
-    return await this.extractionService.verifyExtractionByCode(code);
+    return await this.framesExtractionService.verifyExtractionByCode(code);
   }
 
   /**
    * Gets the last extraction timestamp
    */
-  @Get('last-extraction-timestamp')
+  @Get('frames/last-extraction-timestamp')
   async getLastExtractionTimestamp() {
-    return await this.extractionService.getLastExtractionTimestamp();
+    return await this.framesExtractionService.getLastExtractionTimestamp();
   }
 }
