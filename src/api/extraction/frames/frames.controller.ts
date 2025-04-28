@@ -1,6 +1,8 @@
 import { Controller, Get, Logger, Param } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { FramesExtractionService } from './frames.service';
 
+@ApiTags('Extraction')
 @Controller('extraction')
 export class FramesExtractionController {
   private readonly logger = new Logger(FramesExtractionController.name);

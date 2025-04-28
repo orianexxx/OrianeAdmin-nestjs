@@ -16,6 +16,7 @@ import { AcquisitionModule } from './api/acquisition/acquisition.module';
 import { AiJobsModule } from './api/ai/jobs/ai-jobs.module';
 import { AiResultsModule } from './api/ai/results/ai-results.module';
 import { AiErrorsModule } from './api/ai/errors/ai-errors.module';
+import { AiWarningsModule } from './api/ai/warnings/ai-warnings.module';
 import { HikerApiClientModule } from './api/hiker-api-client/hikerApiClient.module';
 // import { TasksModule } from './tasks/tasks.module';
 import { LoggerMiddleware } from './middleware/logger.middleware';
@@ -43,6 +44,7 @@ import { LoggerMiddleware } from './middleware/logger.middleware';
     AiJobsModule,
     AiResultsModule,
     AiErrorsModule,
+    AiWarningsModule,
     HikerApiClientModule,
     // TasksModule,
   ],

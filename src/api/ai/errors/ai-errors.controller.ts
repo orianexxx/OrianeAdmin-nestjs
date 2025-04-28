@@ -12,7 +12,7 @@ import {
 import { AiErrorsService } from './ai-errors.service';
 import type { AiError, AiErrorPost, AiErrors } from './ai-errors.interface';
 
-@Controller('ai/errors')
+@Controller('ai-errors')
 export class AiErrorsController {
   constructor(private readonly aiErrorsService: AiErrorsService) {}
 
