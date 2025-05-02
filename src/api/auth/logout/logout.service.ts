@@ -1,16 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { SupabaseService } from '../../../database/supabase.service';
+import { AwsCognitoService } from '../../../database/aws-cognito.service';
 
 @Injectable()
 export class LogoutService {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(private readonly awsCognitoService: AwsCognitoService) {}
 
-  async logout(): Promise<void> {
-    const supabase = this.supabaseService.getClient();
-    const { error } = await supabase.auth.signOut();
-
-    if (error) {
-      throw new Error('Error while logging out: ' + error.message);
-    }
+  async logout(email: string): Promise<void> {
+    await this.awsCognitoService.logoutUser(email);
   }
 }

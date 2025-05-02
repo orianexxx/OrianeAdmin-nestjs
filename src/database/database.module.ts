@@ -1,9 +1,10 @@
 import { Module, Global } from '@nestjs/common';
+import { AwsCognitoService } from './aws-cognito.service';
 import { SupabaseService } from './supabase.service';
 
 @Global()
 @Module({
-  providers: [SupabaseService],
-  exports: [SupabaseService],
+  providers: [AwsCognitoService, SupabaseService],
+  exports: [AwsCognitoService, SupabaseService],
 })
 export class DatabaseModule {}
