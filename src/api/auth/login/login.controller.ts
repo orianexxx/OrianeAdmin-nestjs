@@ -12,6 +12,7 @@ import { LoginDto } from '../dto/login.dto';
 import { RegisterDto } from '../dto/register.dto';
 import { ForgotPasswordDto } from '../dto/forgot-password.dto';
 import { ConfirmForgotPasswordDto } from '../dto/confirm-forgot-password.dto';
+import { ConfirmRegistrationDto } from '../dto/confirm-registration.dto';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -220,6 +221,60 @@ export class LoginController {
       console.error('Confirm recovery error:', error.message);
       throw new HttpException(
         'An error occurred during password reset confirmation',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  @ApiOperation({
+    summary: 'Confirm email registration',
+    description:
+      'Confirms user registration using verification code sent to email.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Email confirmed successfully.',
+    schema: {
+      example: {
+        success: true,
+        statusCode: 200,
+        message: 'Email confirmed successfully.',
+      },
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Missing required fields.',
+  })
+  @ApiResponse({
+    status: 500,
+    description: 'Internal server error.',
+  })
+  @ApiBody({
+    description: 'Email confirmation details',
+    type: ConfirmRegistrationDto,
+    examples: {
+      example: {
+        summary: 'Valid confirmation data',
+        value: {
+          email: 'example@example.com',
+          code: '123456',
+        },
+      },
+    },
+  })
+  @Post('confirm-registration')
+  async confirmRegistration(@Body() body: ConfirmRegistrationDto) {
+    if (!body.email || !body.code) {
+      throw new BadRequestException('Email and code are required');
+    }
+
+    try {
+      return await this.loginService.confirmRegistration(body.email, body.code);
+    } catch (error) {
+      console.error('Confirm registration error:', error.message);
+      throw new HttpException(
+        'An error occurred during email confirmation',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }

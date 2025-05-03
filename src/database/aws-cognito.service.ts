@@ -123,4 +123,22 @@ export class AwsCognitoService {
       });
     });
   }
+
+  async confirmRegistration(email: string, code: string): Promise<any> {
+    const userData = {
+      Username: email,
+      Pool: this.userPool,
+    };
+
+    const cognitoUser = new CognitoUser(userData);
+
+    return new Promise((resolve, reject) => {
+      cognitoUser.confirmRegistration(code, true, (err, result) => {
+        if (err) {
+          return reject(err);
+        }
+        resolve({ message: 'Email confirmed successfully', result });
+      });
+    });
+  }
 }

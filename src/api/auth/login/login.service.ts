@@ -83,4 +83,21 @@ export class LoginService {
       };
     }
   }
+
+  async confirmRegistration(email: string, code: string): Promise<any> {
+    try {
+      await this.awsCognitoService.confirmRegistration(email, code);
+      return {
+        success: true,
+        statusCode: 200,
+        message: 'Email confirmed successfully.',
+      };
+    } catch (error) {
+      return {
+        success: false,
+        statusCode: 500,
+        message: error.message || 'Failed to confirm email',
+      };
+    }
+  }
 }
