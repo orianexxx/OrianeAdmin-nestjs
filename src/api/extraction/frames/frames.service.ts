@@ -3,7 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { SupabaseService } from '../../../database/supabase.service';
 
-const FRAMES_PER_SECOND = 1;
 const BATCH_SIZE = 1000;
 
 @Injectable()
@@ -91,10 +90,12 @@ export class FramesExtractionService {
    * Extract frames by a maybeSingle code.
    * This method sends a maybeSingle message to SQS for the provided code.
    * @param code
+   * @param platform (default 'instagram')
    * @returns {Promise<{ status: string; message: string }>}
    */
   async extractVideosByCode(
     code: string,
+    platform: string = 'instagram',
   ): Promise<{ status: string; message: string }> {
     try {
       if (!(await this.verifyCodeExists(code))) {
@@ -111,8 +112,7 @@ export class FramesExtractionService {
       await awsService.onModuleInit();
       await awsService.sendMessage({
         shortcode: code,
-        platform: 'instagram',
-        frame_interval: FRAMES_PER_SECOND,
+        platform,
       });
       return {
         status: 'success',
@@ -142,11 +142,9 @@ export class FramesExtractionService {
   }> {
     try {
       const supabase = this.db.getClient();
-      const queueUrl = this.configService.get<string>(
-        'AWS_SQS_FRAMES_BULK_URL',
-      );
+      const queueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
       if (!queueUrl) {
-        throw new Error('Missing AWS_SQS_FRAMES_BULK_URL in environment');
+        throw new Error('Missing AWS_SQS_FRAMES_URL in environment');
       }
       const awsService = new AwsSqsService(this.configService, queueUrl);
       await awsService.onModuleInit();
@@ -174,7 +172,6 @@ export class FramesExtractionService {
               .sendMessage({
                 shortcode: row.code,
                 platform: 'instagram',
-                frame_interval: FRAMES_PER_SECOND,
               })
               .catch((err) => {
                 this.logger.error(
