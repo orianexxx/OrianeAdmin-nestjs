@@ -220,7 +220,10 @@ export class FramesExtractionService {
     total: number;
     downloaded: number;
     extracted: number;
-    progress: number;
+    embedded: number;
+    download_progress: number;
+    extraction_progress: number;
+    embeddings_progress: number;
   }> {
     try {
       const supabase = this.db.getClient();
@@ -237,11 +240,20 @@ export class FramesExtractionService {
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
+      const download_progress =
+        Math.round((data.downloaded / data.total) * 10000) / 100;
+      const extraction_progress =
+        Math.round((data.extracted / data.total) * 10000) / 100;
+      const embeddings_progress =
+        Math.round((data.embedded / data.total) * 10000) / 100;
       return {
         total: data.total,
         downloaded: data.downloaded,
         extracted: data.extracted,
-        progress: data.progress,
+        embedded: data.embedded,
+        download_progress,
+        extraction_progress,
+        embeddings_progress,
       };
     } catch (error) {
       this.logger.error(`Error getting extraction progress: ${error.message}`);
