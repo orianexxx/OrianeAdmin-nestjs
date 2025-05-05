@@ -26,13 +26,11 @@ export class AwsSqsService implements OnModuleInit {
     const secretAccessKey = this.configService.get<string>(
       'AWS_SECRET_ACCESS_KEY',
     );
-
     if (!region || !accessKeyId || !secretAccessKey) {
       throw new Error(
         'Missing required AWS configuration. Please check your environment variables.',
       );
     }
-
     this.sqsClient = new SQSClient({
       region,
       credentials: {
@@ -48,7 +46,6 @@ export class AwsSqsService implements OnModuleInit {
       QueueUrl: this.queueUrl,
       MessageBody: JSON.stringify(messageBody),
     });
-
     try {
       await this.sqsClient.send(command);
     } catch (error) {
@@ -62,7 +59,6 @@ export class AwsSqsService implements OnModuleInit {
       QueueUrl: this.queueUrl,
       MaxNumberOfMessages: maxNumberOfMessages,
     });
-
     try {
       const response = await this.sqsClient.send(command);
       return response.Messages || [];
@@ -77,7 +73,6 @@ export class AwsSqsService implements OnModuleInit {
       QueueUrl: this.queueUrl,
       ReceiptHandle: receiptHandle,
     });
-
     try {
       await this.sqsClient.send(command);
     } catch (error) {
