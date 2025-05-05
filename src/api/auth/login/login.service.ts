@@ -1,123 +1,103 @@
 import { Injectable } from '@nestjs/common';
-import { SupabaseService } from '../../../database/supabase.service';
+import { AwsCognitoService } from '../../../database/aws-cognito.service';
 
 @Injectable()
 export class LoginService {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(private readonly awsCognitoService: AwsCognitoService) {}
 
   async login(email: string, password: string): Promise<any> {
-    if (!email || !password) {
+    try {
+      const result = await this.awsCognitoService.authenticateUser(
+        email,
+        password,
+      );
       return {
-        success: false,
-        statusCode: 400,
-        message: 'Validation error',
-        errors: {
-          email: !email ? 'Email is required' : undefined,
-          password: !password ? 'Password is required' : undefined,
-        },
+        success: true,
+        statusCode: 200,
+        data: result,
       };
-    }
-
-    const supabase = this.supabaseService.getClient();
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    if (error) {
+    } catch (error) {
       return {
         success: false,
         statusCode: 401,
-        message: 'Invalid email or password',
+        message: error.message || 'Authentication failed',
       };
     }
+  }
 
-    if (!data.session?.access_token) {
+  async register(email: string, password: string): Promise<any> {
+    try {
+      await this.awsCognitoService.registerUser(email, password);
+      return {
+        success: true,
+        statusCode: 201,
+        message: 'User registered successfully. Please verify your email.',
+      };
+    } catch (error) {
+      return {
+        success: false,
+        statusCode: 400,
+        message: error.message || 'Registration failed',
+      };
+    }
+  }
+
+  async recoverPassword(email: string): Promise<any> {
+    try {
+      await this.awsCognitoService.forgotPassword(email);
+      return {
+        success: true,
+        statusCode: 200,
+        message: 'Password recovery email sent. Please check your inbox.',
+      };
+    } catch (error) {
       return {
         success: false,
         statusCode: 500,
-        message: 'Authentication failed: No token received',
+        message: error.message || 'Failed to initiate password recovery',
       };
     }
-
-    return {
-      success: true,
-      statusCode: 200,
-      data: {
-        access_token: data.session.access_token,
-        user: data.user,
-      },
-    };
   }
 
-  async register(
+  async confirmRecoverPassword(
     email: string,
-    password: string,
-  ): Promise<{
-    success: boolean;
-    statusCode: number;
-    message: string;
-    errors?: Record<string, string>;
-  }> {
-    if (!email || !password) {
+    code: string,
+    newPassword: string,
+  ): Promise<any> {
+    try {
+      await this.awsCognitoService.confirmForgotPassword(
+        email,
+        code,
+        newPassword,
+      );
+      return {
+        success: true,
+        statusCode: 200,
+        message: 'Password has been reset successfully.',
+      };
+    } catch (error) {
       return {
         success: false,
-        statusCode: 400,
-        message: 'Validation error',
-        errors: {
-          email: !email ? 'Email is required' : undefined,
-          password: !password ? 'Password is required' : undefined,
-        },
+        statusCode: 500,
+        message: error.message || 'Failed to confirm password recovery',
       };
     }
-
-    const supabase = this.supabaseService.getClient();
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-    });
-
-    if (error) {
-      return {
-        success: false,
-        statusCode: 400,
-        message: error.message,
-      };
-    }
-
-    return {
-      success: true,
-      statusCode: 201,
-      message: 'User registered successfully. Please verify your email.',
-    };
   }
 
-  async recoverPassword(
-    email: string,
-  ): Promise<{ success: boolean; statusCode: number; message: string }> {
-    if (!email) {
+  async confirmRegistration(email: string, code: string): Promise<any> {
+    try {
+      await this.awsCognitoService.confirmRegistration(email, code);
+      return {
+        success: true,
+        statusCode: 200,
+        message: 'Email confirmed successfully.',
+      };
+    } catch (error) {
       return {
         success: false,
-        statusCode: 400,
-        message: 'Email is required',
+        statusCode: 500,
+        message: error.message || 'Failed to confirm email',
       };
     }
-
-    const supabase = this.supabaseService.getClient();
-    const { error } = await supabase.auth.resetPasswordForEmail(email);
-
-    if (error) {
-      return {
-        success: false,
-        statusCode: 404,
-        message: 'This email does not exist in the database',
-      };
-    }
-
-    return {
-      success: true,
-      statusCode: 200,
-      message: 'Password recovery email sent. Please check your email.',
-    };
   }
 }
