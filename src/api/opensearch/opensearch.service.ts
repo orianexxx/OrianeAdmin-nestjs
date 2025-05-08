@@ -7,7 +7,6 @@ import {
   InvokeModelCommand,
 } from '@aws-sdk/client-bedrock-runtime';
 import { AwsOsService } from '../../aws/aws.os.service';
-import { SupabaseService } from '../../database/supabase.service';
 
 @Injectable()
 export class OpenSearchService {
@@ -18,7 +17,6 @@ export class OpenSearchService {
   private readonly region: string;
 
   constructor(
-    private readonly db: SupabaseService,
     private readonly config: ConfigService,
     private readonly os: AwsOsService,
   ) {

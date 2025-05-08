@@ -16,7 +16,7 @@ import { OpenSearchService } from './opensearch.service';
 @Controller('opensearch')
 export class OpenSearchController {
   constructor(
-    private readonly svc: OpenSearchService,
+    private readonly oss: OpenSearchService,
     private readonly os: AwsOsService,
   ) {}
 
@@ -30,7 +30,7 @@ export class OpenSearchController {
     @Query('size') size = '10',
     num_candidates = '100',
   ) {
-    return this.svc.searchVideosHybrid(q, Number(size), Number(num_candidates));
+    return this.oss.searchVideosHybrid(q, Number(size), Number(num_candidates));
   }
 
   /** Retrieve all frame vectors for a video */
@@ -61,7 +61,7 @@ export class OpenSearchController {
     @Query('platform') platform?: string,
   ) {
     try {
-      return this.svc.searchVideosByImage(
+      return this.oss.searchVideosByImage(
         url,
         Number(k),
         Number(numCandidates),
@@ -92,7 +92,7 @@ export class OpenSearchController {
       throw new HttpException('Missing b64 image data', HttpStatus.BAD_REQUEST);
     }
     try {
-      return this.svc.searchSimilarVideosFromBase64(
+      return this.oss.searchSimilarVideosFromBase64(
         b64,
         Number(k),
         Number(numCandidates),
@@ -101,5 +101,10 @@ export class OpenSearchController {
     } catch (e) {
       throw new HttpException(e.message, e.status || HttpStatus.BAD_REQUEST);
     }
+  }
+
+  @Get('helper/convert-text-to-embeds/:text')
+  async converTextToEmbeds(@Param('text') text: string) {
+    return await this.oss.embedFromText(text);
   }
 }

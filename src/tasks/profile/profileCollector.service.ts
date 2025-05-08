@@ -2,7 +2,7 @@ import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { HikerApiClientService } from '../../api/hiker-api-client/hikerApiClient.service';
 import { SupabaseService } from '../../database/supabase.service';
 import { EngagementService } from '../engagement/engagement.service';
-import { MetricsService } from '../metrics/metrics.service';
+import { MetricsService } from '../engagement/metrics/metrics.service';
 import { JobManagerService } from '../../api/logs/log-manager.service';
 import {
   CircuitBreaker,

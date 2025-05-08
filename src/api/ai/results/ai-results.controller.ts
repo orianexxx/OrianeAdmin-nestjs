@@ -9,9 +9,11 @@ import {
   Query,
   ParseIntPipe,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AiResultsService } from './ai-results.service';
 import type { AiResult, AiResultPost, AiResults } from './ai-results.interface';
 
+@ApiTags('AI Results')
 @Controller('ai-results')
 export class AiResultsController {
   constructor(private readonly aiResultsService: AiResultsService) {}

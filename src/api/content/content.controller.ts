@@ -10,8 +10,10 @@ import {
   Body,
   Delete,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ContentService } from './content.service';
 
+@ApiTags('Instagram Contents')
 @Controller('content')
 export class ContentController {
   private readonly logger = new Logger(ContentController.name);

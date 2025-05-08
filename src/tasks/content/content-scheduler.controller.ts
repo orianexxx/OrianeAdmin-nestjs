@@ -1,6 +1,8 @@
 import { Controller, Get } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ContentSchedulerService } from './content-scheduler.service';
 
+@ApiTags('Tasks')
 @Controller('content-scheduler')
 export class ContentSchedulerController {
   constructor(

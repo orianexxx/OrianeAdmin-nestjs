@@ -10,10 +10,12 @@ import {
   Query,
   ParseIntPipe,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { AiJobsService } from './ai-jobs.service';
 import type { AiJob, AiJobRun, AiJobs } from './ai-jobs.interface';
 
+@ApiTags('Ai Jobs')
 @Controller('ai-jobs')
 export class AiJobsController {
   constructor(private readonly aiJobsService: AiJobsService) {}

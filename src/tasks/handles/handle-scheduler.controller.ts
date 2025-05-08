@@ -2,12 +2,13 @@ import {
   Controller,
   Get,
   Query,
-  Post,
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { HandleSchedulerService } from './handle-scheduler.service';
 
+@ApiTags('Tasks')
 @Controller('handle-scheduler')
 export class HandleSchedulerController {
   constructor(

@@ -5,6 +5,7 @@ import { Module, MiddlewareConsumer, RequestMethod } from '@nestjs/common';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
 import { memoryStorage } from 'multer';
+import { LoggerMiddleware } from './middleware/logger.middleware';
 import { AuthModule } from './auth/auth.module';
 import { LoginModule } from './api/auth/login/login.module';
 import { LogoutModule } from './api/auth/logout/logout.module';
@@ -20,8 +21,7 @@ import { AiResultsModule } from './api/ai/results/ai-results.module';
 import { AiErrorsModule } from './api/ai/errors/ai-errors.module';
 import { AiWarningsModule } from './api/ai/warnings/ai-warnings.module';
 import { HikerApiClientModule } from './api/hiker-api-client/hikerApiClient.module';
-import { LoggerMiddleware } from './middleware/logger.middleware';
-// import { TasksModule } from './tasks/tasks.module';
+import { TasksModule } from './tasks/tasks.module';
 
 @Module({
   imports: [
@@ -50,7 +50,7 @@ import { LoggerMiddleware } from './middleware/logger.middleware';
     AiErrorsModule,
     AiWarningsModule,
     HikerApiClientModule,
-    // TasksModule,
+    TasksModule,
   ],
 })
 export class AppModule {

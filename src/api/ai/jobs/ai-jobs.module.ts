@@ -3,7 +3,6 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { BullModule } from '@nestjs/bull';
 import { DatabaseModule } from '../../../database/database.module';
 import { AwsModule } from '../../../aws/aws.module';
-import { TasksModule } from '../../../tasks/tasks.module';
 import { AiJobsController } from './ai-jobs.controller';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { AiJobsService } from './ai-jobs.service';
@@ -12,7 +11,6 @@ import { AiJobsService } from './ai-jobs.service';
   imports: [
     ConfigModule,
     DatabaseModule,
-    TasksModule,
     AwsModule,
     BullModule.registerQueue({ name: 'aiJobsQueue' }),
   ],

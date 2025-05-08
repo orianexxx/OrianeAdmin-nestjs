@@ -9,6 +9,7 @@ import {
   Query,
   ParseIntPipe,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AiWarningsService } from './ai-warnings.service';
 import type {
   AiWarning,
@@ -16,6 +17,7 @@ import type {
   AiWarnings,
 } from './ai-warnings.interface';
 
+@ApiTags('AI Warnins')
 @Controller('ai-warnings')
 export class AiWarningsController {
   constructor(private readonly aiWarningsService: AiWarningsService) {}
