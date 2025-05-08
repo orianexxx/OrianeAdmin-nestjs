@@ -1,6 +1,7 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
+import { AwsOsService } from '../../../aws/aws.os.service';
 import { SupabaseService } from '../../../database/supabase.service';
 
 const BATCH_SIZE = 1000;
@@ -8,11 +9,25 @@ const BATCH_SIZE = 1000;
 @Injectable()
 export class EmbeddingsService {
   private readonly logger = new Logger(EmbeddingsService.name);
+  private readonly imageModelId: string;
+  private readonly textModelId: string;
+  private readonly embDim: number;
+  private readonly region: string;
 
   constructor(
     private readonly db: SupabaseService,
     private readonly config: ConfigService,
-  ) {}
+    private readonly os: AwsOsService,
+  ) {
+    this.region = this.config.get<string>('AWS_REGION') || 'us-east-1';
+    this.imageModelId =
+      this.config.get<string>('IMAGE_MODEL_ID') ||
+      'amazon.titan-embed-image-v1';
+    this.textModelId =
+      this.config.get<string>('TEXT_MODEL_ID') ||
+      'amazon.titan-embed-text-v2:0';
+    this.embDim = Number(this.config.get<string>('EMB_DIM') || '1024');
+  }
 
   /* ───────── helpers ─────────────────────────────────────────── */
 
@@ -104,37 +119,59 @@ export class EmbeddingsService {
   }> {
     const client = this.db.getClient();
     const sqs = await this.sqs();
-
-    let total = 0;
+    // 1) Count how many need embedding
+    const { count, error: countError } = await client
+      .from('insta_content')
+      .select('code', { count: 'exact', head: true })
+      .eq('is_downloaded', true)
+      .eq('is_extracted', true)
+      .eq('is_embedded', false);
+    if (countError) {
+      throw new HttpException(
+        `Supabase count query failed: ${countError.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    const totalToProcess = count ?? 0;
+    if (totalToProcess === 0) {
+      return {
+        total: 0,
+        dispatched: 0,
+        message: 'No new content to embed',
+      };
+    }
     let dispatched = 0;
-    let offset = 0;
-
-    while (true) {
+    let processed = 0;
+    // 2) Loop in batches
+    for (let offset = 0; offset < totalToProcess; offset += BATCH_SIZE) {
       const { data, error } = await client
         .from('insta_content')
-        .select('code, platform')
+        .select('code')
+        .eq('is_downloaded', true)
+        .eq('is_extracted', true)
         .eq('is_embedded', false)
         .range(offset, offset + BATCH_SIZE - 1);
-
-      if (error)
+      if (error) {
         throw new HttpException(
           `Supabase query failed: ${error.message}`,
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
-
-      if (data.length === 0) break;
-
-      total += data.length;
-
-      // fire‑and‑forget in parallel (throttle if you like)
+      }
+      if (data.length === 0) {
+        break; // nothing left
+      }
+      processed += data.length;
+      // fire-and-forget each SQS send, count successes
       await Promise.all(
         data.map((row) =>
           sqs
             .sendMessage({
-              platform: row.platform ?? 'instagram',
+              platform: 'instagram',
               code: row.code,
             })
-            .then(() => dispatched++)
+            .then(() => {
+              dispatched++;
+            })
             .catch((err) =>
               this.logger.error(
                 `Failed SQS send for ${row.code}: ${err.message}`,
@@ -142,15 +179,11 @@ export class EmbeddingsService {
             ),
         ),
       );
-
-      if (data.length < BATCH_SIZE) break;
-      offset += BATCH_SIZE;
     }
-
     return {
-      total,
+      total: processed,
       dispatched,
-      message: `Embedding queued for ${dispatched}/${total} videos`,
+      message: `Embedding queued for ${dispatched}/${processed} videos`,
     };
   }
 }

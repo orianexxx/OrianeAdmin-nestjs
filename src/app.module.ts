@@ -13,6 +13,7 @@ import { HandlesModule } from './api/handles/handles.module';
 import { ContentModule } from './api/content/content.module';
 import { FramesExtractionModule } from './api/extraction/frames/frames.module';
 import { EmbeddingsModule } from './api/extraction/embeddings/embeddings.module';
+import { OpenSearchModule } from './api/opensearch/opensearch.module';
 import { AcquisitionModule } from './api/acquisition/acquisition.module';
 import { AiJobsModule } from './api/ai/jobs/ai-jobs.module';
 import { AiResultsModule } from './api/ai/results/ai-results.module';
@@ -43,6 +44,7 @@ import { LoggerMiddleware } from './middleware/logger.middleware';
     AcquisitionModule,
     FramesExtractionModule,
     EmbeddingsModule,
+    OpenSearchModule,
     AiJobsModule,
     AiResultsModule,
     AiErrorsModule,

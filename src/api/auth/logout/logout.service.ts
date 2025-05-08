@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AwsCognitoService } from '../../../database/aws-cognito.service';
+import { AwsCognitoService } from '../../../aws/aws.cognito.service';
 
 @Injectable()
 export class LogoutService {

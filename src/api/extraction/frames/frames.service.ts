@@ -148,24 +148,46 @@ export class FramesExtractionService {
       }
       const awsService = new AwsSqsService(this.configService, queueUrl);
       await awsService.onModuleInit();
+      // 1) Get total count of rows where is_extracted = false
+      const { count, error: countError } = await supabase
+        .from('insta_content')
+        .select('code', { count: 'exact', head: true })
+        .eq('is_downloaded', true)
+        .eq('is_extracted', false);
+      if (countError) {
+        throw new HttpException(
+          'Error fetching total count',
+          HttpStatus.INTERNAL_SERVER_ERROR,
+        );
+      }
+      const totalToProcess = count ?? 0;
+      if (totalToProcess === 0) {
+        return {
+          message: 'No new content to extract',
+          total: 0,
+          dispatched: 0,
+        };
+      }
       let totalMessagesSent = 0;
-      let offset = 0;
       let errorCount = 0;
-      while (true) {
+      // 2) Loop in batches of BATCH_SIZE
+      for (let offset = 0; offset < totalToProcess; offset += BATCH_SIZE) {
         const { data, error } = await supabase
           .from('insta_content')
           .select('code')
+          .eq('is_downloaded', true)
           .eq('is_extracted', false)
           .range(offset, offset + BATCH_SIZE - 1);
         if (error) {
           throw new HttpException(
-            'Error fetching content',
+            'Error fetching content batch',
             HttpStatus.INTERNAL_SERVER_ERROR,
           );
         }
         if (data.length === 0) {
-          break;
+          break; // just in case the count changed mid-run
         }
+        // dispatch each message in parallel, count failures
         await Promise.all(
           data.map((row) =>
             awsService
@@ -182,16 +204,11 @@ export class FramesExtractionService {
           ),
         );
         totalMessagesSent += data.length;
-        if (data.length < BATCH_SIZE) {
-          break;
-        }
-        offset += BATCH_SIZE;
       }
+      // 3) Update the last_extraction_at timestamp
       const { error: updateError } = await supabase
         .from('global_events')
-        .update({
-          last_extraction_at: new Date().toISOString(),
-        })
+        .update({ last_extraction_at: new Date().toISOString() })
         .eq('id', 0);
       if (updateError) {
         this.logger.error(

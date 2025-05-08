@@ -1,5 +1,5 @@
 import { Module, Global } from '@nestjs/common';
-import { AwsCognitoService } from './aws-cognito.service';
+import { AwsCognitoService } from '../aws/aws.cognito.service';
 import { SupabaseService } from './supabase.service';
 
 @Global()

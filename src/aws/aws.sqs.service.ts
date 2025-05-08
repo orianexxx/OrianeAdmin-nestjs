@@ -7,6 +7,9 @@ import {
   DeleteMessageCommand,
 } from '@aws-sdk/client-sqs';
 
+const MAX_SOCKETS = 300; // default 50
+const SOCKETS_TIMEOUT = 30000; // ms
+
 @Injectable()
 export class AwsSqsService implements OnModuleInit {
   private sqsClient: SQSClient;
@@ -36,6 +39,10 @@ export class AwsSqsService implements OnModuleInit {
       credentials: {
         accessKeyId,
         secretAccessKey,
+      },
+      requestHandler: {
+        httpsAgent: { maxSockets: MAX_SOCKETS },
+        socketAcquisitionTimeout: SOCKETS_TIMEOUT,
       },
     });
     this.logger.log('AWS SQS client initialized successfully');

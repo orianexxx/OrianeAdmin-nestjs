@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Client as OpenSearchClient } from '@opensearch-project/opensearch';
 import { AwsSigv4Signer } from '@opensearch-project/opensearch/aws';
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
+import * as AWS from 'aws-sdk';
 
 @Injectable()
 export class AwsOsService implements OnModuleInit {
@@ -19,15 +20,24 @@ export class AwsOsService implements OnModuleInit {
     const endpoint = this.config.get<string>('AWS_OS_ENDPOINT')!;
     const region = this.config.get<string>('AWS_REGION') || 'us-east-1';
     if (!endpoint) throw new Error('Missing AWS_OS_ENDPOINT');
+
+    // log who we are
+    const sts = new AWS.STS();
+    const id = await sts.getCallerIdentity().promise();
+    this.logger.log(`🔑 Calls signed as: ${JSON.stringify(id)}`);
+
+    // *** KEY CHANGE: specify service: 'aoss' ***
     const signerOptions = {
       region,
-      getCredentials: defaultProvider(), // auto‐rotating creds
+      service: 'aoss',
+      getCredentials: defaultProvider(),
     };
+
     this.client = new OpenSearchClient({
-      ...AwsSigv4Signer(signerOptions),
+      ...AwsSigv4Signer(signerOptions as any),
       node: endpoint,
     });
-    this.logger.log('✅ OpenSearch client initialized');
+    this.logger.log('OpenSearch client initialized');
   }
 
   getClient(): OpenSearchClient {
@@ -75,15 +85,18 @@ export class AwsOsService implements OnModuleInit {
     this.logger.log(`Bulk indexed ${items.length} docs → ${index}`);
   }
 
+  /** Count documents in the given index */
+  async count(index: string): Promise<number> {
+    const resp = await this.client.count({ index });
+    // OpenSearch returns { count: number, _shards: { … } }
+    return (resp.body as any).count;
+  }
+
   async search<T = any>(
     index: string,
-    query: Record<string, any>,
-    size: number = 10,
+    body: Record<string, any>,
   ): Promise<T[]> {
-    const resp = await this.client.search({
-      index,
-      body: { query, size },
-    });
+    const resp = await this.client.search({ index, body });
     const hits = (resp.body as any).hits.hits as Array<{ _source: T }>;
     return hits.map((h) => h._source);
   }
@@ -105,66 +118,89 @@ export class AwsOsService implements OnModuleInit {
   // k-NN helpers for your video_frames & videos indices
   // ————————————————————————————————————————————————————————————————
 
+  // src/aws/aws.os.service.ts
+
   async searchSimilarFrames(
     vector: number[],
     k = 10,
     numCandidates = 100,
     platform?: string,
   ): Promise<Array<{ code: string; score: number }>> {
+    // build the k-NN clause
+    const knnClause = {
+      knn: {
+        field: 'vector',
+        query_vector: vector,
+        k,
+        num_candidates: numCandidates,
+      },
+    };
+
+    // assemble the full DSL
     const body: any = {
       size: k,
-      query: { knn: { vector: { vector, k, num_candidates: numCandidates } } },
+      ...knnClause,
       collapse: { field: 'code' },
       _source: ['code'],
     };
+
+    // if you want to filter by platform, wrap in a bool
     if (platform) {
       body.query = {
         bool: {
           filter: [{ term: { platform } }],
-          must: [body.query],
+          must: [{ knn: knnClause.knn }],
         },
       };
+      delete body.knn; // move knn inside query.bool.must
     }
+
     const resp = await this.client.search({
       index: this.frameIndex,
       body,
     });
-    return (
-      (resp.body as any).hits.hits as Array<{
-        _source: { code: string };
-        _score: number;
-      }>
-    ).map((h) => ({ code: h._source.code, score: h._score }));
+
+    return (resp.body.hits.hits as any[]).map((h) => ({
+      code: h._source.code,
+      score: h._score,
+    }));
   }
 
+  // in AwsOsService
   async searchSimilarVideos(
     vector: number[],
     k = 10,
     numCandidates = 100,
     platform?: string,
   ): Promise<Array<{ code: string; score: number }>> {
+    // build the k-NN clause
+    const knn: any = {
+      field: 'vector',
+      query_vector: vector,
+      k,
+      num_candidates: numCandidates,
+    };
+
+    // if you need to filter by platform, put it inside the knn clause
+    if (platform) {
+      knn.filter = { term: { platform } };
+    }
+
+    // assemble the final body
     const body: any = {
       size: k,
-      query: { knn: { vector: { vector, k, num_candidates: numCandidates } } },
+      knn, // <--- top‐level knn
       _source: ['code'],
     };
-    if (platform) {
-      body.query = {
-        bool: {
-          filter: [{ term: { platform } }],
-          must: [body.query],
-        },
-      };
-    }
+
     const resp = await this.client.search({
       index: this.videoIndex,
       body,
     });
-    return (
-      (resp.body as any).hits.hits as Array<{
-        _source: { code: string };
-        _score: number;
-      }>
-    ).map((h) => ({ code: h._source.code, score: h._score }));
+
+    return (resp.body.hits.hits as any[]).map((h) => ({
+      code: h._source.code,
+      score: h._score,
+    }));
   }
 }
