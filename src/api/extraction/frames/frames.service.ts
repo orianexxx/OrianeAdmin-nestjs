@@ -98,9 +98,9 @@ export class FramesService implements OnModuleInit {
   ): Promise<{ status: string; message: string }> {
     const errors: Array<{ code: string; error: string }> = [];
     try {
-      if (!(await this.verifyCodeExists(code))) {
-        throw new HttpException('Code not found', HttpStatus.NOT_FOUND);
-      }
+      // if (!(await this.verifyCodeExists(code))) {
+      //   throw new HttpException('Code not found', HttpStatus.NOT_FOUND);
+      // }
 
       await this.awsSqs.sendMessage({ items: [{ platform, code }] });
       return { status: 'success', message: `Extraction started for ${code}` };

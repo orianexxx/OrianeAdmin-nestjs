@@ -17,7 +17,7 @@ import type {
   AiWarnings,
 } from './ai-warnings.interface';
 
-@ApiTags('AI Warnins')
+@ApiTags('AI Warnings')
 @Controller('ai-warnings')
 export class AiWarningsController {
   constructor(private readonly aiWarningsService: AiWarningsService) {}
