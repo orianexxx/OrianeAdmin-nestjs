@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../../../database/database.module';
-import { FramesExtractionController } from './frames.controller';
-import { FramesExtractionService } from './frames.service';
+import { FramesController } from './frames.controller';
+import { FramesService } from './frames.service';
 
 @Module({
   imports: [DatabaseModule],
-  controllers: [FramesExtractionController],
-  providers: [FramesExtractionService],
+  controllers: [FramesController],
+  providers: [FramesService],
 })
-export class FramesExtractionModule {}
+export class FramesModule {}

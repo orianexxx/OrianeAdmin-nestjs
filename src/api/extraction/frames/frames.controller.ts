@@ -1,22 +1,20 @@
 import { Controller, Get, Logger, Param } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { FramesExtractionService } from './frames.service';
+import { FramesService } from './frames.service';
 
 @ApiTags('Extraction')
 @Controller('extraction')
-export class FramesExtractionController {
-  private readonly logger = new Logger(FramesExtractionController.name);
+export class FramesController {
+  private readonly logger = new Logger(FramesController.name);
 
-  constructor(
-    private readonly framesExtractionService: FramesExtractionService,
-  ) {}
+  constructor(private readonly framesService: FramesService) {}
 
   /*
    * Sends extraction jobs for all insta_content rows that are not extracted.
    */
   @Get('frames/run/all')
   async extractAllVideos() {
-    return await this.framesExtractionService.extractAllVideos();
+    return await this.framesService.extractAllVideos();
   }
 
   /*
@@ -24,7 +22,7 @@ export class FramesExtractionController {
    */
   @Get('frames/run/:code')
   async extractVideosByCode(@Param('code') code: string) {
-    return await this.framesExtractionService.extractVideosByCode(code);
+    return await this.framesService.extractVideosByCode(code);
   }
 
   /*
@@ -33,7 +31,7 @@ export class FramesExtractionController {
    */
   @Get('frames/progress')
   async getExtractionProgress() {
-    return await this.framesExtractionService.getExtractionProgress();
+    return await this.framesService.getExtractionProgress();
   }
 
   /*
@@ -42,7 +40,7 @@ export class FramesExtractionController {
    */
   @Get('frames/verify-extraction/:code')
   async verifyExtractionByCode(@Param('code') code: string) {
-    return await this.framesExtractionService.verifyExtractionByCode(code);
+    return await this.framesService.verifyExtractionByCode(code);
   }
 
   /**
@@ -50,6 +48,6 @@ export class FramesExtractionController {
    */
   @Get('frames/last-extraction-timestamp')
   async getLastExtractionTimestamp() {
-    return await this.framesExtractionService.getLastExtractionTimestamp();
+    return await this.framesService.getLastExtractionTimestamp();
   }
 }

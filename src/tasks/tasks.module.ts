@@ -14,7 +14,6 @@ import { ContentCollectorService } from './collector/contentCollector.service';
 import { SupabaseService } from '../database/supabase.service';
 import { HikerApiClientService } from 'src/api/hiker-api-client/hikerApiClient.service';
 import { ContentService } from 'src/api/content/content.service';
-import { FramesExtractionService } from 'src/api/extraction/frames/frames.service';
 import { ContentCollectorTestService } from './collector/contentCollectorTest.service';
 import { ProfileCollectorController } from './profile/profileCollector.controller';
 import { HandlesController } from '../api/handles/handles.controller';
@@ -47,7 +46,6 @@ import { ContentCollectorTestController } from './collector/contentCollectorTest
     ContentSchedulerService,
     ContentCollectorService,
     ContentCollectorTestService,
-    FramesExtractionService,
   ],
   controllers: [
     HandleSchedulerController,

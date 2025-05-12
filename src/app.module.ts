@@ -12,7 +12,9 @@ import { LogoutModule } from './api/auth/logout/logout.module';
 import { InstagramUserModule } from './api/users/instagram/insta_profile.module';
 import { HandlesModule } from './api/handles/handles.module';
 import { ContentModule } from './api/content/content.module';
-import { FramesExtractionModule } from './api/extraction/frames/frames.module';
+import { ExtractionModule } from './api/extraction/extraction.module';
+import { CropperModule } from './api/extraction/cropper/cropper.module';
+import { FramesModule } from './api/extraction/frames/frames.module';
 import { EmbeddingsModule } from './api/extraction/embeddings/embeddings.module';
 import { OpenSearchModule } from './api/opensearch/opensearch.module';
 import { AcquisitionModule } from './api/acquisition/acquisition.module';
@@ -22,7 +24,6 @@ import { AiErrorsModule } from './api/ai/errors/ai-errors.module';
 import { AiWarningsModule } from './api/ai/warnings/ai-warnings.module';
 import { HikerApiClientModule } from './api/hiker-api-client/hikerApiClient.module';
 import { TasksModule } from './tasks/tasks.module';
-
 @Module({
   imports: [
     ScheduleModule.forRoot(),
@@ -42,7 +43,9 @@ import { TasksModule } from './tasks/tasks.module';
     HandlesModule,
     ContentModule,
     AcquisitionModule,
-    FramesExtractionModule,
+    ExtractionModule,
+    CropperModule,
+    FramesModule,
     EmbeddingsModule,
     OpenSearchModule,
     AiJobsModule,

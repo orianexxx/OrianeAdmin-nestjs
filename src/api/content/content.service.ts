@@ -135,7 +135,6 @@ export class ContentService {
         .from('insta_content')
         .update({
           caption: media?.caption?.text,
-          status: mediaData?.status,
           reshare_count: media?.reshare_count,
           ig_play_count: media?.ig_play_count,
           like_count: media?.like_count,
