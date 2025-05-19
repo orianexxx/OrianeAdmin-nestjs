@@ -12,6 +12,10 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ContentService } from './content.service';
+import {
+  GetAllContentDto,
+  GetAllContentResponseDto,
+} from './dto/get-all-content.dto';
 
 @ApiTags('Instagram Contents')
 @Controller('content')
@@ -22,17 +26,9 @@ export class ContentController {
 
   @Get('all')
   async getAllContent(
-    @Query('content_type') content_type: 'monitored' | 'watched' = 'monitored',
-    @Query('offset') offset: number = 0,
-    @Query('limit') limit: number = 25,
-    @Query('search') search?: string,
-  ): Promise<{ data: any[]; total: number }> {
-    return this.contentService.getAllContent(
-      content_type,
-      +offset,
-      +limit,
-      search,
-    );
+    @Query() query: GetAllContentDto,
+  ): Promise<GetAllContentResponseDto> {
+    return this.contentService.getAllContent(query);
   }
 
   @Get('all/count')
@@ -63,22 +59,6 @@ export class ContentController {
   @Post('add-monitored-content')
   async addMonitoredContent(@Body() body: { url: string; username: string }) {
     return this.contentService.addMonitoredContent(body.url, body.username);
-  }
-
-  @Post('collect/:username')
-  async triggerContentCollection(@Param('username') username: string) {
-    this.logger.log(
-      `🚀 Manually triggering content collection for ${username}`,
-    );
-    try {
-      await this.contentService.triggerContentCollection(username);
-      return { message: `Content collection started for ${username}` };
-    } catch (error) {
-      throw new HttpException(
-        error.message,
-        error.status || HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
   }
 
   @Post('scheduler/run')

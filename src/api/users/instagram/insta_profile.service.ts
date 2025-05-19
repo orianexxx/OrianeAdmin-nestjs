@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { SupabaseService } from '../../../database/supabase.service';
+import { SupabaseService } from '../../../database/database.service';
 
 @Injectable()
 export class InstaProfilesService {

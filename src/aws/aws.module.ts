@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AwsSqsService } from './aws.sqs.service';
 import { AwsS3Service } from './aws.s3.service';
 import { AwsOsService } from './aws.os.service';
+import { AwsCognitoService } from './aws.cognito.service';
 
 @Module({
   imports: [ConfigModule],
@@ -19,7 +20,8 @@ import { AwsOsService } from './aws.os.service';
     },
     AwsS3Service,
     AwsOsService,
+    AwsCognitoService,
   ],
-  exports: [AwsSqsService, AwsS3Service, AwsOsService],
+  exports: [AwsSqsService, AwsS3Service, AwsOsService, AwsCognitoService],
 })
 export class AwsModule {}

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import * as Papa from 'papaparse';
-import { SupabaseService } from '../../database/supabase.service';
+import { SupabaseService } from '../../database/database.service';
 import { type ApiFilter, applyFilters } from '../../utils/api';
 
 @Injectable()

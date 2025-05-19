@@ -1,23 +1,41 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import axios from 'axios';
+import { InstaContent } from '../../entities/content.entity';
 import { AwsS3Service } from '../../aws/aws.s3.service';
-import { SupabaseService } from '../../database/supabase.service';
-import { ContentCollectorService } from '../../tasks/collector/contentCollector.service';
 import { ContentSchedulerService } from '../../tasks/content/content-scheduler.service';
 import { HikerApiClientService } from '../../api/hiker-api-client/hikerApiClient.service';
 import { downloadBufferFromUrl } from '../../utils';
-
+import { OrianeUser } from '../../entities/oriane-user.entity';
+import {
+  GetAllContentDto,
+  GetAllContentResponseDto,
+} from './dto/get-all-content.dto';
+import {
+  RefreshContentResponseDto,
+  RefreshContentByCodeDto,
+} from './dto/refresh-content.dto';
+import {
+  AddMonitoredContentDto,
+  AddMonitoredContentResponseDto,
+} from './dto/add-monitored-content.dto';
+import { MediaFetchByIdDto, MediaFetchByCodeDto } from './dto/media-fetch.dto';
+import { GetFramesImageDto } from './dto/get-frames-image.dto';
 @Injectable()
 export class ContentService {
   private readonly logger = new Logger(ContentService.name);
 
   constructor(
-    private readonly db: SupabaseService,
-    private readonly contentCollector: ContentCollectorService,
+    @InjectRepository(InstaContent)
+    private readonly contentRepository: Repository<InstaContent>,
+    @InjectRepository(OrianeUser)
+    private readonly userRepository: Repository<OrianeUser>,
     private readonly contentScheduler: ContentSchedulerService,
     private readonly hikerApiService: HikerApiClientService,
     private readonly configService: ConfigService,
+    private readonly awsS3Service: AwsS3Service,
   ) {}
 
   /**
@@ -29,44 +47,39 @@ export class ContentService {
    * @param search
    * @returns {status: string, message: string, data?: any[]}
    */
-  async getAllContent(
-    content_type: 'monitored' | 'watched',
-    offset: number,
-    limit: number,
-    search?: string,
-  ) {
-    let query = this.db
-      .getClient()
-      .from('insta_content')
-      .select('*', { count: 'estimated' })
-      .order('created_at', { ascending: false });
+
+  async getAllContent({
+    content_type,
+    offset,
+    limit,
+    search,
+  }: GetAllContentDto): Promise<GetAllContentResponseDto> {
+    const query = this.contentRepository.createQueryBuilder('content');
+
     if (content_type === 'monitored') {
-      query = query.eq('is_monitored', true);
+      query.andWhere('content.is_monitored = :monitored', { monitored: true });
     }
+
     if (content_type === 'watched') {
-      query = query.eq('is_watched', true);
+      query.andWhere('content.is_watched = :watched', { watched: true });
     }
+
     if (search) {
-      query = query.or(`username.ilike.%${search}%,code.ilike.%${search}%`);
-    }
-    const { count, error: countError } = await query;
-    if (countError) {
-      throw new HttpException(
-        countError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
+      query.andWhere(
+        '(content.username ILIKE :search OR content.code ILIKE :search)',
+        { search: `%${search}%` },
       );
     }
-    if (offset >= count) {
-      return { data: [], total: count };
-    }
-    query = query.range(offset, Math.min(offset + limit - 1, count - 1));
-    const { data, error } = await query;
-    if (error) {
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
-    }
+
+    const [data, total] = await query
+      .orderBy('content.created_at', 'DESC')
+      .skip(offset)
+      .take(limit)
+      .getManyAndCount();
+
     return {
       data,
-      total: count || 0,
+      total,
     };
   }
 
@@ -83,76 +96,42 @@ export class ContentService {
   }
 
   /**
-   * Trigger content collection
-   * @description This function triggers the content collection for a specific username.
-   * @param username
-   * @returns {status: string, message: string, data?: any[]}
-   */
-  async triggerContentCollection(username: string): Promise<void> {
-    this.logger.log(
-      `🚀 Manually triggering content collection for ${username}`,
-    );
-    const { data: user, error } = await this.db
-      .getClient()
-      .from('oriane_users')
-      .select('is_watched, is_deactivated')
-      .eq('username', username)
-      .single();
-    if (error || !user) {
-      throw new HttpException(
-        `User not found: ${username}`,
-        HttpStatus.NOT_FOUND,
-      );
-    }
-    if (user.is_deactivated) {
-      throw new HttpException(
-        `User ${username} is deactivated, cannot collect content`,
-        HttpStatus.FORBIDDEN,
-      );
-    }
-    await this.contentCollector.collectReels(username);
-  }
-
-  /**
    * Refresh content by code
    * @description This function refreshes content by code by fetching the content from the database and refreshing it.
    * @param code
    * @returns {status: string, message: string, data?: any[]}
    */
-  async refreshContentByCode(
-    code: string,
-  ): Promise<{ success: boolean; message: string }> {
-    const supabase = this.db.getClient();
+
+  async refreshContentByCode({
+    code,
+  }: RefreshContentByCodeDto): Promise<RefreshContentResponseDto> {
     const mediaData = await this.hikerApiService.getMediaInfoByCode(code);
     const media = mediaData?.media_or_ad;
-    if (!mediaData) {
-      return {
-        success: false,
-        message: 'Failed to fetch the content. Invalid code.',
-      };
-    } else {
-      const { error } = await supabase
-        .from('insta_content')
-        .update({
-          caption: media?.caption?.text,
-          status: mediaData?.status,
-          reshare_count: media?.reshare_count,
-          ig_play_count: media?.ig_play_count,
-          like_count: media?.like_count,
-          comment_count: media?.comment_count,
-        })
-        .eq('code', media?.code);
-      if (error) {
-        return {
-          success: false,
-          message: error.message,
-        };
-      }
-      return {
-        success: true,
-        message: 'Content successfully updated',
-      };
+    if (!media) {
+      throw new HttpException('Invalid content code.', HttpStatus.NOT_FOUND);
     }
+
+    const content = await this.contentRepository.findOne({
+      where: { code },
+    });
+    if (!content) {
+      throw new HttpException('Content not found.', HttpStatus.NOT_FOUND);
+    }
+
+    await this.contentRepository.update(
+      { code },
+      {
+        caption: media?.caption?.text,
+        status: 'active',
+        reshareCount: media?.reshare_count,
+        igPlayCount: media?.ig_play_count,
+        likeCount: media?.like_count,
+        commentCount: media?.comment_count,
+        updatedAt: new Date(),
+      },
+    );
+
+    return { success: true, message: 'Content successfully updated' };
   }
 
   /**
@@ -162,116 +141,88 @@ export class ContentService {
    * @param username
    * @returns {status: string, message: string, data?: any[]}
    */
-  async addMonitoredContent(url: string, username: string): Promise<any> {
-    const supabase = this.db.getClient();
-    const { data: orianeUser, error: usersError } = await supabase
-      .from('oriane_users')
-      .select('*')
-      .eq('username', username)
-      .single();
-    if (usersError) {
-      throw new Error('Error fetching Oriane users.');
-    }
+  async addMonitoredContent({
+    url,
+    username,
+  }: AddMonitoredContentDto): Promise<AddMonitoredContentResponseDto> {
+    const orianeUser = await this.userRepository.findOne({
+      where: { username },
+    });
+
     if (!orianeUser) {
       return {
         success: false,
         message: `This handle "${username}" does not exist in Oriane database.`,
       };
     }
-    if (!orianeUser.is_creator) {
+
+    if (!orianeUser.isCreator) {
       return {
         success: false,
-        message: `This handle "${username}" exists in the database, but needs to be User or Both role.`,
+        message: `This handle "${username}" exists in the database, but needs to be a Creator or Both role.`,
       };
     }
+
     const mediaData = await this.hikerApiService?.getMediaInfoByUrl(url);
     if (!mediaData?.media_or_ad?.pk) {
       throw new Error('No valid media found from the provided URL.');
     }
+
     const mediaOrAd = mediaData.media_or_ad;
     const mediaId = String(mediaOrAd.pk);
     const code = mediaOrAd.code;
-    const { data: existingWatched, error: watchedError } = await supabase
-      .from('insta_content')
-      .select('*')
-      .eq('code', code)
-      .eq('is_watched', true)
-      .single();
-    if (watchedError && watchedError.code !== 'PGRST116') {
-      console.error(
-        `❌ Error checking watched content: ${watchedError.message}`,
-      );
-      throw new Error(
-        `Error checking watched content: ${watchedError.message}`,
-      );
-    }
-    if (existingWatched) {
-      if ((existingWatched.monitored_by || []).includes(username)) {
+
+    let existingContent = await this.contentRepository.findOne({
+      where: { code, isWatched: true },
+    });
+
+    if (existingContent) {
+      if (existingContent.monitoredBy?.includes(username)) {
         return {
           success: false,
           message: `This content is already monitored by ${username}.`,
         };
       }
-      const updatedMonitorizedBy = [
-        ...new Set([...(existingWatched.monitored_by || []), username]),
-      ];
-      const { error: updateError } = await supabase
-        .from('insta_content')
-        .update({
-          is_monitored: true,
-          monitored_by: updatedMonitorizedBy,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('code', code);
-      if (updateError) {
-        throw new Error(
-          `Error updating watched content: ${updateError.message}`,
-        );
-      }
+
+      existingContent.monitoredBy = Array.from(
+        new Set([...(existingContent.monitoredBy || []), username]),
+      );
+      existingContent.isMonitored = true;
+      existingContent.updatedAt = new Date();
+      await this.contentRepository.save(existingContent);
+
       return {
         success: true,
         message: `Content marked as monitored.`,
       };
-    } else {
-      console.log(
-        '⚠️ Content NOT found as watched, proceeding to monitoring...',
-      );
     }
-    const { data: existingProtected, error: protectedError } = await supabase
-      .from('insta_content')
-      .select('*')
-      .eq('code', code)
-      .eq('is_monitored', true)
-      .single();
-    if (protectedError && protectedError.code !== 'PGRST116') {
-      throw new Error(
-        `Error checking protected content: ${protectedError.message}`,
-      );
-    }
-    if (existingProtected) {
-      if (existingProtected.monitored_by.includes(username)) {
+
+    existingContent = await this.contentRepository.findOne({
+      where: { code, isMonitored: true },
+    });
+
+    if (existingContent) {
+      if (existingContent.monitoredBy?.includes(username)) {
         return {
           success: false,
           message: `This reel has already been protected by ${username}.`,
         };
       }
-      const updatedProtectedBy = [
-        ...new Set([...existingProtected.monitored_by, username]),
-      ];
-      const { error: updateError } = await supabase
-        .from('insta_content')
-        .update({ monitored_by: updatedProtectedBy })
-        .eq('code', code);
 
-      if (updateError) {
-        throw new Error(
-          `Error updating protected content: ${updateError.message}`,
-        );
-      }
-      return { message: `Content updated: ${username} added as protector.` };
+      existingContent.monitoredBy = Array.from(
+        new Set([...(existingContent.monitoredBy || []), username]),
+      );
+      await this.contentRepository.save(existingContent);
+
+      return {
+        success: true,
+        message: `Content updated: ${username} added as protector.`,
+      };
     }
+
     const downloadImageUrl = mediaOrAd?.image_versions2?.candidates?.[0]?.url;
     const downloadVideoUrl = mediaOrAd?.video_versions?.[0]?.url;
+
     const [imageBuffer, videoBuffer] = await Promise.all([
       downloadBufferFromUrl(downloadImageUrl),
       downloadBufferFromUrl(downloadVideoUrl),
@@ -280,41 +231,42 @@ export class ContentService {
     await awsS3Service.onModuleInit();
     const imageKey = `instagram/${code}/image.jpg`;
     const videoKey = `instagram/${code}/video.mp4`;
+
     const [imageS3Url, videoS3Url] = await Promise.all([
       awsS3Service.uploadBufferToS3(imageBuffer, imageKey, 'image/jpeg'),
       awsS3Service.uploadBufferToS3(videoBuffer, videoKey, 'video/mp4'),
     ]);
-    const contentToSave = {
-      user_id: mediaOrAd?.user?.pk || null,
+
+    const contentToSave = this.contentRepository.create({
+      userId: mediaOrAd?.user?.pk || null,
       username: mediaOrAd?.user?.username || '',
-      media_id: mediaId,
+      mediaId: mediaId,
       caption: mediaOrAd?.caption?.text || '',
-      image_url: imageS3Url,
-      video_url: videoS3Url,
-      like_count: mediaOrAd?.like_count || 0,
-      comment_count: mediaOrAd?.comment_count || 0,
-      publish_date: new Date(mediaOrAd?.taken_at * 1000).toISOString(),
-      updated_at: new Date().toISOString(),
-      reshare_count: mediaOrAd?.reshare_count || 0,
-      ig_play_count: mediaOrAd?.ig_play_count || 0,
-      coauthor_producers:
+      imageUrl: imageS3Url,
+      videoUrl: videoS3Url,
+      likeCount: mediaOrAd?.like_count || 0,
+      commentCount: mediaOrAd?.comment_count || 0,
+      publishDate: new Date(mediaOrAd?.taken_at * 1000),
+      updatedAt: new Date(),
+      reshareCount: mediaOrAd?.reshare_count || 0,
+      igPlayCount: mediaOrAd?.ig_play_count || 0,
+      coauthorProducers:
         mediaOrAd?.coauthor_producers?.map(
           (e: { username: string }) => e?.username,
         ) || [],
       status: mediaOrAd?.status || 'Active',
       code: mediaOrAd?.code || '',
-      is_watched: false,
-      is_monitored: true,
-      monitored_by: [username],
+      isWatched: false,
+      isMonitored: true,
+      monitoredBy: [username],
+    });
+
+    await this.contentRepository.save(contentToSave);
+
+    return {
+      success: true,
+      message: 'Content has been successfully protected and monitored.',
     };
-    const { data, error } = await supabase
-      .from('insta_content')
-      .insert(contentToSave)
-      .single();
-    if (error) {
-      throw new Error(`Error creating protected content: ${error.message}`);
-    }
-    return data;
   }
 
   /**
@@ -325,33 +277,36 @@ export class ContentService {
    * @param id
    * @returns {Buffer}
    */
-  async getImageById(id: string): Promise<Buffer> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('insta_content')
-      .select('image_url')
-      .eq('id', id)
-      .single();
-    if (error) {
+  async getImageById({ id }: MediaFetchByIdDto): Promise<Buffer> {
+    const content = await this.contentRepository.findOne({
+      where: { id },
+      select: ['imageUrl'],
+    });
+
+    if (!content) {
       throw new HttpException(
-        'Error fetching content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
+        'Error fetching content: Not found',
+        HttpStatus.NOT_FOUND,
       );
     }
-    const rawUrl: string = data.image_url;
+
+    const rawUrl: string = content.imageUrl;
     const bucket = this.configService.get<string>('AWS_S3_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
+
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
     let key = rawUrl;
+
     if (rawUrl.startsWith(expectedPrefix)) {
       key = rawUrl.substring(expectedPrefix.length);
     }
-    const awsService = new AwsS3Service(this.configService);
-    await awsService.onModuleInit();
-    const signedUrl = await awsService.getSignedUrlForKey(key);
+
+    const signedUrl = await this.awsS3Service.getSignedUrlForKey(key);
+
     const response = await axios.get(signedUrl, {
       responseType: 'arraybuffer',
     });
+
     return response.data;
   }
 
@@ -361,10 +316,12 @@ export class ContentService {
    * @param code
    * @returns {Buffer}
    */
-  async getImageByCode(code: string): Promise<Buffer> {
-    const awsService = new AwsS3Service(this.configService);
-    await awsService.onModuleInit();
-    return await awsService.downloadImageFromS3('instagram', code, 'jpg');
+  async getImageByCode({ code }: MediaFetchByCodeDto): Promise<Buffer> {
+    return await this.awsS3Service.downloadImageFromS3(
+      'instagram',
+      code,
+      'jpg',
+    );
   }
 
   /**
@@ -374,30 +331,30 @@ export class ContentService {
    * @param id
    * @returns {string}
    */
-  async getImageUrlById(id: string): Promise<string> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('insta_content')
-      .select('image_url')
-      .eq('id', id)
-      .single();
-    if (error) {
-      throw new HttpException(
-        'Error fetching content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+
+  async getImageUrlById({ id }: MediaFetchByIdDto): Promise<string> {
+    const content = await this.contentRepository.findOne({
+      where: { id },
+      select: ['imageUrl'],
+    });
+
+    if (!content) {
+      throw new HttpException('Content not found', HttpStatus.NOT_FOUND);
     }
-    const rawUrl: string = data.image_url;
+
+    const rawUrl: string = content.imageUrl;
     const bucket = this.configService.get<string>('AWS_S3_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+
     let key = rawUrl;
     if (rawUrl.startsWith(expectedPrefix)) {
       key = rawUrl.substring(expectedPrefix.length);
     }
-    const awsService = new AwsS3Service(this.configService);
-    await awsService.onModuleInit();
-    const signedUrl = await awsService.getSignedUrlForKey(key);
+
+    // Asegurándonos que el servicio de S3 esté inicializado
+    await this.awsS3Service.onModuleInit();
+    const signedUrl = await this.awsS3Service.getSignedUrlForKey(key);
     return signedUrl;
   }
 
@@ -408,30 +365,30 @@ export class ContentService {
    * @param code
    * @returns {string}
    */
-  async getImageUrlByCode(code: string): Promise<string> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('insta_content')
-      .select('image_url')
-      .eq('code', code)
-      .single();
-    if (error) {
-      throw new HttpException(
-        'Error fetching content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+
+  async getImageUrlByCode({ code }: MediaFetchByCodeDto): Promise<string> {
+    const content = await this.contentRepository.findOne({
+      where: { code },
+      select: ['imageUrl'],
+    });
+
+    if (!content) {
+      throw new HttpException('Content not found', HttpStatus.NOT_FOUND);
     }
-    const rawUrl: string = data.image_url;
+
+    const rawUrl: string = content.imageUrl;
     const bucket = this.configService.get<string>('AWS_S3_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+
     let key = rawUrl;
     if (rawUrl.startsWith(expectedPrefix)) {
       key = rawUrl.substring(expectedPrefix.length);
     }
-    const awsService = new AwsS3Service(this.configService);
-    await awsService.onModuleInit();
-    const signedUrl = await awsService.getSignedUrlForKey(key);
+
+    // Asegurándonos que el servicio de S3 esté inicializado
+    await this.awsS3Service.onModuleInit();
+    const signedUrl = await this.awsS3Service.getSignedUrlForKey(key);
     return signedUrl;
   }
 
@@ -443,33 +400,31 @@ export class ContentService {
    * @param id
    * @returns {Buffer}
    */
-  async getVideoById(id: string): Promise<Buffer> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('insta_content')
-      .select('video_url')
-      .eq('id', id)
-      .single();
-    if (error) {
-      throw new HttpException(
-        'Error fetching content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+  async getVideoById({ id }: MediaFetchByIdDto): Promise<Buffer> {
+    const content = await this.contentRepository.findOne({
+      where: { id },
+      select: ['videoUrl'],
+    });
+
+    if (!content) {
+      throw new HttpException('Content not found', HttpStatus.NOT_FOUND);
     }
-    const rawUrl: string = data.video_url;
+
+    const rawUrl: string = content.videoUrl;
     const bucket = this.configService.get<string>('AWS_S3_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+
     let key = rawUrl;
     if (rawUrl.startsWith(expectedPrefix)) {
       key = rawUrl.substring(expectedPrefix.length);
     }
-    const awsService = new AwsS3Service(this.configService);
-    await awsService.onModuleInit();
-    const signedUrl = await awsService.getSignedUrlForKey(key);
+
+    const signedUrl = await this.awsS3Service.getSignedUrlForKey(key);
     const response = await axios.get(signedUrl, {
       responseType: 'arraybuffer',
     });
+
     return response.data;
   }
 
@@ -477,33 +432,32 @@ export class ContentService {
    * For video fetching by Code:
    * Use the S3 key pattern to download the video buffer.
    */
-  async getVideoByCode(code: string): Promise<Buffer> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('insta_content')
-      .select('video_url')
-      .eq('code', code)
-      .single();
-    if (error) {
-      throw new HttpException(
-        'Error fetching content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+
+  async getVideoByCode({ code }: MediaFetchByCodeDto): Promise<Buffer> {
+    const content = await this.contentRepository.findOne({
+      where: { code },
+      select: ['videoUrl'], // Propiedad en camel case según la Entity
+    });
+
+    if (!content) {
+      throw new HttpException('Content not found', HttpStatus.NOT_FOUND);
     }
-    const rawUrl: string = data.video_url;
+
+    const rawUrl: string = content.videoUrl;
     const bucket = this.configService.get<string>('AWS_S3_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+
     let key = rawUrl;
     if (rawUrl.startsWith(expectedPrefix)) {
       key = rawUrl.substring(expectedPrefix.length);
     }
-    const awsService = new AwsS3Service(this.configService);
-    await awsService.onModuleInit();
-    const signedUrl = await awsService.getSignedUrlForKey(key);
+
+    const signedUrl = await this.awsS3Service.getSignedUrlForKey(key);
     const response = await axios.get(signedUrl, {
       responseType: 'arraybuffer',
     });
+
     return response.data;
   }
 
@@ -514,30 +468,27 @@ export class ContentService {
    * @param id
    * @returns {string}
    */
-  async getVideoUrlById(id: string): Promise<string> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('insta_content')
-      .select('video_url')
-      .eq('id', id)
-      .single();
-    if (error) {
-      throw new HttpException(
-        'Error fetching content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+  async getVideoUrlById({ id }: MediaFetchByIdDto): Promise<string> {
+    const content = await this.contentRepository.findOne({
+      where: { id },
+      select: ['videoUrl'], // Propiedad en camel case según la Entity
+    });
+
+    if (!content) {
+      throw new HttpException('Content not found', HttpStatus.NOT_FOUND);
     }
-    const rawUrl: string = data.video_url;
+
+    const rawUrl: string = content.videoUrl;
     const bucket = this.configService.get<string>('AWS_S3_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+
     let key = rawUrl;
     if (rawUrl.startsWith(expectedPrefix)) {
       key = rawUrl.substring(expectedPrefix.length);
     }
-    const awsService = new AwsS3Service(this.configService);
-    await awsService.onModuleInit();
-    const signedUrl = await awsService.getSignedUrlForKey(key);
+
+    const signedUrl = await this.awsS3Service.getSignedUrlForKey(key);
     return signedUrl;
   }
 
@@ -548,30 +499,27 @@ export class ContentService {
    * @param code
    * @returns {string}
    */
-  async getVideoUrlByCode(code: string): Promise<string> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('insta_content')
-      .select('video_url')
-      .eq('code', code)
-      .single();
-    if (error) {
-      throw new HttpException(
-        'Error fetching content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+  async getVideoUrlByCode({ code }: MediaFetchByCodeDto): Promise<string> {
+    const content = await this.contentRepository.findOne({
+      where: { code },
+      select: ['videoUrl'], // Propiedad en camel case según la Entity
+    });
+
+    if (!content) {
+      throw new HttpException('Content not found', HttpStatus.NOT_FOUND);
     }
-    const rawUrl: string = data.video_url;
+
+    const rawUrl: string = content.videoUrl;
     const bucket = this.configService.get<string>('AWS_S3_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
+
     let key = rawUrl;
     if (rawUrl.startsWith(expectedPrefix)) {
       key = rawUrl.substring(expectedPrefix.length);
     }
-    const awsService = new AwsS3Service(this.configService);
-    await awsService.onModuleInit();
-    const signedUrl = await awsService.getSignedUrlForKey(key);
+
+    const signedUrl = await this.awsS3Service.getSignedUrlForKey(key);
     return signedUrl;
   }
 
@@ -580,20 +528,15 @@ export class ContentService {
    * @param code
    * @returns {Promise<any>}
    */
-  async getPublishDateByCode(code: string): Promise<string> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('insta_content')
-      .select('publish_date')
-      .eq('code', code)
-      .maybeSingle();
-    if (error) {
-      throw new HttpException(
-        'Error fetching content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    return data.publish_date;
+  async getPublishDateByCode({
+    code,
+  }: MediaFetchByCodeDto): Promise<Date | null> {
+    const content = await this.contentRepository.findOne({
+      where: { code },
+      select: ['publishDate'], // Propiedad en camel case según la Entity
+    });
+
+    return content ? content.publishDate : null;
   }
 
   /**
@@ -603,21 +546,20 @@ export class ContentService {
    * @param extension
    * @returns {Promise<string>}
    */
-  async getFramesImage(
-    code: string,
-    frame_number: number,
-    platform: 'instagram' | 'tiktok' = 'instagram',
-    extension: string = 'jpg',
-  ): Promise<string> {
+
+  async getFramesImage({
+    code,
+    frameNumber,
+    platform = 'instagram',
+    extension = 'jpg',
+  }: GetFramesImageDto): Promise<string> {
     try {
-      const key = `${platform}/${code}/frames/${frame_number}.${extension}`;
-      const awsService = new AwsS3Service(this.configService);
-      await awsService.onModuleInit();
-      const signedUrl = await awsService.getSignedUrlForKey(key);
+      const key = `${platform}/${code}/frames/${frameNumber}.${extension}`;
+      const signedUrl = await this.awsS3Service.getSignedUrlForKey(key);
       return signedUrl;
     } catch (error) {
       this.logger.error(
-        `Error getting frame image for code ${code}, frame ${frame_number}: ${error.message}`,
+        `Error getting frame image for code ${code}, frame ${frameNumber}: ${error.message}`,
       );
       throw new HttpException('Frame image not found', HttpStatus.NOT_FOUND);
     }
@@ -628,16 +570,14 @@ export class ContentService {
    * @param code
    * @returns {Promise<void>}
    */
-  async deleteContent(code: string): Promise<void> {
-    const supabase = this.db.getClient();
-    const { error } = await supabase
-      .from('insta_content')
-      .delete()
-      .eq('code', code);
-    if (error) {
+
+  async deleteContent({ code }: MediaFetchByCodeDto): Promise<void> {
+    const result = await this.contentRepository.delete({ code });
+
+    if (result.affected === 0) {
       throw new HttpException(
-        'Error deleting content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
+        'Error deleting content: Content not found',
+        HttpStatus.NOT_FOUND,
       );
     }
   }
@@ -647,16 +587,14 @@ export class ContentService {
    * @param id
    * @returns {Promise<void>}
    */
-  async deleteContentById(id: string): Promise<void> {
-    const supabase = this.db.getClient();
-    const { error } = await supabase
-      .from('insta_content')
-      .delete()
-      .eq('id', id);
-    if (error) {
+
+  async deleteContentById({ id }: MediaFetchByIdDto): Promise<void> {
+    const result = await this.contentRepository.delete({ id });
+
+    if (result.affected === 0) {
       throw new HttpException(
-        'Error deleting content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
+        'Error deleting content: Content not found',
+        HttpStatus.NOT_FOUND,
       );
     }
   }
@@ -665,56 +603,58 @@ export class ContentService {
    * Get content count
    * @returns {Promise<number>}
    */
+
   async getContentCount(): Promise<number> {
-    const supabase = this.db.getClient();
-    const { count, error } = await supabase
-      .from('insta_content')
-      .select('*', { count: 'exact', head: true });
-    if (error) {
+    try {
+      const count = await this.contentRepository.count();
+      return count;
+    } catch (error) {
+      console.error('Error fetching content count:', error);
       throw new HttpException(
         'Error fetching content count',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    return count || 0;
   }
 
   /**
    * Get monitored content count
    * @returns {Promise<number>}
    */
+
   async getMonitoredContentCount(): Promise<number> {
-    const supabase = this.db.getClient();
-    const { count, error } = await supabase
-      .from('insta_content')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_monitored', true);
-    if (error) {
+    try {
+      const count = await this.contentRepository.count({
+        where: { isMonitored: true },
+      });
+      return count;
+    } catch (error) {
+      console.error('Error fetching monitored content count:', error);
       throw new HttpException(
         'Error fetching content count',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    return count || 0;
   }
 
   /**
    * Get watched content count
    * @returns {Promise<number>}
    */
+
   async getWatchedContentCount(): Promise<number> {
-    const supabase = this.db.getClient();
-    const { count, error } = await supabase
-      .from('insta_content')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_watched', true);
-    if (error) {
+    try {
+      const count = await this.contentRepository.count({
+        where: { isWatched: true },
+      });
+      return count;
+    } catch (error) {
+      console.error('Error fetching watched content count:', error);
       throw new HttpException(
         'Error fetching content count',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    return count || 0;
   }
 
   /**
@@ -722,18 +662,18 @@ export class ContentService {
    * @returns {Promise<number>}
    */
   async getDownloadedVideosCount(): Promise<number> {
-    const supabase = this.db.getClient();
-    const { count, error } = await supabase
-      .from('insta_content')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_downloaded', true);
-    if (error) {
+    try {
+      const count = await this.contentRepository.count({
+        where: { isDownloaded: true },
+      });
+      return count;
+    } catch (error) {
+      console.error('Error fetching downloaded videos count:', error);
       throw new HttpException(
         'Error fetching content count',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    return count || 0;
   }
 
   /**
@@ -741,17 +681,17 @@ export class ContentService {
    * @returns {Promise<number>}
    */
   async getExtractedVideosCount(): Promise<number> {
-    const supabase = this.db.getClient();
-    const { count, error } = await supabase
-      .from('insta_content')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_extracted', true);
-    if (error) {
+    try {
+      const count = await this.contentRepository.count({
+        where: { isExtracted: true },
+      });
+      return count;
+    } catch (error) {
+      console.error('Error fetching extracted videos count:', error);
       throw new HttpException(
         'Error fetching content count',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    return count || 0;
   }
 }

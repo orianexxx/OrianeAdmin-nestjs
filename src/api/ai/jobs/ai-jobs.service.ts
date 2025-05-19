@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SupabaseService } from '../../../database/supabase.service';
+import { SupabaseService } from '../../../database/database.service';
 import type {
   AiJob,
   AiJobPost,

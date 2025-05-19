@@ -15,7 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
 import { HandlesService } from './handles.service';
-import { FileLoggingInterceptor } from '../../middleware/file-logging.interceptor';
+import { FileLoggingInterceptor } from '../../interceptors/file-logging.interceptor';
 import { type ApiFilter } from '../../utils/api';
 
 @ApiTags('Handles')

@@ -1,5 +1,5 @@
 import { Injectable, Logger, HttpException, HttpStatus } from '@nestjs/common';
-import { SupabaseService } from '../../database/supabase.service';
+import { SupabaseService } from '../../database/database.service';
 import { ProfileCollectorService } from '../profile/profileCollector.service';
 import { ConfigService } from '@nestjs/config';
 

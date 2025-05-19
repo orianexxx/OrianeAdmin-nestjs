@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { SupabaseService } from '../../../database/supabase.service';
+import { SupabaseService } from '../../../database/database.service';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { sleep } from '../../../utils';
 

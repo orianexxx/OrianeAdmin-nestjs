@@ -1,16 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable, Logger } from '@nestjs/common';
-import { SupabaseService } from '../../database/supabase.service';
-import { ContentCollectorTestService } from '../collector/contentCollectorTest.service';
+import { DatabaseService } from '../../database/database.service';
 
 @Injectable()
 export class ContentSchedulerService {
   private readonly logger = new Logger(ContentSchedulerService.name);
 
-  constructor(
-    private readonly supabase: SupabaseService,
-    private readonly contentCollector: ContentCollectorTestService,
-  ) {}
+  constructor(private readonly supabase: DatabaseService) {}
 
   async fetchWeeklyReels(): Promise<any> {
     this.logger.log('🔄 Running scheduled task: Fetch weekly reels');
@@ -20,7 +16,6 @@ export class ContentSchedulerService {
     const CONCURRENT_LIMIT = 10; // 10 users per batch
     const API_DELAY_MS = 100;
     const MAX_SAVE_WORKERS = 5; // Máximos workers paralelos para guardar reels
-
     const saveQueue: Promise<any[]>[] = []; // Cola para guardar reels
 
     while (true) {

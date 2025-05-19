@@ -1,14 +1,15 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Repository } from 'typeorm';
 import { AwsSqsService } from '../../aws/aws.sqs.service';
-import { SupabaseService } from '../../database/supabase.service';
+import { OrianeUser } from 'src/entities/oriane-user.entity';
 
 @Injectable()
 export class AcquisitionService {
   private readonly logger = new Logger(AcquisitionService.name);
 
   constructor(
-    private readonly db: SupabaseService,
+    private readonly userRepository: Repository<OrianeUser>,
     private readonly configService: ConfigService,
   ) {}
 

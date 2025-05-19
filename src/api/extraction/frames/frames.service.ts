@@ -1,7 +1,7 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
-import { SupabaseService } from '../../../database/supabase.service';
+import { SupabaseService } from '../../../database/database.service';
 
 const BATCH_SIZE = 1000;
 

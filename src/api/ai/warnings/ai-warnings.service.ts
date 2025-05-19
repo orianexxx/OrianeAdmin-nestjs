@@ -4,7 +4,7 @@ import {
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
-import { SupabaseService } from '../../../database/supabase.service';
+import { SupabaseService } from '../../../database/database.service';
 import type {
   AiWarning,
   AiWarningPost,
