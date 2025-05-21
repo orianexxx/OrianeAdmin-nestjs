@@ -1,184 +1,182 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { HttpException, HttpStatus } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { SupabaseClient } from '@supabase/supabase-js';
-import { SupabaseService } from '../../../database/database.service';
-import { AwsSqsService } from '../../../aws/aws.sqs.service';
-import { sleep } from '../../../utils';
+// src/ai-jobs/ai-jobs.runjob.ts
+import {
+  Injectable,
+  Logger,
+  // OnModuleInit, // No longer needed for AwsSqsService initialization here
+  HttpException,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, MoreThanOrEqual } from 'typeorm';
+import { AwsSqsService } from '../../../aws/aws.sqs.service'; // Adjust path
+import { sleep } from '../../../utils'; // Adjust path
 
-interface JobData {
-  id: string;
-  monitored_video: string;
-  model: string;
-  published_date: string;
-  last_processed_publish_date?: string;
-  start_videos: number[];
-  start_dates: string[];
-  end_videos: number[];
-  end_dates: string[];
-  state: string;
-}
+// Your TypeORM entities
+import { AiJob } from '../../../entities/ai-jobs.entity'; // Adjust path
+import { InstaContent } from '../../../entities/content.entity'; // Adjust path
+import { AiError } from '../../../entities/ai-errors.entity'; // Adjust path
+import { AiJobsRun } from 'src/entities/ai-jobs-run.entity';
 
 @Injectable()
-export class AiJobRunnerService implements OnModuleInit {
+export class AiJobRunnerService {
+  // No longer implements OnModuleInit (unless needed for other reasons)
   public readonly logger = new Logger(AiJobRunnerService.name);
-  private readonly batchSize = 100; // SQS message payload batch size
-  private readonly pageLimit = 1000; // pagination limit for DB queries
-  private readonly sqsRetryCount = 5; // times
+  private readonly batchSize = 100;
+  private readonly pageLimit = 1000;
+  private readonly sqsRetryCount = 5;
   private readonly sqsRetryDelay = 5000; // ms
-  private readonly supabase: SupabaseClient;
-  private awsSqsService: AwsSqsService;
+  // AwsSqsService is now injected
 
   constructor(
-    private readonly supabaseService: SupabaseService,
-    private readonly configService: ConfigService,
+    @InjectRepository(AiJob)
+    private readonly aiJobRepository: Repository<AiJob>,
+    @InjectRepository(InstaContent)
+    private readonly instaContentRepository: Repository<InstaContent>,
+    @InjectRepository(AiError)
+    private readonly aiErrorRepository: Repository<AiError>,
+    private readonly awsSqsService: AwsSqsService, // Injected here
   ) {
-    this.supabase = supabaseService.getClient();
+    this.logger.log('AiJobRunnerService instantiated.');
+    // If AwsSqsService needed any configuration that depends on ConfigService
+    // and couldn't get it itself via its own constructor/onModuleInit,
+    // you could pass some configuration here if necessary, but ideally
+    // AwsSqsService is self-sufficient or configured in its own module.
   }
 
-  async onModuleInit() {
-    const queueUrl = this.configService.get<string>('AWS_SSCD_MODEL_URL');
-    this.awsSqsService = new AwsSqsService(this.configService, queueUrl);
-    await this.awsSqsService.onModuleInit();
-  }
+  // onModuleInit() is no longer needed here for AwsSqsService initialization
+  // unless AiJobRunnerService has OTHER initialization logic of its own.
 
-  /**
-   * Initialize a job. Check if the job already exists by monitored_video & model.
-   * If it exists, update its state to STARTING (and use it for a rerun).
-   * Otherwise, create a new job record.
-   */
-  async initializeJob(monitoredVideo: string, model: string): Promise<JobData> {
+  async initializeJob(monitoredVideo: string, model: string): Promise<AiJob> {
     try {
-      // Check for an existing job for the same monitored video and model.
-      const { data: existingJob, error: existingJobError } = await this.supabase
-        .from('ai_jobs')
-        .select('*')
-        .eq('monitored_video', monitoredVideo)
-        .eq('model', model)
-        .maybeSingle();
+      let job = await this.aiJobRepository.findOne({
+        where: { monitoredVideo, model },
+      });
 
-      if (existingJobError) {
-        throw new HttpException(
-          `Error fetching existing job: ${existingJobError.message}`,
-          HttpStatus.INTERNAL_SERVER_ERROR,
+      if (job) {
+        this.logger.debug(`Re-run detected. Using existing job id: ${job.id}`);
+        job.state = 'STARTING';
+        // For a re-run, you might want to reset lastProcessedPublishDate to the job's original publishedDate
+        // if you want to reprocess everything, or keep it to continue from where it left off.
+        // The original logic didn't specify this for re-runs.
+        // For now, only updating the state.
+        // job.lastProcessedPublishDate = job.publishedDate; // Example of reset
+        // job.startVideos = [];
+        // job.startDates = [];
+      } else {
+        const monitoredContent = await this.instaContentRepository.findOne({
+          where: { code: monitoredVideo },
+          select: ['publishDate'],
+        });
+
+        if (!monitoredContent?.publishDate) {
+          throw new NotFoundException(
+            `Monitored content with code '${monitoredVideo}' not found or has no publish_date.`,
+          );
+        }
+
+        const newJobData: Partial<AiJob> = {
+          monitoredVideo,
+          model,
+          publishDate: monitoredContent.publishDate,
+          lastProcessedPublishDate: monitoredContent.publishDate, // Start from the video's own publish date
+          startVideos: [],
+          startDates: [],
+          state: 'STARTING',
+          // Ensure default values for useGpu, threshold, etc., are set in the entity
+          // or add them here if necessary.
+        };
+        job = this.aiJobRepository.create(newJobData);
+        this.logger.debug(
+          `Creating new job for ${monitoredVideo}, model ${model}`,
         );
       }
 
-      let job: JobData;
-      if (existingJob) {
-        // If job exists, then it is a rerun.
-        job = existingJob;
-        this.logger.debug(`Rerun detected. Using existing job id: ${job.id}`);
-        // Update the state to STARTING and leave other metrics intact.
-        const { error: updateError } = await this.supabase
-          .from('ai_jobs')
-          .update({ state: 'STARTING' })
-          .eq('id', job.id);
-        if (updateError) {
-          throw new HttpException(
-            `Error updating job state: ${updateError.message}`,
-            HttpStatus.INTERNAL_SERVER_ERROR,
-          );
-        }
-      } else {
-        // Create new job.
-        const { data: monitoredData, error: monitoredError } =
-          await this.supabase
-            .from('insta_content')
-            .select('publish_date')
-            .eq('code', monitoredVideo)
-            .maybeSingle();
-
-        if (monitoredError || !monitoredData) {
-          throw new HttpException(
-            `Error fetching monitored video data: ${
-              monitoredError?.message || 'Monitored data not found'
-            }`,
-            HttpStatus.INTERNAL_SERVER_ERROR,
-          );
-        }
-
-        const newJobData = {
-          monitored_video: monitoredVideo,
-          model,
-          published_date: monitoredData.publish_date,
-          last_processed_publish_date: monitoredData.publish_date,
-          start_videos: [],
-          start_dates: [],
-          end_videos: [],
-          end_dates: [],
-          state: 'STARTING',
-        };
-
-        const { data: newJob, error: newJobError } = await this.supabase
-          .from('ai_jobs')
-          .insert(newJobData)
-          .select()
-          .maybeSingle();
-
-        if (newJobError || !newJob) {
-          throw new HttpException(
-            `Error creating new job: ${
-              newJobError?.message || 'No job returned'
-            }`,
-            HttpStatus.INTERNAL_SERVER_ERROR,
-          );
-        }
-        job = newJob;
-        this.logger.debug(`Created new job id: ${job.id}`);
-      }
+      await this.aiJobRepository.save(job);
+      this.logger.debug(`Job ${job.id} saved with state: ${job.state}`);
       return job;
     } catch (error) {
-      this.logger.error(`initializeJob failed: ${error.message}`);
-      throw error;
+      this.logger.error(
+        `initializeJob failed for ${monitoredVideo}, ${model}: ${error.message}`,
+        error.stack,
+      );
+      if (error instanceof HttpException) throw error;
+      throw new InternalServerErrorException(
+        `Failed to initialize job: ${error.message}`,
+      );
     }
   }
 
-  /**
-   * Async generator to fetch watched video codes in pages,
-   * using the threshold date (the lower bound).
-   */
-  async *fetchWatchedVideos(thresholdDate: string): AsyncGenerator<string[]> {
+  async *fetchWatchedVideos(
+    thresholdDate: Date,
+  ): AsyncGenerator<{ codes: string[]; lastPublishDateInPage: Date | null }> {
     let offset = 0;
+    const safeThresholdDate =
+      thresholdDate instanceof Date ? thresholdDate : new Date(thresholdDate);
+
+    this.logger.debug(
+      `WorkspaceWatchedVideos: Fetching from ${safeThresholdDate.toISOString()}`,
+    );
+
     while (true) {
-      const { data, error } = await this.supabase
-        .from('insta_content')
-        .select('code, publish_date')
-        .eq('is_watched', true)
-        .eq('is_extracted', true)
-        .gte('publish_date', thresholdDate)
-        .order('publish_date', { ascending: true })
-        .range(offset, offset + this.pageLimit - 1);
-      if (error) {
-        this.logger.error(`Error fetching watched videos: ${error.message}`);
-        throw new HttpException(
+      try {
+        const items = await this.instaContentRepository.find({
+          select: ['code', 'publishDate'], // Keep publishDate for potential use in updating currentMaxPublishDate
+          where: {
+            isWatched: true,
+            isExtracted: true, // Original logic included this
+            publishDate: MoreThanOrEqual(safeThresholdDate),
+          },
+          order: { publishDate: 'ASC' }, // ASC to process chronologically
+          skip: offset,
+          take: this.pageLimit,
+        });
+
+        if (!items || items.length === 0) {
+          this.logger.debug(
+            `WorkspaceWatchedVideos: No more videos found at offset ${offset}.`,
+          );
+          break;
+        }
+
+        const codes = items.map((item) => item.code);
+        const lastPublishDateInPage =
+          items.length > 0 ? items[items.length - 1].publishDate : null;
+
+        this.logger.debug(
+          `WorkspaceWatchedVideos: Found ${codes.length} codes. Last date in page: ${lastPublishDateInPage?.toISOString()}`,
+        );
+        yield { codes, lastPublishDateInPage };
+
+        if (items.length < this.pageLimit) {
+          this.logger.debug('fetchWatchedVideos: Last page reached.');
+          break;
+        }
+        offset += this.pageLimit;
+      } catch (error) {
+        this.logger.error(
           `Error fetching watched videos: ${error.message}`,
-          HttpStatus.INTERNAL_SERVER_ERROR,
+          error.stack,
+        );
+        throw new InternalServerErrorException(
+          `Error fetching watched videos: ${error.message}`,
         );
       }
-      if (!data || data.length === 0) {
-        break;
-      }
-      // yield just the codes for processing.
-      const codes = data.map((item: any) => item.code);
-      yield codes;
-      if (data.length < this.pageLimit) {
-        break;
-      }
-      offset += this.pageLimit;
     }
   }
 
-  /**
-   * Dispatch a batch of video codes to AWS SQS with retry logic.
-   * In case of final failure after retries, record the error in ai_errors.
-   */
-  async dispatchBatch(batch: string[], jobData: JobData): Promise<void> {
+  async dispatchBatch(batch: string[], job: AiJob): Promise<void> {
+    // awsSqsService is now injected and assumed to be ready.
+    // No need to check if this.awsSqsService is defined if the injection is mandatory.
+    // If AwsSqsService injection was optional (not common for a critical dependency),
+    // then the check would be necessary.
+
     const messagePayload = {
-      job_id: jobData.id,
-      monitored_shortcode: jobData.monitored_video,
+      job_id: job.id,
+      // job_run_id: null, // This runner doesn't create AiJobRun records itself. If needed, pass runId.
+      monitored_shortcode: job.monitoredVideo,
       watched_shortcodes: batch,
-      model: jobData.model.toLowerCase(),
+      model: job.model.toLowerCase(),
       platform: 'instagram',
       extension: 'jpg',
       frame_details: true,
@@ -187,183 +185,204 @@ export class AiJobRunnerService implements OnModuleInit {
     let attempt = 0;
     while (attempt < this.sqsRetryCount) {
       try {
-        await this.awsSqsService.sendMessage(messagePayload);
+        await this.awsSqsService.sendMessage(messagePayload); // Use the injected service
         this.logger.debug(
-          `Successfully dispatched a batch of ${batch.length} videos for job ${jobData.id}`,
+          `Successfully dispatched a batch of ${batch.length} videos for job ${job.id}`,
         );
-        return; // successful dispatch, exit the retry loop
+        return;
       } catch (error) {
         attempt++;
         this.logger.error(
-          `Attempt ${attempt} failed to dispatch batch for job ${jobData.id}: ${error.message}`,
+          `Attempt ${attempt} failed to dispatch batch for job ${job.id}: ${error.message}`,
         );
         if (attempt < this.sqsRetryCount) {
           await sleep(this.sqsRetryDelay);
         } else {
-          // After all retries have been exhausted, record the error.
-          await this.recordError(jobData.id, batch.join(','), error.message);
-          throw new HttpException(
-            `Failed to dispatch batch after ${this.sqsRetryCount} attempts.`,
-            HttpStatus.INTERNAL_SERVER_ERROR,
+          const dispatchErrorMsg = `Failed to dispatch batch for job ${job.id} after ${this.sqsRetryCount} attempts: ${error.message}`;
+          await this.recordError(
+            job.id,
+            null,
+            batch.join(','),
+            dispatchErrorMsg,
           );
+          throw new InternalServerErrorException(dispatchErrorMsg);
         }
       }
     }
   }
 
-  /**
-   * Update the job record with the new batch count and the latest processed publish date.
-   * This updates start_videos and start_dates arrays, and also the last_processed_publish_date.
-   */
   async updateJobMetrics(
-    jobData: JobData,
-    newVideosCount: number,
-    newMaxPublishDate: string,
+    jobId: string, // Pass ID instead of full jobData to refetch latest
+    newVideosCountInLatestRun: number,
+    newMaxPublishDateProcessed: Date,
   ): Promise<void> {
-    // Append new metrics to the existing arrays.
-    const updatedStartVideos = [
-      ...(jobData.start_videos || []),
-      newVideosCount,
-    ];
-    const updatedStartDates = [
-      ...(jobData.start_dates || []),
-      new Date().toISOString(),
-    ];
+    try {
+      const job = await this.aiJobRepository.findOneBy({ id: jobId });
+      if (!job) {
+        this.logger.error(`Job ${jobId} not found for metrics update.`);
+        throw new NotFoundException(
+          `Job ${jobId} not found for metrics update.`,
+        );
+      }
 
-    // Update the job record.
-    const { error } = await this.supabase
-      .from('ai_jobs')
-      .update({
-        start_videos: updatedStartVideos,
-        start_dates: updatedStartDates,
-        last_processed_publish_date: newMaxPublishDate,
-      })
-      .eq('id', jobData.id);
+      job.startVideos = [...(job.startVideos || []), newVideosCountInLatestRun];
+      job.startDates = [...(job.startDates || []), new Date().toISOString()];
+      job.lastProcessedPublishDate = newMaxPublishDateProcessed;
+      // job.state = 'PROCESSING'; // Or 'COMPLETED' if this is the final update
 
-    if (error) {
-      this.logger.error(`Error updating job metrics: ${error.message}`);
-      throw new HttpException(
+      await this.aiJobRepository.save(job);
+      this.logger.debug(
+        `Job ${job.id} metrics updated: processed ${newVideosCountInLatestRun} videos in this run; new lastProcessedPublishDate: ${newMaxPublishDateProcessed.toISOString()}`,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Error updating job metrics for ${jobId}: ${error.message}`,
+        error.stack,
+      );
+      if (error instanceof HttpException) throw error;
+      throw new InternalServerErrorException(
         `Error updating job metrics: ${error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    this.logger.debug(
-      `Job ${jobData.id} metrics updated: processed ${newVideosCount} videos; new threshold: ${newMaxPublishDate}`,
-    );
   }
 
-  /**
-   * Record an error in the ai_errors table.
-   */
   async recordError(
-    jobId: string,
-    video: string,
-    errorMessage: string,
+    jobId: string | null, // Allow null if the error is not job-specific
+    jobRunId: string | null, // Added jobRunId
+    watchedVideoCodes: string, // Renamed 'video' to 'watchedVideoCodes' for clarity
+    errorMessageText: string, // Renamed 'errorMessage' to 'errorMessageText' to avoid conflict
   ): Promise<void> {
-    const errorPayload = {
-      job_id: jobId,
-      video,
-      error: errorMessage,
-    };
-    const { error } = await this.supabase
-      .from('ai_errors')
-      .insert(errorPayload);
-
-    if (error) {
-      this.logger.error(`Error recording error in ai_errors: ${error.message}`);
+    try {
+      const errorToSave: Partial<AiError> = {
+        jobId: jobId || undefined, // TypeORM handles undefined as not inserting
+        jobRunId: jobRunId || undefined,
+        watchedVideo: watchedVideoCodes,
+        errorMessage: errorMessageText,
+      };
+      const errorRecord = this.aiErrorRepository.create(errorToSave);
+      await this.aiErrorRepository.save(errorRecord);
+    } catch (dbError) {
+      this.logger.error(
+        `Failed to record error in ai_errors table for job ${jobId}: ${dbError.message}`,
+        dbError.stack,
+      );
     }
   }
 
-  /**
-   * The main orchestration function that runs the job.
-   * It handles both new jobs and reruns.
-   */
   async runJob(
     monitoredVideo: string,
     model: string,
-  ): Promise<{ total: number; dispatched: number }> {
-    let totalVideos = 0;
-    let dispatchedVideos = 0;
-    let currentMaxPublishDate: string = '';
+  ): Promise<{
+    jobId: string;
+    totalVideosFoundInRun: number;
+    videosDispatchedInRun: number;
+  }> {
+    let totalVideosFoundThisRun = 0;
+    let videosDispatchedThisRun = 0;
+    let latestPublishDateProcessedThisRun: Date | null = null;
+    let job: AiJob | null = null;
 
     try {
-      // 1. Initialize job (create new or use existing)
-      const jobData = await this.initializeJob(monitoredVideo, model);
+      job = await this.initializeJob(monitoredVideo, model);
 
-      // 2. Determine the threshold for fetching watched videos.
-      // If this is a new job, threshold is the monitored video's published_date.
-      // For a rerun, use the last_processed_publish_date.
-      const threshold =
-        jobData.last_processed_publish_date || jobData.published_date;
+      // Determine the threshold date for fetching watched videos.
+      const thresholdDate = job.lastProcessedPublishDate || job.publishedDate;
+      latestPublishDateProcessedThisRun = thresholdDate; // Initialize with the starting threshold
 
       this.logger.debug(
-        `Using threshold date ${threshold} for fetching watched videos.`,
+        `Job ${job.id}: Using threshold date ${thresholdDate.toISOString()} for fetching watched videos.`,
       );
 
-      // 3. Process watched videos in pages (using async generator).
-      let batch: string[] = [];
-      for await (const videoCodes of this.fetchWatchedVideos(threshold)) {
-        // Update the running totals.
-        totalVideos += videoCodes.length;
+      let sqsBatch: string[] = [];
+      for await (const page of this.fetchWatchedVideos(thresholdDate)) {
+        const { codes: videoCodesInPage, lastPublishDateInPage } = page;
 
-        // Update currentMaxPublishDate if available from this page.
-        // In this example, we assume that the page is ordered in ascending publish_date
-        // so the last video of the page has the highest date.
-        if (videoCodes.length > 0) {
-          // We need to fetch the publish_date for the last record.
-          // For simplicity, re-querying the last item here. In a real-world case, you might refactor
-          // the generator to yield objects that include both code and publish_date.
-          const lastCode = videoCodes[videoCodes.length - 1];
-          const { data: lastItem, error: lastItemError } = await this.supabase
-            .from('insta_content')
-            .select('publish_date')
-            .eq('code', lastCode)
-            .maybeSingle();
-          if (lastItemError) {
-            this.logger.error(
-              `Error fetching publish_date for ${lastCode}: ${lastItemError.message}`,
-            );
-          } else if (lastItem?.publish_date) {
-            currentMaxPublishDate = lastItem.publish_date;
-          }
+        if (videoCodesInPage.length === 0) continue;
+
+        totalVideosFoundThisRun += videoCodesInPage.length;
+
+        // Update latestPublishDateProcessedThisRun with the date of the last video in the current page
+        if (
+          lastPublishDateInPage &&
+          (!latestPublishDateProcessedThisRun ||
+            lastPublishDateInPage > latestPublishDateProcessedThisRun)
+        ) {
+          latestPublishDateProcessedThisRun = lastPublishDateInPage;
         }
 
-        // Accumulate codes into batches.
-        for (const code of videoCodes) {
-          batch.push(code);
-          if (batch.length >= this.batchSize) {
-            await this.dispatchBatch(batch, jobData);
-            dispatchedVideos += batch.length;
-            batch = [];
+        for (const code of videoCodesInPage) {
+          sqsBatch.push(code);
+          if (sqsBatch.length >= this.batchSize) {
+            await this.dispatchBatch(sqsBatch, job);
+            videosDispatchedThisRun += sqsBatch.length;
+            sqsBatch = [];
           }
         }
       }
 
       // Dispatch any remaining codes that didn't form a full batch.
-      if (batch.length > 0) {
-        await this.dispatchBatch(batch, jobData);
-        dispatchedVideos += batch.length;
+      if (sqsBatch.length > 0) {
+        await this.dispatchBatch(sqsBatch, job);
+        videosDispatchedThisRun += sqsBatch.length;
       }
 
-      // 4. Update job metrics, only if we processed any videos.
-      if (totalVideos > 0 && currentMaxPublishDate) {
+      let finalJobState = job.state; // Keep current state or update
+      if (totalVideosFoundThisRun > 0 && latestPublishDateProcessedThisRun) {
+        // Only update metrics if videos were found and a valid last processed date was determined
         await this.updateJobMetrics(
-          jobData,
-          totalVideos,
-          currentMaxPublishDate,
+          job.id,
+          totalVideosFoundThisRun,
+          latestPublishDateProcessedThisRun,
+        );
+        finalJobState = 'PROCESSING_BATCHES'; // State indicates batches are in SQS
+        this.logger.debug(
+          `Job ${job.id}: Metrics updated. ${totalVideosFoundThisRun} videos found, ${videosDispatchedThisRun} dispatched.`,
         );
       } else {
-        this.logger.debug(`No new videos were found for processing.`);
+        finalJobState = 'COMPLETED_NO_NEW_CONTENT'; // No new videos were found to process
+        this.logger.debug(
+          `Job ${job.id}: No new videos were found for processing.`,
+        );
       }
 
-      this.logger.debug(
-        `Job ${jobData.id} completed: processed ${totalVideos} videos, dispatched ${dispatchedVideos}.`,
+      // Update the job's state after processing
+      await this.aiJobRepository.update(
+        { id: job.id },
+        { state: finalJobState },
       );
 
-      return { total: totalVideos, dispatched: dispatchedVideos };
+      this.logger.debug(
+        `Job ${job.id} (${monitoredVideo}, ${model}) finished dispatch phase: Total found this run: ${totalVideosFoundThisRun}, Dispatched this run: ${videosDispatchedThisRun}. Final state for this phase: ${finalJobState}`,
+      );
+
+      return {
+        jobId: job.id,
+        totalVideosFoundInRun: totalVideosFoundThisRun, // Renamed for clarity
+        videosDispatchedInRun: videosDispatchedThisRun,
+      };
     } catch (error) {
-      this.logger.error(`Job run failed: ${error.message}`);
-      throw error;
+      this.logger.error(
+        `Job run failed for ${monitoredVideo}, ${model}: ${error.message}`,
+        error.stack,
+      );
+      if (job?.id) {
+        // Attempt to mark the job as FAILED
+        try {
+          await this.aiJobRepository.update(
+            { id: job.id },
+            { state: 'FAILED' },
+          );
+        } catch (updateError) {
+          this.logger.error(
+            `Failed to update job ${job.id} state to FAILED: ${updateError.message}`,
+          );
+        }
+      }
+      // Re-throw the exception so the caller (e.g., Bull processor) knows it failed.
+      if (error instanceof HttpException) throw error;
+      throw new InternalServerErrorException(
+        `Job run failed: ${error.message}`,
+      );
     }
   }
 }
