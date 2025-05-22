@@ -1,4 +1,3 @@
-// src/opensearch/dto/opensearch-query.dto.ts
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsString,
@@ -29,7 +28,7 @@ export class SearchVideosHybridQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(100) // Example max, adjust as needed
+  @Max(100)
   size?: number = 10;
 
   @ApiPropertyOptional({
@@ -41,7 +40,7 @@ export class SearchVideosHybridQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  num_candidates?: number = 100; // Renamed from numCandidates to match query param
+  num_candidates?: number = 100;
 }
 
 export class SearchVideosByUrlQueryDto {
@@ -51,7 +50,7 @@ export class SearchVideosByUrlQueryDto {
   })
   @IsString()
   @IsNotEmpty()
-  // Add @IsUrl() if you want to validate it's a URL: import { IsUrl } from 'class-validator';
+  // TODO: Add @IsUrl() if you want to validate it's a URL: import { IsUrl } from 'class-validator';
   url: string;
 
   @ApiPropertyOptional({
@@ -63,7 +62,7 @@ export class SearchVideosByUrlQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(50) // Example max
+  @Max(50)
   k?: number = 10;
 
   @ApiPropertyOptional({
@@ -93,12 +92,11 @@ export class SearchVideosByBase64BodyDto {
   })
   @IsString()
   @IsNotEmpty()
-  @IsBase64() // Validate that it's a Base64 string
+  @IsBase64()
   b64: string;
 }
 
 export class SearchVideosByBase64QueryDto {
-  // Query parameters for the POST endpoint
   @ApiPropertyOptional({
     description: 'Number of similar results to return.',
     default: 10,

@@ -1,4 +1,3 @@
-// src/modules/profile/profileCollector.service.ts
 import {
   Injectable,
   HttpException,

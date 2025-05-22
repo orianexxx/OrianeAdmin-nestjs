@@ -1,4 +1,3 @@
-// src/hiker-api-client/dto/hiker-api-query.dto.ts (New file)
 import { ApiProperty } from '@nestjs/swagger';
 import { IsString, IsOptional, IsNotEmpty, IsNumber } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -27,7 +26,7 @@ export class GetUserFollowsParamsDto {
     type: Number,
   })
   @IsOptional()
-  @Type(() => Number) // Transform string query param to number
+  @Type(() => Number)
   @IsNumber()
   amount?: number;
 }
@@ -36,7 +35,7 @@ export class GetMediaCommentsParamsDto {
   @ApiProperty({ description: "Media's unique ID", required: true })
   @IsString()
   @IsNotEmpty()
-  id: string; // Corresponds to @Query('id') which is mediaId in service
+  id: string;
 
   @ApiProperty({ description: 'Page ID for pagination', required: false })
   @IsString()

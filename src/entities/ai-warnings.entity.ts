@@ -27,21 +27,21 @@ export class AiWarning {
   @Column({ type: 'uuid', name: 'job_id', nullable: true })
   jobId: string | null;
 
-  @ManyToOne(() => AiJob, { onDelete: 'SET NULL', nullable: true }) // Relationship to AiJob
-  @JoinColumn({ name: 'job_id' }) // Specifies the FK column
+  @ManyToOne(() => AiJob, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'job_id' })
   aiJob?: AiJob | null;
 
   @Column({ type: 'varchar', name: 'watched_video', nullable: true })
   watchedVideo: string | null;
 
-  @Column({ type: 'text', name: 'warning_message', nullable: true }) // Assuming column name is warning_message
+  @Column({ type: 'text', name: 'warning_message', nullable: true })
   warningMessage: string | null;
 
   @Index()
   @Column({ type: 'uuid', name: 'job_run_id', nullable: true })
   jobRunId: string | null;
 
-  @ManyToOne(() => AiJobsRun, { onDelete: 'SET NULL', nullable: true }) // Relationship to AiJobsRun
-  @JoinColumn({ name: 'job_run_id' }) // Specifies the FK column
+  @ManyToOne(() => AiJobsRun, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'job_run_id' })
   aiJobsRun?: AiJobsRun | null;
 }

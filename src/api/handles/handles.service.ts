@@ -1,4 +1,3 @@
-// src/modules/handles/handles.service.ts (Adjust path as necessary)
 import {
   Injectable,
   Logger,
@@ -8,15 +7,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, In, Not, IsNull } from 'typeorm'; // Added Not
-import { Repository } from 'typeorm'; // Added Brackets
+import { FindOptionsWhere, In, Not, IsNull, Repository } from 'typeorm';
 import * as Papa from 'papaparse';
 import {
   OrianeUser,
   AccountStatus,
   UserPriority,
-} from '../../entities/oriane-user.entity'; // Adjust path
-import { InstaProfile } from '../../entities/insta-profiles.entity'; // Adjust path
+} from '../../entities/oriane-user.entity';
+import { InstaProfile } from '../../entities/insta-profiles.entity';
 import { InstaContent } from '../../entities/content.entity';
 import { applyTypeOrmFilters } from 'src/filters/typeorm.filter';
 import { type ApiFilter } from '../../utils/api';
@@ -35,7 +33,6 @@ export class HandlesService {
   ) {}
 
   private getNextMonthStart(): Date {
-    // Return Date object
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth() + 1, 1);
   }
@@ -46,8 +43,10 @@ export class HandlesService {
     this.logger.log(
       `Received file in service: ${file ? file.originalname : 'No file'}`,
     );
-    if (!file) {
-      throw new BadRequestException('No file uploaded');
+    if (!file || !file.buffer) {
+      throw new BadRequestException(
+        'No file uploaded or file buffer is missing.',
+      );
     }
 
     this.logger.log(
@@ -59,17 +58,37 @@ export class HandlesService {
       Papa.parse<string[]>(fileContent, {
         header: false,
         skipEmptyLines: true,
-        complete: async (result) => {
+        complete: (results: Papa.ParseResult<string[]>) => {
           this.logger.log(
-            `CSV parsed successfully. Rows found: ${result.data.length}`,
+            `CSV parsed successfully. Rows found: ${results.data.length}`,
           );
-          const usernames = result.data
-            .flat()
-            .map(String)
-            .filter((u) => u.trim() !== ''); // Flatten and ensure strings
-          this.logger.log(`Extracted usernames: ${usernames.join(', ')}`);
+          if (results.errors && results.errors.length > 0) {
+            this.logger.warn(
+              `CSV parsed with ${results.errors.length} row-level error(s):`,
+            );
+            results.errors.forEach((err) => {
+              this.logger.warn(`Row ${err.row}: [${err.code}] ${err.message}`);
+            });
+          }
+          const usernames = results.data
+            .map((row) => row && row[0])
+            .filter(
+              (u) => typeof u === 'string' && u.trim() !== '',
+            ) as string[];
+          this.logger.log(
+            `Extracted usernames: ${usernames.join(', ')} (Count: ${usernames.length})`,
+          );
 
-          // Process in background (non-blocking for the HTTP response)
+          if (usernames.length === 0) {
+            this.logger.warn('No valid usernames extracted from the CSV.');
+            resolve({
+              success: true,
+              message:
+                'CSV processed, but no valid usernames were found to process.',
+            });
+            return;
+          }
+
           setImmediate(() => {
             this.processUsernamesInBackground(usernames);
           });
@@ -80,11 +99,14 @@ export class HandlesService {
           });
         },
         error: (err: any) => {
-          // Added type for err
-          this.logger.error(`Error parsing CSV: ${err.message}`);
+          // TODO: Resolve Papa.ParseError type signature conflict if possible. Using 'any' as a temporary workaround.
+          this.logger.error(
+            `Fatal CSV parsing error: ${err.message}`,
+            err.stack,
+          );
           reject(
             new InternalServerErrorException(
-              `Error parsing CSV: ${err.message}`,
+              `Error parsing CSV: ${err.message || 'Unknown parsing error.'}`,
             ),
           );
         },
@@ -92,7 +114,6 @@ export class HandlesService {
     });
   }
 
-  // Renamed to distinguish from direct call path
   async processUsernamesInBackground(usernames: string[]): Promise<void> {
     this.logger.log(
       `Starting background processing for ${usernames.length} usernames.`,
@@ -101,40 +122,38 @@ export class HandlesService {
     let errorCount = 0;
 
     for (const username of usernames) {
+      if (!username || typeof username !== 'string' || username.trim() === '') {
+        this.logger.warn(`Skipping invalid username entry: '${username}'`);
+        errorCount++;
+        continue;
+      }
       try {
-        this.logger.log(`Background processing username: ${username}`);
-        // Assuming addWatchedHandle creates if not exists, or updates.
-        // The original addWatchedHandle threw ConflictException.
-        // For batch processing, we might want to skip if exists or update.
-        // Let's use a try-catch for each to not stop the whole batch.
+        const trimmedUsername = username.trim();
         const existingUser = await this.orianeUserRepository.findOneBy({
-          username,
+          username: trimmedUsername,
         });
         if (existingUser) {
           if (!existingUser.isWatched) {
-            // Only update if not already watched
             existingUser.isWatched = true;
-            // Potentially update other fields like nextCheckAt
+            // TODO: Potentially update other fields like nextCheckAt for consistency
             await this.orianeUserRepository.save(existingUser);
             this.logger.log(
-              `Username ${username} already existed, marked as watched.`,
+              `Username ${trimmedUsername} already existed, marked as watched.`,
             );
           } else {
             this.logger.log(
-              `Username ${username} already exists and is watched. Skipping.`,
+              `Username ${trimmedUsername} already exists and is watched. Skipping.`,
             );
           }
         } else {
-          await this.addWatchedHandleInternal(username); // Use internal version that creates
+          await this.addWatchedHandleInternal(trimmedUsername);
         }
         successCount++;
-        this.logger.log(
-          `Successfully processed/verified username from CSV: ${username}`,
-        );
       } catch (error: any) {
         errorCount++;
         this.logger.error(
-          `Error background processing ${username} from CSV: ${error.message || error}`,
+          `Error background processing username '${username.trim()}' from CSV: ${error.message || error}`,
+          error.stack,
         );
       }
     }
@@ -143,7 +162,6 @@ export class HandlesService {
     );
   }
 
-  // Internal method for adding, used by CSV processing to avoid throwing conflict for existing
   private async addWatchedHandleInternal(
     username: string,
   ): Promise<OrianeUser> {
@@ -156,10 +174,10 @@ export class HandlesService {
       stateError: false,
       accountStatus: 'Pending' as AccountStatus,
       errorMessage: null,
-      environment: 'dev', // Default, consider making this configurable
+      environment: 'dev', // TODO: Consider making environment configurable or passed in
       lastChecked: null,
       lastCursor: null,
-      nextCheckAt: this.getNextMonthStart(), // Or getNextMonthStart() or based on priority
+      nextCheckAt: this.getNextMonthStart(),
       createdAt: new Date(),
       firstFetched: null,
     };
@@ -196,10 +214,10 @@ export class HandlesService {
 
     const payload: Partial<OrianeUser> = {
       username,
-      checkFrequency: 43200, // Default or based on priority
+      checkFrequency: 43200,
       priority: priority.toLowerCase() as UserPriority,
-      isCreator: true, // Specific to this addUser method
-      isWatched: false, // Default for addUser, can be updated later
+      isCreator: true,
+      isWatched: false,
       isDeactivated: false,
       stateError: false,
       accountStatus: 'Pending' as AccountStatus,
@@ -207,8 +225,7 @@ export class HandlesService {
       environment,
       lastChecked: null,
       lastCursor: null,
-      nextCheckAt: new Date(), // Or based on some logic
-      // createdAt will be set by @CreateDateColumn
+      nextCheckAt: new Date(),
       firstFetched: null,
     };
 
@@ -233,7 +250,6 @@ export class HandlesService {
     }
   }
 
-  // This was used by CSV upload, assumes it creates a "watched" user
   async addWatchedHandle(
     username: string,
   ): Promise<{ message: string; data: OrianeUser }> {
@@ -245,15 +261,12 @@ export class HandlesService {
     });
     if (existingUser) {
       this.logger.warn(`Username '${username}' already exists.`);
-      // If it exists, should we update it to be watched, or throw conflict?
-      // Original threw Conflict. Let's stick to that for this public method.
-      // For CSV, processUsernamesInBackground handles updates/skips.
       throw new ConflictException(
         `The username '${username}' already exists in the database.`,
       );
     }
 
-    const savedUser = await this.addWatchedHandleInternal(username); // Use the internal creator
+    const savedUser = await this.addWatchedHandleInternal(username);
     this.logger.log(
       `Watched user '${username}' added. Profile collection will be scheduled.`,
     );
@@ -264,30 +277,30 @@ export class HandlesService {
   }
 
   async updateHandle(
-    username: string,
+    currentUsername: string,
     updates: Partial<
-      Pick<OrianeUser, 'username' | 'priority' | 'isCreator' | 'isWatched'>
-    >, // More specific type
+      Pick<OrianeUser, 'username' | 'priority' | 'isCreator' | 'isWatched'> // TODO: Review if 'checkFrequency' should be updatable here
+    >,
   ): Promise<{ message: string; updatedUser: OrianeUser }> {
     const userToUpdate = await this.orianeUserRepository.findOneBy({
-      username,
+      username: currentUsername,
     });
     if (!userToUpdate) {
-      throw new NotFoundException(`User with username ${username} not found.`);
+      throw new NotFoundException(
+        `User with username ${currentUsername} not found.`,
+      );
     }
 
-    // Delete associated profile in insta_profiles
     try {
-      // Assuming instaProfileRepository's primary key is 'username' or it can delete by username
       const deleteResult = await this.instaProfileRepository.delete({
-        username,
+        username: currentUsername,
       });
       this.logger.log(
-        `Deleted ${deleteResult.affected} rows from insta_profiles for username ${username}.`,
+        `Deleted ${deleteResult.affected} rows from insta_profiles for username ${currentUsername}.`,
       );
     } catch (error: any) {
       this.logger.error(
-        `Failed to delete associated profile in insta_profiles for ${username}: ${error.message}`,
+        `Failed to delete associated profile in insta_profiles for ${currentUsername}: ${error.message}`,
         error.stack,
       );
       throw new InternalServerErrorException(
@@ -295,12 +308,23 @@ export class HandlesService {
       );
     }
 
-    // Apply updates
     const updatedDataPayload: Partial<OrianeUser> = {
       ...updates,
-      stateError: false, // Reset error state on update
+      stateError: false,
       errorMessage: null,
     };
+
+    if (updates.username && updates.username !== currentUsername) {
+      const existingUserWithNewUsername =
+        await this.orianeUserRepository.findOneBy({
+          username: updates.username,
+        });
+      if (existingUserWithNewUsername) {
+        throw new ConflictException(
+          `The new username '${updates.username}' is already taken.`,
+        );
+      }
+    }
 
     this.orianeUserRepository.merge(userToUpdate, updatedDataPayload);
 
@@ -312,7 +336,7 @@ export class HandlesService {
       };
     } catch (error: any) {
       this.logger.error(
-        `Failed to update user ${username}: ${error.message}`,
+        `Failed to update user ${currentUsername}: ${error.message}`,
         error.stack,
       );
       throw new InternalServerErrorException(
@@ -321,18 +345,16 @@ export class HandlesService {
     }
   }
 
-  // Assuming oriane_users has a UUID 'id' as PK for these methods,
-  // but your entity uses 'username' as PK. This needs reconciliation.
-  // If 'username' is the PK, these should take 'username'.
-  // For now, I will assume 'username' IS the PK and adapt.
   async deactivateHandle(username: string): Promise<OrianeUser> {
+    // TODO: Confirm if this should operate on 'username' or OrianeUser 'id' (UUID) if it exists and is preferred.
+    // Current OrianeUser entity has 'id' as PK and 'username' as unique. Assuming 'username' is the identifier here.
     const user = await this.orianeUserRepository.findOneBy({ username });
     if (!user) {
       throw new NotFoundException(`User with username ${username} not found.`);
     }
     user.isDeactivated = true;
     user.nextCheckAt = null;
-    user.lastCursor = new Date(); // Or null if that's the logic for deactivation
+    user.lastCursor = new Date();
     try {
       return await this.orianeUserRepository.save(user);
     } catch (error: any) {
@@ -345,13 +367,14 @@ export class HandlesService {
   }
 
   async activateHandle(username: string): Promise<OrianeUser> {
+    // TODO: Confirm if this should operate on 'username' or OrianeUser 'id'.
     const user = await this.orianeUserRepository.findOneBy({ username });
     if (!user) {
       throw new NotFoundException(`User with username ${username} not found.`);
     }
     user.isDeactivated = false;
     user.nextCheckAt = this.getNextMonthStart();
-    user.lastCursor = null;
+    user.lastCursor = null; // Clear lastCursor on activation
     try {
       return await this.orianeUserRepository.save(user);
     } catch (error: any) {
@@ -364,7 +387,6 @@ export class HandlesService {
   }
 
   async getHandleByUsername(username: string): Promise<OrianeUser> {
-    // Return type OrianeUser
     const user = await this.orianeUserRepository.findOneBy({ username });
     if (!user) {
       throw new NotFoundException(
@@ -375,13 +397,12 @@ export class HandlesService {
   }
 
   async getHandles(
-    // Renamed from getHandle for plurality
     environment: string,
-    user_type: 'users' | 'watched', // 'users' likely means 'isCreator', 'watched' means 'isWatched'
+    user_type: 'users' | 'watched',
     offset: number,
     limit: number,
     search?: string,
-    filters?: ApiFilter[], // Placeholder for filter logic
+    filters?: ApiFilter[],
   ): Promise<{ data: OrianeUser[]; total: number }> {
     const entityAlias = 'orianeUser';
     const queryBuilder =
@@ -407,12 +428,13 @@ export class HandlesService {
       });
     }
 
-    // Apply custom filters (needs implementation based on ApiFilter structure)
-    applyTypeOrmFilters(queryBuilder, entityAlias, filters); // This function needs to be implemented correctly for TypeORM
+    // TODO: Ensure 'applyTypeOrmFilters' is correctly implemented and handles potential SQL injection if filter values are directly interpolated.
+    // The provided 'applyTypeOrmFilters' uses parameterized queries, which is good.
+    applyTypeOrmFilters(queryBuilder, entityAlias, filters);
 
     try {
       const [data, total] = await queryBuilder
-        .orderBy('orianeUser.createdAt', 'DESC') // Example order
+        .orderBy(`${entityAlias}.createdAt`, 'DESC')
         .skip(offset)
         .take(limit)
         .getManyAndCount();
@@ -435,44 +457,28 @@ export class HandlesService {
     data: { username: string; video_codes: string[] }[];
     total: number;
   }> {
-    // This method queried 'protected_content' or 'watched_content'.
-    // We'll assume these map to InstaContent with isMonitored or isWatched flags.
-    const whereConditions: FindOptionsWhere<InstaContent> = {};
+    const whereConditionsInstaContent: FindOptionsWhere<InstaContent> = {};
     if (user_type === 'users') {
-      // Assuming 'users' (creators) means their content is monitored
-      whereConditions.isMonitored = true;
+      whereConditionsInstaContent.isMonitored = true;
     } else if (user_type === 'watched') {
-      whereConditions.isWatched = true;
+      whereConditionsInstaContent.isWatched = true;
     }
 
-    const queryBuilder = this.instaContentRepository
-      .createQueryBuilder('content')
-      .select(['content.username AS username', 'content.code AS code']) // Select id if needed by original reduce logic
-      .where(whereConditions);
-
-    if (search) {
-      queryBuilder.andWhere('content.username ILIKE :search', {
-        search: `%${search}%`,
-      });
-    }
-
-    // Count total distinct usernames matching criteria for pagination of groups
     const distinctUsernamesQb = this.instaContentRepository
       .createQueryBuilder('content')
       .select('DISTINCT content.username', 'username')
-      .where(whereConditions);
+      .where(whereConditionsInstaContent);
     if (search) {
       distinctUsernamesQb.andWhere('content.username ILIKE :search', {
         search: `%${search}%`,
       });
     }
-    const totalUsernameGroups = await distinctUsernamesQb.getCount(); // Counts distinct usernames
+    const totalUsernameGroups = await distinctUsernamesQb.getCount();
 
-    // Get usernames for the current page
     const pagedUsernamesResult = await distinctUsernamesQb
       .orderBy('username', 'ASC')
-      .skip(offset) // Offset for groups of usernames
-      .limit(limit) // Limit for groups of usernames
+      .skip(offset)
+      .limit(limit)
       .getRawMany();
 
     const pagedUsernames = pagedUsernamesResult.map((u) => u.username);
@@ -481,14 +487,13 @@ export class HandlesService {
       return { data: [], total: totalUsernameGroups };
     }
 
-    // Get all videos for the paged usernames
     const videosData = await this.instaContentRepository.find({
-      select: ['username', 'code'], // Removed 'id', 'isExtracted' as they are not in the final reduced structure
+      select: ['username', 'code'],
       where: {
-        ...whereConditions,
+        ...whereConditionsInstaContent,
         username: In(pagedUsernames),
       },
-      order: { username: 'ASC', createdAt: 'DESC' }, // Example order
+      order: { username: 'ASC', createdAt: 'DESC' },
     });
 
     const groupedVideos: Record<
@@ -507,7 +512,7 @@ export class HandlesService {
 
     return {
       data: Object.values(groupedVideos),
-      total: totalUsernameGroups, // Total distinct usernames matching criteria
+      total: totalUsernameGroups,
     };
   }
 
@@ -516,7 +521,7 @@ export class HandlesService {
       code: Not(IsNull()),
     };
     if (user_type === 'users') {
-      whereConditions.isMonitored = true; // Assuming 'users' means monitored content
+      whereConditions.isMonitored = true;
     } else if (user_type === 'watched') {
       whereConditions.isWatched = true;
     }

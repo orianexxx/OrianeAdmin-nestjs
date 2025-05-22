@@ -1,17 +1,16 @@
-// src/hiker-api-client/hiker.controller.ts (Adjust path as necessary)
-import { Controller, Get, Query, Logger, ValidationPipe } from '@nestjs/common'; // Added Logger, ValidationPipe
+import { Controller, Get, Query, Logger, ValidationPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiResponse } from '@nestjs/swagger';
-import { HikerApiClientService } from './hikerApiClient.service'; // Import HikerUserProfileResponse
+import { HikerApiClientService } from './hikerApiClient.service';
 import {
   GetUserMediaParamsDto,
   GetUserFollowsParamsDto,
   GetMediaCommentsParamsDto,
-} from './dto/hiker-api-query.dto'; // Import DTOs
+} from './dto/hiker-api-query.dto';
 
-@ApiTags('Hiker API Client (Instagram Scrapper)') // More descriptive tag
-@Controller('hiker-api') // Simplified base path, or keep original 'tasks/hiker-api-client'
+@ApiTags('Hiker API Client (Instagram Scrapper)')
+@Controller('hiker-api')
 export class HikerController {
-  private readonly logger = new Logger(HikerController.name); // Logger for the controller
+  private readonly logger = new Logger(HikerController.name);
 
   constructor(private readonly hikerApiService: HikerApiClientService) {}
 
@@ -25,8 +24,7 @@ export class HikerController {
   })
   @ApiResponse({
     status: 200,
-    description:
-      'User details retrieved successfully.' /* type: HikerUserProfileResponse - Add if you want to explicitly type response schema */,
+    description: 'User details retrieved successfully.',
   })
   @ApiResponse({
     status: 400,
@@ -41,7 +39,6 @@ export class HikerController {
 
   @Get('user/clips')
   @ApiOperation({ summary: "Get user's clips (videos) by user_id" })
-  // ApiQuery decorators are handled by DTO if ValidationPipe is used on @Query()
   @ApiResponse({
     status: 200,
     description: "User's clips retrieved successfully.",
@@ -84,7 +81,7 @@ export class HikerController {
     return this.hikerApiService.getUserMedias(params.user_id, params.page_id);
   }
 
-  @Get('user/stories/by-username') // Added full path for clarity from service
+  @Get('user/stories/by-username')
   @ApiOperation({ summary: "Get user's stories by username" })
   @ApiQuery({ name: 'username', type: String, required: true })
   @ApiResponse({
@@ -205,7 +202,6 @@ export class HikerController {
 
   @Get('media/comments')
   @ApiOperation({ summary: "Get media's comments by media ID" })
-  // ApiQuery decorators are handled by DTO
   @ApiResponse({
     status: 200,
     description: "Media's comments retrieved successfully.",
@@ -327,7 +323,7 @@ export class HikerController {
     return this.hikerApiService.getTrackStreamById(trackId);
   }
 
-  @Get('search/users') // Added full path for clarity from service
+  @Get('search/users')
   @ApiOperation({ summary: 'Search for Instagram users/handles' })
   @ApiQuery({
     name: 'query',

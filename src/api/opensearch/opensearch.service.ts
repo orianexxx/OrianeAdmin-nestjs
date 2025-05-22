@@ -1,4 +1,3 @@
-// src/opensearch/opensearch.service.ts (Adjust path as necessary)
 import {
   Injectable,
   Logger,
@@ -12,10 +11,10 @@ import { defaultProvider } from '@aws-sdk/credential-provider-node';
 import {
   BedrockRuntimeClient,
   InvokeModelCommand,
-  InvokeModelCommandInput, // Import for typing
-  InvokeModelCommandOutput, // Import for typing
+  InvokeModelCommandInput,
+  InvokeModelCommandOutput,
 } from '@aws-sdk/client-bedrock-runtime';
-import { AwsOsService } from '../../aws/aws.os.service'; // Adjust path
+import { AwsOsService } from '../../aws/aws.os.service';
 
 @Injectable()
 export class OpenSearchService {
@@ -24,11 +23,11 @@ export class OpenSearchService {
   private readonly textModelId: string;
   private readonly embDim: number;
   private readonly region: string;
-  private bedrockClient: BedrockRuntimeClient; // Centralized Bedrock client
+  private bedrockClient: BedrockRuntimeClient;
 
   constructor(
-    private readonly configService: ConfigService, // Renamed from 'config'
-    private readonly awsOsService: AwsOsService, // Renamed from 'os'
+    private readonly configService: ConfigService,
+    private readonly awsOsService: AwsOsService,
   ) {
     this.region = this.configService.get<string>('AWS_REGION') || 'us-east-1';
     this.imageModelId =
@@ -36,14 +35,12 @@ export class OpenSearchService {
       'amazon.titan-embed-image-v1';
     this.textModelId =
       this.configService.get<string>('TEXT_MODEL_ID') ||
-      'amazon.titan-embed-text-v2:0'; // Note: Original had ':0' at the end, ensure this is correct model ID
+      'amazon.titan-embed-text-v2:0';
     this.embDim = Number(this.configService.get<string>('EMB_DIM') || '1024');
 
-    // Initialize Bedrock client once
     this.bedrockClient = new BedrockRuntimeClient({
       region: this.region,
       credentials: defaultProvider(),
-      // You can add other configurations like retryStrategy if needed
     });
     this.logger.log(
       'OpenSearchService instantiated and BedrockRuntimeClient initialized.',
@@ -60,7 +57,7 @@ export class OpenSearchService {
     const commandInput: InvokeModelCommandInput = {
       modelId,
       contentType: 'application/json',
-      accept: 'application/json', // For Titan Embed models, usually application/json
+      accept: 'application/json',
       body: JSON.stringify(body),
     };
 
@@ -69,7 +66,6 @@ export class OpenSearchService {
       const rawResponse: InvokeModelCommandOutput =
         await this.bedrockClient.send(command);
 
-      // The body is a Uint8Array, convert it to string, then parse JSON
       const bodyText = new TextDecoder().decode(rawResponse.body);
       const parsedResponse = JSON.parse(bodyText);
 
@@ -105,7 +101,7 @@ export class OpenSearchService {
     imageUrl: string,
     k: number = 10,
     numCandidates: number = 100,
-    platform?: string, // This platform filter would be applied in AwsOsService
+    platform?: string,
   ): Promise<Array<{ code: string; score: number }>> {
     this.logger.debug(`Searching videos by image URL: ${imageUrl}`);
     // 1) Fetch & encode image
@@ -148,7 +144,6 @@ export class OpenSearchService {
    * Embeds an image provided as a Base64 string.
    */
   async embedImageFromBase64(b64: string): Promise<number[]> {
-    // Renamed for clarity
     this.logger.debug('Embedding image from Base64 string.');
     return this.invokeBedrockModel(this.imageModelId, {
       inputImage: b64,
@@ -160,7 +155,6 @@ export class OpenSearchService {
    * Convenience method: fetches an image from a public URL, encodes it to Base64, and then embeds it.
    */
   async embedImageFromUrl(url: string): Promise<number[]> {
-    // Renamed for clarity
     this.logger.debug(`Embedding image from URL: ${url}`);
     let imgB64: string;
     try {
@@ -185,7 +179,6 @@ export class OpenSearchService {
    * Convenience method: embeds an image from a Node.js Buffer or Uint8Array directly.
    */
   async embedImageFromBuffer(buf: Buffer | Uint8Array): Promise<number[]> {
-    // Renamed for clarity
     this.logger.debug('Embedding image from buffer.');
     const b64 = Buffer.isBuffer(buf)
       ? buf.toString('base64')
@@ -216,19 +209,17 @@ export class OpenSearchService {
    * Embeds a text string.
    */
   async embedText(text: string): Promise<number[]> {
-    // Renamed from embedFromText
     this.logger.debug(
       `Embedding text (first 50 chars): "${text.substring(0, 50)}..."`,
     );
     return this.invokeBedrockModel(this.textModelId, {
       inputText: text,
-      // 'dimensions' and 'normalize' might be specific to certain Titan text models.
+      // TODO: 'dimensions' and 'normalize' might be specific to certain Titan text models.
       // The v1 text model for embeddings usually doesn't take these.
       // If using amazon.titan-embed-text-v1, these might not be needed or supported.
       // For amazon.titan-embed-text-v2, 'dimensions' and 'normalize' are valid.
       // Let's assume v2 as per your config.
       ...(this.textModelId.includes('-v2') && {
-        // Conditionally add for v2
         dimensions: this.embDim,
         normalize: true,
       }),
@@ -239,37 +230,31 @@ export class OpenSearchService {
    * Performs a hybrid search in OpenSearch using both text query and its vector embedding.
    */
   async searchVideosHybrid(
-    queryText: string, // Renamed from 'q'
+    queryText: string,
     size = 10,
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    _numCandidates = 100, // For k-NN part
+    _numCandidates = 100,
   ): Promise<Array<{ code: string; score: number }>> {
     this.logger.debug(`Performing hybrid search for query: "${queryText}"`);
     // 1) Get text embedding
     const queryVector = await this.embedText(queryText);
-    // this.logger.debug(`Query vector for hybrid search: ${JSON.stringify(queryVector)}`); // Can be very verbose
 
     // 2) Text-only (keyword) search via AwsOsService
-    // Assuming AwsOsService.search can handle a generic OpenSearch query body
     const textSearchQueryBody = {
       size,
       query: {
         multi_match: {
-          // Example: using multi_match for keyword search
           query: queryText,
-          fields: ['code.text^3', 'platform.text', 'video_id'], // Adjust fields as per your OpenSearch index
+          fields: ['code.text^3', 'platform.text', 'video_id'],
         },
       },
-      _source: ['code'], // Request only the 'code' field
+      _source: ['code'],
     };
     this.logger.debug('Performing text-only part of hybrid search...');
     const textHits = await this.awsOsService.search<{
       code: string;
       score: number;
-    }>(
-      'videos', // Assuming 'videos' is your OpenSearch index name
-      textSearchQueryBody,
-    );
+    }>('videos', textSearchQueryBody);
 
     // 3) Vector (k-NN) search via AwsOsService
     const vectorSearchQueryBody = {
@@ -297,10 +282,6 @@ export class OpenSearchService {
       // }
     };
     this.logger.debug('Performing vector (k-NN) part of hybrid search...');
-    // Assuming AwsOsService.search can also take a k-NN query body.
-    // Or you might have a dedicated method in AwsOsService like `searchByVector`.
-    // For now, let's use the generic search and assume it handles the k-NN structure.
-    // The numCandidates might be handled by AwsOsService or an OpenSearch index setting.
     const vecHits = await this.awsOsService.search<{
       code: string;
       score: number;
@@ -315,23 +296,19 @@ export class OpenSearchService {
     this.logger.debug(
       `Text hits: ${textHits.length}, Vector hits: ${vecHits.length} before re-ranking.`,
     );
-
-    // Give higher-ranked documents more weight from text search
     textHits.forEach((hit, i) => {
-      scores.set(hit.code, (scores.get(hit.code) || 0) + alpha * (1 / (i + 1))); // Using 1/(rank+1)
+      scores.set(hit.code, (scores.get(hit.code) || 0) + alpha * (1 / (i + 1)));
     });
-    // Add weight from vector search
     vecHits.forEach((hit, i) => {
       scores.set(
         hit.code,
         (scores.get(hit.code) || 0) + (1 - alpha) * (1 / (i + 1)),
-      ); // Using 1/(rank+1)
+      );
     });
 
-    // Build final sorted list
     const rerankedResults = Array.from(scores.entries())
-      .sort(([, scoreA], [, scoreB]) => scoreB - scoreA) // Sort by combined score descending
-      .slice(0, size) // Take top 'size' results
+      .sort(([, scoreA], [, scoreB]) => scoreB - scoreA)
+      .slice(0, size)
       .map(([code, score]) => ({ code, score }));
 
     this.logger.debug(

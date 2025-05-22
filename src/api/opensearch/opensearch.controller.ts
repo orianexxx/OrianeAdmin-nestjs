@@ -1,4 +1,3 @@
-// src/opensearch/opensearch.controller.ts
 import {
   Controller,
   Get,
@@ -9,10 +8,10 @@ import {
   Query,
   Body,
   Logger,
-  ValidationPipe, // For validating DTOs
+  ValidationPipe,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
-import { AwsOsService } from '../../aws/aws.os.service'; // Adjust path
+import { AwsOsService } from '../../aws/aws.os.service';
 import { OpenSearchService } from './opensearch.service';
 import {
   SearchVideosHybridQueryDto,
@@ -27,12 +26,12 @@ export class OpenSearchController {
   private readonly logger = new Logger(OpenSearchController.name);
 
   constructor(
-    private readonly openSearchService: OpenSearchService, // Renamed 'oss'
-    private readonly awsOsService: AwsOsService, // Renamed 'os'
+    private readonly openSearchService: OpenSearchService,
+    private readonly awsOsService: AwsOsService,
   ) {}
 
   /** Literal text search (hybrid) over videos */
-  @Get('search/videos/hybrid') // Changed path for clarity, original was 'embeddings/search/videos'
+  @Get('search/videos/hybrid')
   @ApiOperation({
     summary: 'Perform a hybrid (text + vector) search for videos.',
   })
@@ -42,7 +41,6 @@ export class OpenSearchController {
     description: 'Bad request (e.g., missing query parameter).',
   })
   async searchVideosHybrid(
-    // Renamed from searchVideos
     @Query(
       new ValidationPipe({
         transform: true,
@@ -58,12 +56,12 @@ export class OpenSearchController {
     return this.openSearchService.searchVideosHybrid(
       queryDto.q,
       queryDto.size,
-      queryDto.num_candidates, // Use num_candidates from DTO
+      queryDto.num_candidates,
     );
   }
 
   /** Retrieve all frame vectors for a video from OpenSearch */
-  @Get('frames/:videoOsId') // Changed path from 'embeddings/search/frames/:videoOsId'
+  @Get('frames/:videoOsId')
   @ApiOperation({
     summary:
       'Retrieve all frame vectors for a specific video ID from OpenSearch.',
@@ -79,15 +77,13 @@ export class OpenSearchController {
     description: 'Video ID not found in OpenSearch.',
   })
   async getFramesForVideo(@Param('videoOsId') videoOsId: string) {
-    // Renamed from framesForVideo
     this.logger.log(`Request to get frames for videoOsId: ${videoOsId}`);
-    const queryBody = { query: { term: { video_id: videoOsId } }, size: 10000 }; // Assuming 'video_id' is the field in 'video_frames' index
-    // Ensure 'video_frames' is the correct index name and queryBody structure is what AwsOsService.search expects
+    const queryBody = { query: { term: { video_id: videoOsId } }, size: 10000 };
     return this.awsOsService.search('video_frames', queryBody);
   }
 
   /** Visual k-NN search by image URL */
-  @Get('search/videos/by-image-url') // Changed path
+  @Get('search/videos/by-image-url')
   @ApiOperation({
     summary: 'Perform a visual k-NN search for videos using an image URL.',
   })
@@ -97,7 +93,6 @@ export class OpenSearchController {
     description: 'Bad request (e.g., invalid URL or parameters).',
   })
   async searchVideosByImageUrl(
-    // Renamed from searchVideosByUrl
     @Query(
       new ValidationPipe({
         transform: true,
@@ -118,7 +113,7 @@ export class OpenSearchController {
         queryDto.platform,
       );
     } catch (e: any) {
-      // Service should throw NestJS HttpExceptions, but as a fallback:
+      // TODO: Service should throw NestJS HttpExceptions, but as a fallback:
       this.logger.error(
         `Error in searchVideosByImageUrl: ${e.message}`,
         e.stack,
@@ -131,7 +126,7 @@ export class OpenSearchController {
   }
 
   /** Visual k-NN search by Base64 image payload */
-  @Post('search/videos/by-image-base64') // Changed path and method to POST
+  @Post('search/videos/by-image-base64')
   @ApiOperation({
     summary:
       'Perform a visual k-NN search for videos using a Base64 encoded image.',
@@ -142,7 +137,6 @@ export class OpenSearchController {
     description: 'Bad request (e.g., missing or invalid b64 data).',
   })
   async searchVideosByImageBase64(
-    // Renamed from searchVideosByBase64
     @Body(ValidationPipe) bodyDto: SearchVideosByBase64BodyDto,
     @Query(
       new ValidationPipe({
@@ -156,7 +150,6 @@ export class OpenSearchController {
     this.logger.log(
       `Visual search by Base64 image request, k: ${queryDto.k}, numCandidates: ${queryDto.numCandidates}, platform: ${queryDto.platform}`,
     );
-    // Removed direct check for !b64 as ValidationPipe with @IsNotEmpty in DTO handles it.
     try {
       return this.openSearchService.searchSimilarVideosFromBase64(
         bodyDto.b64,
@@ -176,14 +169,13 @@ export class OpenSearchController {
     }
   }
 
-  @Get('utils/embed-text/:text') // Changed path for clarity
+  @Get('utils/embed-text/:text')
   @ApiOperation({
     summary: 'Utility to get embedding for a given text string.',
   })
   @ApiParam({ name: 'text', description: 'Text to embed.', type: String })
   @ApiResponse({ status: 200, description: 'Text embedding vector.' })
   async getEmbeddingForText(@Param('text') text: string) {
-    // Renamed from converTextToEmbeds
     this.logger.log(`Request to embed text: "${text.substring(0, 50)}..."`);
     return await this.openSearchService.embedText(text);
   }

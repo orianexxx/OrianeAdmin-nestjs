@@ -1,11 +1,8 @@
-// src/hiker-api-client/hiker-api-client.service.ts (Adjust path as necessary)
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { AxiosError, AxiosRequestConfig } from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
-
-// Existing interface, keep as is
 export interface HikerUserProfile {
   user: {
     public_email: any;
@@ -14,7 +11,7 @@ export interface HikerUserProfile {
     full_name: string;
     is_private: boolean;
     profile_pic_url: string;
-    profile_pic_url_hd: string; // Assuming this was intended to be in the original interface
+    profile_pic_url_hd: string;
     is_verified: boolean;
     media_count: number;
     follower_count: number;
@@ -33,7 +30,7 @@ export interface HikerUserProfile {
 export class HikerApiClientService {
   private readonly baseUrl: string;
   private readonly apiKey: string;
-  private readonly logger = new Logger(HikerApiClientService.name); // Added logger
+  private readonly logger = new Logger(HikerApiClientService.name);
 
   constructor(
     private readonly httpService: HttpService,
@@ -44,42 +41,36 @@ export class HikerApiClientService {
 
     if (!this.baseUrl || !this.apiKey) {
       this.logger.error('HIKER_API_URL or HIKER_API_KEY is not configured!');
-      // Consider throwing an error if these are critical for service operation
     }
   }
 
-  // Centralized error handler - kept as is from your original, but ensures it's used
   private async handleApiError(
     error: AxiosError,
     operation: string,
   ): Promise<never> {
-    // 'never' indicates this function will always throw an error
     this.logger.error(
       `Error during Hiker API operation "${operation}": ${error.message}`,
       error.response?.data || error.stack,
     );
 
-    let statusCode = HttpStatus.BAD_GATEWAY; // Default for upstream errors
+    let statusCode = HttpStatus.BAD_GATEWAY;
     let message = `Hiker API Error: Operation "${operation}" failed.`;
 
     if (error.response) {
       message += ` Status: ${error.response.status}. Response: ${JSON.stringify(error.response.data)}`;
-      // Optionally map specific upstream errors to different NestJS HttpExceptions
       if (error.response.status === HttpStatus.NOT_FOUND) {
         statusCode = HttpStatus.NOT_FOUND;
       } else if (
         error.response.status === HttpStatus.UNAUTHORIZED ||
         error.response.status === HttpStatus.FORBIDDEN
       ) {
-        statusCode = HttpStatus.UNAUTHORIZED; // Or FORBIDDEN
+        statusCode = HttpStatus.UNAUTHORIZED;
       }
-      // Add other status code mappings as needed
     }
 
     throw new HttpException(message, statusCode);
   }
 
-  // Helper to build common request config
   private getRequestConfig(params?: Record<string, any>): AxiosRequestConfig {
     return {
       params,
@@ -88,17 +79,16 @@ export class HikerApiClientService {
   }
 
   async getUserByUsername(username: string): Promise<HikerUserProfile> {
-    // Using your defined interface
     try {
       const response = await firstValueFrom(
-        this.httpService.get<HikerUserProfile>( // Specify expected response type
+        this.httpService.get<HikerUserProfile>(
           `${this.baseUrl}/v2/user/by/username`,
           this.getRequestConfig({ username }),
         ),
       );
       return response.data;
     } catch (error) {
-      // The 'as AxiosError' cast is important if the caught error might not be an AxiosError
+      // TODO: The 'as AxiosError' cast is important if the caught error might not be an AxiosError
       // but in HttpService context, it usually is for network/HTTP issues.
       return this.handleApiError(error as AxiosError, 'getUserByUsername');
     }
@@ -346,16 +336,14 @@ export class HikerApiClientService {
 
   async searchInstagramHandles(query: string): Promise<any> {
     try {
-      // Original used this.httpService.axiosRef.get, switching to firstValueFrom for consistency
       const response = await firstValueFrom(
         this.httpService.get(
-          `${this.baseUrl}/v1/search/users`, // Note: v1 endpoint
+          `${this.baseUrl}/v2/search/users`,
           this.getRequestConfig({ query }),
         ),
       );
       return response.data;
     } catch (error) {
-      // The original handleApiError didn't take AxiosError explicitly for this one, but it should be an AxiosError
       return this.handleApiError(error as AxiosError, 'searchInstagramHandles');
     }
   }
@@ -417,7 +405,6 @@ export class HikerApiClientService {
   }
 
   async getMediaInfoByCode(code: string): Promise<any> {
-    // Matched original method name
     try {
       const response = await firstValueFrom(
         this.httpService.get(

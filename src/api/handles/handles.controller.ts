@@ -1,4 +1,3 @@
-// src/modules/handles/handles.controller.ts
 import {
   Controller,
   Query,
@@ -12,6 +11,7 @@ import {
   BadRequestException,
   ValidationPipe,
   Param,
+  HttpStatus,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
@@ -23,13 +23,13 @@ import {
   ApiParam,
 } from '@nestjs/swagger';
 import { HandlesService } from './handles.service';
-import { FileLoggingInterceptor } from '../../interceptors/file-logging.interceptor'; // Assuming path is correct
-import { type ApiFilter } from '../../utils/api'; // Assuming path is correct
-import { OrianeUser } from '../../entities/oriane-user.entity'; // For response types
+import { FileLoggingInterceptor } from '../../interceptors/file-logging.interceptor';
+import { type ApiFilter } from '../../utils/api';
+import { OrianeUser } from '../../entities/oriane-user.entity';
 import {
   AddUserDto,
   AddWatchedHandleDto,
-  UpdateHandlePayloadDto, // Using this for the 'updates' part of the body
+  UpdateHandlePayloadDto,
   DeactivateHandleDto,
   ActivateHandleDto,
   GetHandlesQueryDto,
@@ -46,14 +46,20 @@ export class HandlesController {
   @Post('add-user')
   @ApiOperation({ summary: 'Add a new Oriane user (typically a creator)' })
   @ApiResponse({
-    status: 201,
+    status: HttpStatus.CREATED,
     description: 'User successfully added.',
     type: OrianeUser,
-  }) // Assuming service returns OrianeUser
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  @ApiResponse({ status: 409, description: 'User already exists.' })
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid input.',
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'User already exists.',
+  })
   async addUser(@Body(ValidationPipe) addUserDto: AddUserDto): Promise<any> {
-    // Return type can be more specific
+    // TODO: Consider if the service should return the full OrianeUser entity or a specific response DTO.
     return this.handlesService.addUser(
       addUserDto.username,
       addUserDto.priority,
@@ -64,15 +70,22 @@ export class HandlesController {
   @Post('add-watched')
   @ApiOperation({ summary: 'Add a new watched handle' })
   @ApiResponse({
-    status: 201,
+    status: HttpStatus.CREATED,
     description: 'Watched handle successfully added.',
     type: OrianeUser,
   })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  @ApiResponse({ status: 409, description: 'User already exists.' })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid input.',
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'User already exists.',
+  })
   async addWatchedHandle(
     @Body(ValidationPipe) addWatchedDto: AddWatchedHandleDto,
   ): Promise<any> {
+    // TODO: Consider if the service should return the full OrianeUser entity or a specific response DTO.
     return this.handlesService.addWatchedHandle(addWatchedDto.username);
   }
 
@@ -80,50 +93,49 @@ export class HandlesController {
   @ApiOperation({
     summary: 'Upload a CSV file with usernames to add as watched handles',
   })
-  @ApiConsumes('multipart/form-data') // Important for file uploads
+  @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
       type: 'object',
-      properties: {
-        file: {
-          type: 'string',
-          format: 'binary', // Swagger type for files
-        },
-      },
+      properties: { file: { type: 'string', format: 'binary' } },
       required: ['file'],
     },
   })
   @ApiResponse({
-    status: 200,
+    status: HttpStatus.OK,
     description: 'CSV received and processing started in background.',
   })
   @ApiResponse({
-    status: 400,
+    status: HttpStatus.BAD_REQUEST,
     description: 'No file uploaded or invalid file.',
   })
-  @UseInterceptors(FileInterceptor('file'), FileLoggingInterceptor) // 'file' must match the key in form-data
-  async uploadCSV(@UploadedFile() file: Express.Multer.File): Promise<any> {
+  @UseInterceptors(FileInterceptor('file'), FileLoggingInterceptor)
+  async uploadCSV(
+    @UploadedFile() file: Express.Multer.File,
+  ): Promise<{ success: boolean; message: string }> {
     this.logger.log(
       `Received file in controller: ${file?.originalname || 'No file received'}`,
     );
     if (!file) {
       this.logger.error('No file uploaded by client');
-      throw new BadRequestException('No file uploaded.'); // Use NestJS specific exception
+      throw new BadRequestException('No file uploaded.');
     }
     return this.handlesService.uploadCSV(file);
   }
 
-  @Patch('update') // Changed from @Patch('update') as username is key
+  @Patch('update')
   @ApiOperation({ summary: 'Update an existing handle' })
   @ApiResponse({
-    status: 200,
+    status: HttpStatus.OK,
     description: 'Handle successfully updated.',
     type: OrianeUser,
   })
-  @ApiResponse({ status: 404, description: 'User not found.' })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'User not found.' })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid input.',
+  })
   @ApiBody({
-    // Define the body for Swagger
     schema: {
       type: 'object',
       properties: {
@@ -151,50 +163,55 @@ export class HandlesController {
   })
   async updateHandle(
     @Body('currentUsername') currentUsername: string,
-    @Body('updates', ValidationPipe) updates: UpdateHandlePayloadDto, // Use DTO for updates
+    @Body('updates', ValidationPipe) updates: UpdateHandlePayloadDto,
   ): Promise<any> {
-    // The service method 'updateHandle' expects a specific structure for 'updates'.
-    // The original controller directly passed 'updates' and added some default fields.
-    // We'll let the service handle the merging logic.
+    // TODO: Consider if the service should return the full OrianeUser entity or a specific response DTO.
     return this.handlesService.updateHandle(currentUsername, updates);
   }
 
-  @Patch('deactivate') // Changed from POST to PATCH for partial update
+  @Patch('deactivate')
   @ApiOperation({ summary: 'Deactivate a handle by username' })
   @ApiResponse({
-    status: 200,
+    status: HttpStatus.OK,
     description: 'Handle successfully deactivated.',
     type: OrianeUser,
   })
-  @ApiResponse({ status: 404, description: 'User not found.' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'User not found.' })
   async deactivateHandle(
     @Body(ValidationPipe) dto: DeactivateHandleDto,
-  ): Promise<any> {
+  ): Promise<OrianeUser> {
+    // TODO: Consider if the service should return the full OrianeUser entity or a specific response DTO.
     return this.handlesService.deactivateHandle(dto.username);
   }
 
-  @Patch('activate') // Changed from POST to PATCH
+  @Patch('activate')
   @ApiOperation({ summary: 'Activate a handle by username' })
   @ApiResponse({
-    status: 200,
+    status: HttpStatus.OK,
     description: 'Handle successfully activated.',
     type: OrianeUser,
   })
-  @ApiResponse({ status: 404, description: 'User not found.' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'User not found.' })
   async activateHandle(
     @Body(ValidationPipe) dto: ActivateHandleDto,
-  ): Promise<any> {
+  ): Promise<OrianeUser> {
+    // TODO: Consider if the service should return the full OrianeUser entity or a specific response DTO.
     return this.handlesService.activateHandle(dto.username);
   }
 
-  @Get('all') // Changed path from 'get' for clarity
+  @Get('all')
   @ApiOperation({
     summary: 'Get handles with pagination, filtering, and search',
   })
-  @ApiResponse({ status: 200, description: 'Handles retrieved successfully.' }) // Add specific response DTO later
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Handles retrieved successfully.',
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid input.',
+  })
   async getHandles(
-    // Renamed from getHandle
     @Query(
       new ValidationPipe({
         transform: true,
@@ -204,56 +221,55 @@ export class HandlesController {
     )
     queryDto: GetHandlesQueryDto,
   ): Promise<{ data: OrianeUser[]; total: number }> {
-    // Use OrianeUser entity for data type
-    // The 'filters' property in queryDto might be a JSON string.
-    // The service needs to handle parsing it if it's a string.
     let parsedFilters: ApiFilter[] | undefined = undefined;
     if (queryDto.filters) {
       try {
         parsedFilters = JSON.parse(queryDto.filters);
-        // Add more validation for ApiFilter structure if needed
+        // TODO: Add more validation for ApiFilter structure if needed (e.g., using a DTO for ApiFilter items)
       } catch (e: any) {
-        this.logger.error('Error parsing filters:', e.message);
-        // Optionally throw BadRequestException or proceed with undefined filters
+        this.logger.warn(
+          `Could not parse 'filters' query parameter: ${queryDto.filters}. Error: ${e.message}`,
+        );
       }
     }
-
     return this.handlesService.getHandles(
-      queryDto.environment!, // Use ! if DTO has default and service requires it
+      queryDto.environment!,
       queryDto.user_type!,
       queryDto.offset!,
       queryDto.limit!,
       queryDto.search,
-      parsedFilters, // Pass the parsed filters
+      parsedFilters,
     );
   }
 
-  @Get(':username') // Changed path from 'get/username' to a more RESTful path parameter
+  @Get(':username')
   @ApiOperation({ summary: 'Get a specific handle by username' })
   @ApiParam({
     name: 'username',
     description: 'Username of the handle to retrieve',
   })
   @ApiResponse({
-    status: 200,
+    status: HttpStatus.OK,
     description: 'Handle retrieved successfully.',
     type: OrianeUser,
   })
-  @ApiResponse({ status: 404, description: 'User not found.' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'User not found.' })
   async getHandleByUsername(
     @Param('username') username: string,
   ): Promise<OrianeUser> {
-    // Return type OrianeUser
     return this.handlesService.getHandleByUsername(username);
   }
 
   @Get('video-codes-by-username')
   @ApiOperation({ summary: 'Get video codes grouped by usernames' })
   @ApiResponse({
-    status: 200,
+    status: HttpStatus.OK,
     description: 'Video codes retrieved successfully.',
   })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid input.',
+  })
   async getHandlesVideoCodes(
     @Query(ValidationPipe) queryDto: GetVideoCodesQueryDto,
   ): Promise<{
@@ -263,7 +279,7 @@ export class HandlesController {
     return this.handlesService.getVideoCodesByUsername(
       queryDto.user_type,
       queryDto.offset ?? 0,
-      queryDto.limit ?? 500, // Original controller had default 500 here
+      queryDto.limit ?? 500,
       queryDto.search,
     );
   }
@@ -271,14 +287,17 @@ export class HandlesController {
   @Get('all-video-codes')
   @ApiOperation({ summary: 'Get all video codes for a specific user type' })
   @ApiResponse({
-    status: 200,
+    status: HttpStatus.OK,
     description: 'List of all video codes.',
     type: [String],
   })
-  @ApiResponse({ status: 400, description: 'Invalid user_type.' })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid user_type.',
+  })
   async getAllVideoCodes(
     @Query(ValidationPipe) queryDto: GetAllVideoCodesQueryDto,
-  ) {
+  ): Promise<string[]> {
     return this.handlesService.getAllVideoCodes(queryDto.user_type);
   }
 }
