@@ -1,300 +1,441 @@
+// src/ai-jobs/ai-jobs.controller.ts
 import {
   Controller,
   Get,
   Post,
-  Put,
   Patch,
   Delete,
   Param,
   Body,
   Query,
+  ValidationPipe,
+  HttpCode,
+  HttpStatus,
+  ParseUUIDPipe,
+  Logger,
   ParseIntPipe,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
-import { ApiOperation, ApiResponse } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiParam,
+  ApiBody,
+} from '@nestjs/swagger';
 import { AiJobsService } from './ai-jobs.service';
-import type { AiJob, AiJobRun, AiJobs } from './ai-jobs.interface';
+import {
+  GetAiJobsQueryDto,
+  GetAiJobsResponseDto,
+  UpdateAiJobDto,
+  QueueAiJobDto,
+  GetMonitoredVideosResponseDto,
+  AiJobBasicResponseDto,
+} from './dto/ai-jobs.dto';
+import {
+  AiJobsRunBasicResponseDto,
+  GetAiJobRunsResponseDto,
+} from './dto/ai-jobs-run.dto';
 
-@ApiTags('Ai Jobs')
+@ApiTags('AI Jobs')
 @Controller('ai-jobs')
 export class AiJobsController {
+  private readonly logger = new Logger(AiJobsController.name);
+
   constructor(private readonly aiJobsService: AiJobsService) {}
 
-  @Get('videos-to-compare-stats/:shortcode')
-  @ApiOperation({ summary: 'Get videos to compare stats by shortcode' })
-  @ApiResponse({
-    status: 200,
-    description: 'Videos to compare stats retrieved successfully.',
+  @Post('start-workflow')
+  @ApiOperation({
+    summary: 'Start a new AI job workflow (creates AiJob and first AiJobsRun)',
   })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async getVideosToCompareStatsByShortcode(
+  @ApiBody({ type: QueueAiJobDto })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'AI job and first run created successfully.',
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid input.',
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Duplicate job definition.',
+  })
+  async startJobWorkflow(@Body(ValidationPipe) dto: QueueAiJobDto): Promise<{
+    aiJob: AiJobBasicResponseDto;
+    aiJobRun: AiJobsRunBasicResponseDto;
+  }> {
+    this.logger.log(
+      `Request to start job workflow for video: ${dto.monitoredVideo}, model: ${dto.model}`,
+    );
+    return this.aiJobsService.startJobWorkflow(dto);
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'Get all AI job definitions' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'List of AI job definitions.',
+    type: GetAiJobsResponseDto,
+  })
+  async getAiJobDefinitions(
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    queryDto: GetAiJobsQueryDto,
+  ): Promise<GetAiJobsResponseDto> {
+    return this.aiJobsService.getAiJobs(queryDto);
+  }
+
+  @Get('by-id/:id')
+  @ApiOperation({ summary: 'Get an AI job definition by its ID' })
+  @ApiParam({
+    name: 'id',
+    description: 'UUID of the AiJob definition',
+    type: String,
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'AI job definition retrieved successfully.',
+    type: AiJobBasicResponseDto,
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'AI job definition not found',
+  })
+  async getAiJobDetails(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<AiJobBasicResponseDto> {
+    return this.aiJobsService.getAiJobDetails(id);
+  }
+
+  @Get('by-monitored-code/:code')
+  @ApiOperation({ summary: 'Get AI job definitions by monitored video code' })
+  @ApiParam({ name: 'code', description: 'Monitored video code', type: String })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'List of AI job definitions for the code.',
+    type: [AiJobBasicResponseDto],
+  })
+  async getAiJobsByMonitoredVideoCode(
+    @Param('code') code: string,
+  ): Promise<AiJobBasicResponseDto[]> {
+    return this.aiJobsService.getAiJobsByMonitoredVideoCode(code);
+  }
+
+  @Patch(':id/definition')
+  @ApiOperation({
+    summary:
+      'Partially update an AI job definition (e.g., threshold, model, useGpu)',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'UUID of the AiJob definition to update',
+    type: String,
+  })
+  @ApiBody({ type: UpdateAiJobDto })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'AI job definition updated successfully.',
+    type: AiJobBasicResponseDto,
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid input.',
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'AI job not found.',
+  })
+  async patchAiJobDefinition(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(ValidationPipe) updateDto: UpdateAiJobDto,
+  ): Promise<AiJobBasicResponseDto> {
+    // TODO: Service method `updateJobThreshold` might need renaming to `updateAiJobDefinition` if it handles more than just threshold.
+    return this.aiJobsService.updateJobThreshold(id, updateDto);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Delete an AI job definition (and its runs if cascaded)',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'UUID of the AiJob definition to delete',
+    type: String,
+  })
+  @ApiResponse({
+    status: HttpStatus.NO_CONTENT,
+    description: 'AI job definition deleted successfully',
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'AI job not found.',
+  })
+  async deleteAiJob(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    await this.aiJobsService.deleteAiJob(id);
+  }
+
+  @Get(':jobId/runs')
+  @ApiOperation({ summary: 'Get all runs for a specific AI job' })
+  @ApiParam({
+    name: 'jobId',
+    description: 'UUID of the parent AiJob',
+    type: String,
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'List of all runs for the job.',
+    type: GetAiJobRunsResponseDto,
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Parent AiJob not found.',
+  })
+  async getAllRunsForJob(
+    @Param('jobId', ParseUUIDPipe) jobId: string,
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    queryDto: GetAiJobsQueryDto,
+  ): Promise<GetAiJobRunsResponseDto> {
+    return this.aiJobsService.getAllRunsForJob(jobId, queryDto);
+  }
+
+  @Get(':jobId/runs/:runId')
+  @ApiOperation({
+    summary: 'Get a specific AI job run by its ID and parent job ID',
+  })
+  @ApiParam({
+    name: 'jobId',
+    description: 'UUID of the parent AiJob',
+    type: String,
+  })
+  @ApiParam({
+    name: 'runId',
+    description: 'UUID of the AiJobsRun',
+    type: String,
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'AI job run details retrieved successfully.',
+    type: AiJobsRunBasicResponseDto,
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'AI Job or Job Run not found.',
+  })
+  async getSpecificAiJobRun(
+    @Param('jobId', ParseUUIDPipe) jobId: string,
+    @Param('runId', ParseUUIDPipe) runId: string,
+  ): Promise<AiJobsRunBasicResponseDto> {
+    return this.aiJobsService.getSpecificAiJobRun(jobId, runId);
+  }
+
+  @Get('stats/videos-to-compare/:shortcode')
+  @ApiOperation({
+    summary:
+      'Get statistics of videos to compare against a monitored video shortcode',
+  })
+  @ApiParam({
+    name: 'shortcode',
+    description: 'The shortcode of the monitored video',
+    type: String,
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Statistics retrieved successfully.',
+  })
+  async getVideosToCompareStatsByMonitoredVideo(
     @Param('shortcode') shortcode: string,
   ): Promise<{
     published_at: Date;
-    total: number;
-    downloaded: number;
-    extracted: number;
+    total_watched_after: number;
+    downloaded_after: number;
+    extracted_after: number;
   }> {
-    return await this.aiJobsService.getVideosToCompareStatsByShortcode(
+    return await this.aiJobsService.getVideosToCompareStatsByMonitoredVideo(
       shortcode,
     );
   }
 
-  @Get('monitored-videos-by-usernames-or-codes')
-  @ApiOperation({ summary: 'Get video codes by usernames or codes' })
-  @ApiResponse({
-    status: 200,
-    description: 'Handles with video counts retrieved successfully.',
+  @Get('stats/monitored-content-groups')
+  @ApiOperation({
+    summary: 'Get monitored content video codes, grouped by username',
   })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async getMonitoredVideosByUsernamesOrCodes(
-    @Query('offset') offset: string,
-    @Query('limit') limit: string,
-    @Query('search') search?: string,
-  ): Promise<{
-    data: {
-      username: string;
-      video_codes: {
-        code: string;
-        is_extracted: boolean;
-      }[];
-    }[];
-    total: number;
-  }> {
-    const parsedOffset = parseInt(offset, 10) || 0;
-    const parsedLimit = parseInt(limit, 10) || 500;
-    return await this.aiJobsService.getMonitoredVideosByUsernamesOrCodes(
-      parsedOffset,
-      parsedLimit,
-      search,
-    );
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Grouped monitored content retrieved successfully.',
+    type: GetMonitoredVideosResponseDto,
+  })
+  async getMonitoredContentGroupedByUser(
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    queryDto: GetAiJobsQueryDto,
+  ): Promise<GetMonitoredVideosResponseDto> {
+    return await this.aiJobsService.getMonitoredContentGroupedByUser(queryDto);
   }
 
-  @Get('all-thresholds')
-  @ApiOperation({ summary: 'Get all jobs thresholds' })
+  @Get('job/:jobId/threshold')
+  @ApiOperation({ summary: 'Get the threshold for a specific AI job' })
+  @ApiParam({ name: 'jobId', description: 'UUID of the AiJob', type: String })
   @ApiResponse({
-    status: 200,
-    description: 'All jobs thresholds retrieved successfully',
+    status: HttpStatus.OK,
+    description: 'Threshold retrieved successfully.',
+    type: Number,
   })
-  async getAllThresholds(): Promise<Record<string, number>> {
-    return await this.aiJobsService.getAllThresholds();
-  }
-
-  @Get('threshold/:id')
-  @ApiOperation({ summary: 'Get the threshold for an AI job' })
   @ApiResponse({
-    status: 200,
-    description: 'Threshold retrieved successfully',
+    status: HttpStatus.NOT_FOUND,
+    description: 'AI Job not found.',
   })
-  async getThreshold(@Param('id') id: string): Promise<number> {
-    return await this.aiJobsService.getThreshold(id);
-  }
-
-  @Put(':id/update-threshold')
-  @ApiOperation({ summary: 'Update the threshold for an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'Threshold updated successfully',
-  })
-  async updateThreshold(
-    @Param('id') id: string,
-    @Body('threshold') threshold: number,
-  ): Promise<boolean> {
-    return await this.aiJobsService.updateThreshold(id, threshold);
-  }
-
-  @Get('estimated-cost')
-  @ApiOperation({ summary: 'Get estimated cost for all AI jobs' })
-  @ApiResponse({
-    status: 200,
-    description: 'Estimated cost retrieved successfully',
-  })
-  async getEstimatedCostByComparisons(
-    @Query('comparisons') comparisons: number,
+  async getJobThresholdValue(
+    @Param('jobId', ParseUUIDPipe) jobId: string,
   ): Promise<number> {
-    return await this.aiJobsService.getEstimatedCostByComparisons(comparisons);
+    return await this.aiJobsService.getJobThresholdValue(jobId);
   }
 
-  @Get(':id/estimated-cost')
-  @ApiOperation({ summary: 'Get estimated cost for an AI job' })
+  @Get('thresholds/all-active')
+  @ApiOperation({ summary: 'Get thresholds for all active AI jobs' })
   @ApiResponse({
-    status: 200,
-    description: 'Estimated cost retrieved successfully',
+    status: HttpStatus.OK,
+    description: 'All active jobs thresholds retrieved successfully.',
+    type: Object,
   })
-  async getJobEstimatedCost(@Param('id') id: string): Promise<number> {
-    return await this.aiJobsService.getJobEstimatedCost(id);
+  async getAllActiveJobsThresholds(): Promise<Record<string, number>> {
+    return await this.aiJobsService.getAllActiveJobsThresholds();
   }
 
-  @Get(':runId/estimated-cost')
-  @ApiOperation({ summary: 'Get estimated cost for an AI job run' })
-  @ApiResponse({
-    status: 200,
-    description: 'Estimated cost retrieved successfully',
+  @Get('costs/estimate-by-comparisons')
+  @ApiOperation({
+    summary: 'Get estimated cost based on number of comparisons',
   })
-  async getJobRunEstimatedCost(@Param('id') id: string): Promise<number> {
-    return await this.aiJobsService.getJobRunEstimatedCost(id);
-  }
-
-  @Get()
-  @ApiOperation({ summary: 'Get all AI jobs' })
+  @ApiQuery({ name: 'comparisons', type: Number, required: true })
   @ApiResponse({
-    status: 200,
-    description: 'All AI jobs retrieved successfully.',
+    status: HttpStatus.OK,
+    description: 'Estimated cost retrieved successfully.',
+    type: Number,
   })
-  async getAiJobs(
-    @Query('offset', ParseIntPipe) offset: number,
-    @Query('limit', ParseIntPipe) limit: number,
-    @Query('search') search?: string,
-  ): Promise<{ data: AiJobs; total: number }> {
-    return await this.aiJobsService.getAiJobs(offset, limit, search);
-  }
-
-  @Get(':id')
-  @ApiOperation({ summary: 'Get an AI job by ID' })
-  @ApiResponse({
-    status: 200,
-    description: 'AI job retrieved successfully',
-  })
-  @ApiResponse({ status: 404, description: 'AI job not found' })
-  async getAiJob(@Param('id') id: string): Promise<AiJob> {
-    return await this.aiJobsService.getAiJob(id);
-  }
-
-  @Get('code/:code')
-  @ApiOperation({ summary: 'Get an AI jobs by monitored video code' })
-  @ApiResponse({
-    status: 200,
-    description: 'AI job retrieved successfully',
-  })
-  async getAiJobsByCode(@Param('code') code: string): Promise<AiJob[]> {
-    return await this.aiJobsService.getAiJobsByCode(code);
-  }
-
-  @Put(':id')
-  @ApiOperation({ summary: 'Update an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'AI job updated successfully',
-  })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async updateAiJob(
-    @Param('id') id: string,
-    @Body() jobData: AiJob,
-  ): Promise<AiJob> {
-    jobData.id = id;
-    return await this.aiJobsService.putAiJob(jobData);
-  }
-
-  @Patch(':id')
-  @ApiOperation({ summary: 'Patch an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'AI job patched successfully',
-  })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async patchAiJob(
-    @Param('id') id: string,
-    @Body() jobData: Partial<AiJob>,
-  ): Promise<AiJob> {
-    return await this.aiJobsService.patchAiJob(id, jobData);
-  }
-
-  @Delete(':id')
-  @ApiOperation({ summary: 'Delete an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'AI job deleted successfully',
-  })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async deleteAiJob(@Param('id') id: string): Promise<{ message: string }> {
-    await this.aiJobsService.deleteAiJob(id);
-    return { message: `Job with ID ${id} has been deleted` };
-  }
-
-  @Post(':monitoredVideo/:model/:gpu/start-job')
-  @ApiOperation({ summary: 'Start an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'AI job started successfully',
-  })
-  async startJob(
-    @Param('monitoredVideo') monitoredVideo: string,
-    @Param('model') model: string,
-    @Param('useGpu') useGpu: number,
-  ): Promise<{
-    aiJob: AiJob;
-    aiJobRun: AiJobRun;
-  }> {
-    return await this.aiJobsService.startJob(
-      monitoredVideo,
-      model,
-      Boolean(useGpu),
+  async calculateEstimatedCostByComparisons(
+    @Query('comparisons', ParseIntPipe) comparisons: number,
+  ): Promise<number> {
+    return await this.aiJobsService.calculateEstimatedCostByComparisons(
+      comparisons,
     );
   }
 
-  @Post(':id/run-job')
-  @ApiOperation({ summary: 'Run an AI job by ID' })
-  @ApiResponse({
-    status: 200,
-    description: 'AI job run retrieved successfully',
+  @Get('job/:jobId/aggregated-cost')
+  @ApiOperation({
+    summary:
+      'Get total aggregated estimated cost for an AI job (sum of its runs)',
   })
-  async runJobById(@Param('id') id: string): Promise<AiJobRun> {
-    return await this.aiJobsService.runJob(id);
+  @ApiParam({ name: 'jobId', description: 'UUID of the AiJob', type: String })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Aggregated estimated cost retrieved successfully.',
+    type: Number,
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'AI Job not found.',
+  })
+  async getAggregatedEstimatedCostForJob(
+    @Param('jobId', ParseUUIDPipe) jobId: string,
+  ): Promise<number> {
+    return await this.aiJobsService.getAggregatedEstimatedCostForJob(jobId);
   }
 
-  @Get(':id/username')
+  @Get('run/:runId/estimated-cost')
+  @ApiOperation({ summary: 'Get estimated cost for a specific AI job run' })
+  @ApiParam({
+    name: 'runId',
+    description: 'UUID of the AiJobsRun',
+    type: String,
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Estimated cost for the run retrieved successfully.',
+    type: Number,
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'AI Job Run not found.',
+  })
+  async getSpecificJobRunEstimatedCost(
+    @Param('runId', ParseUUIDPipe) runId: string,
+  ): Promise<number> {
+    return await this.aiJobsService.getSpecificJobRunEstimatedCost(runId);
+  }
+
+  @Get('job/:jobId/monitored-username')
   @ApiOperation({ summary: 'Get monitored content username for an AI job' })
+  @ApiParam({ name: 'jobId', description: 'UUID of the AiJob', type: String })
   @ApiResponse({
-    status: 200,
-    description: 'Monitored content username retrieved successfully',
+    status: HttpStatus.OK,
+    description: 'Monitored content username retrieved successfully.',
+    type: String,
   })
-  async getMonitoredContentUsername(@Param('id') id: string): Promise<string> {
-    return await this.aiJobsService.getMonitoredContentUsername(id);
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'AI Job or related content not found.',
+  })
+  async getUsernameOfMonitoredVideoForJob(
+    @Param('jobId', ParseUUIDPipe) jobId: string,
+  ): Promise<string> {
+    return await this.aiJobsService.getUsernameOfMonitoredVideoForJob(jobId);
   }
 
-  @Get(':id/published-date')
-  @ApiOperation({ summary: 'Get published date for an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'Published date retrieved successfully',
+  @Get('job/:jobId/definition-published-date')
+  @ApiOperation({
+    summary:
+      'Get the original published date of the monitored video for an AI job definition',
   })
-  @ApiResponse({ status: 400, description: 'Invalid input.' })
-  async getPublishedDate(@Param('id') id: string): Promise<Date> {
-    return await this.aiJobsService.getPublishedDate(id);
+  @ApiParam({ name: 'jobId', description: 'UUID of the AiJob', type: String })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Published date retrieved successfully.',
+    type: Date,
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'AI Job not found.',
+  })
+  async getJobDefinitionPublishedDate(
+    @Param('jobId', ParseUUIDPipe) jobId: string,
+  ): Promise<Date> {
+    return await this.aiJobsService.getJobDefinitionPublishedDate(jobId);
   }
 
-  @Get(':id/new-contents')
-  @ApiOperation({ summary: 'Get new contents for an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'New contents retrieved successfully',
+  @Get('job/:jobId/new-content-stats')
+  @ApiOperation({
+    summary:
+      "Get statistics of new content relative to an AI job's monitored video publish date",
   })
-  async getNewContents(
-    @Param('id') id: string,
+  @ApiParam({ name: 'jobId', description: 'UUID of the AiJob', type: String })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'New content statistics retrieved successfully.',
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'AI Job not found.',
+  })
+  async getNewContentStatsRelativeToJobDate(
+    @Param('jobId', ParseUUIDPipe) jobId: string,
   ): Promise<{ total: number; downloaded: number; extracted: number }> {
-    return await this.aiJobsService.getNewContents(id);
-  }
-
-  @Get(':id/runs')
-  @ApiOperation({ summary: 'Get all runs for an AI job' })
-  @ApiResponse({
-    status: 200,
-    description: 'All runs retrieved successfully',
-  })
-  async getAiJobRuns(@Param('id') id: string): Promise<AiJobRun[]> {
-    return await this.aiJobsService.getAiJobRuns(id);
-  }
-
-  @Get(':id/:runId')
-  @ApiOperation({ summary: 'Get an AI job run by ID' })
-  @ApiResponse({
-    status: 200,
-    description: 'AI job run retrieved successfully',
-  })
-  async getAiJobRunById(
-    @Param('id') id: string,
-    @Param('runId') runId: string,
-  ): Promise<AiJobRun> {
-    return await this.aiJobsService.getAiJobRunById(id, runId);
+    return await this.aiJobsService.getNewContentStatsRelativeToJobDate(jobId);
   }
 }
