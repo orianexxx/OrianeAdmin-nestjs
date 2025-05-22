@@ -27,7 +27,7 @@ export class AiError {
   watchedVideo: string;
 
   @Column({ name: 'error_message', type: 'text', nullable: false })
-  error_message: string;
+  errorMessage: string;
 
   @Column({ name: 'job_run_id', type: 'uuid', nullable: true })
   jobRunId: string;

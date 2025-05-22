@@ -136,3 +136,35 @@ export class RunJobResultDto {
   @ApiProperty()
   finalRunState: string;
 }
+
+export class MonitoredVideoCodeDetailsDto {
+  @ApiProperty()
+  @IsString()
+  code: string;
+
+  @ApiProperty()
+  @IsBoolean()
+  is_extracted: boolean; // Matches the field selected in the service
+}
+
+export class MonitoredVideoGroupDto {
+  @ApiProperty()
+  @IsString()
+  username: string;
+
+  @ApiProperty({ type: () => [MonitoredVideoCodeDetailsDto] })
+  @ValidateNested({ each: true })
+  @Type(() => MonitoredVideoCodeDetailsDto)
+  video_codes: MonitoredVideoCodeDetailsDto[];
+}
+
+export class GetMonitoredVideosResponseDto {
+  @ApiProperty({ type: () => [MonitoredVideoGroupDto] })
+  @ValidateNested({ each: true })
+  @Type(() => MonitoredVideoGroupDto)
+  data: MonitoredVideoGroupDto[];
+
+  @ApiProperty()
+  @IsInt()
+  total: number;
+}

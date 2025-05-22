@@ -1,28 +1,28 @@
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { Entity, PrimaryColumn, Column } from 'typeorm';
 
 @Entity('global_events')
-export class GlobalEvents {
-  @PrimaryGeneratedColumn('increment')
-  id: string;
+export class GlobalEvent {
+  @PrimaryColumn({ type: 'bigint' })
+  id: number;
 
   @Column({
     name: 'last_profile_collector_at',
     type: 'timestamp with time zone',
-    nullable: false,
+    nullable: true,
   })
-  lastProfileCollectorAt: Date;
+  lastProfileCollectorAt: Date | null;
 
   @Column({
     name: 'last_acquisition_at',
     type: 'timestamp with time zone',
-    nullable: false,
+    nullable: true,
   })
-  last_acquisition_at: Date;
+  lastAcquisitionAt: Date | null;
 
   @Column({
     name: 'last_extraction_at',
     type: 'timestamp with time zone',
-    nullable: false,
+    nullable: true,
   })
-  lastExtractionAt: Date;
+  lastExtractionAt: Date | null;
 }

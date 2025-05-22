@@ -1,3 +1,4 @@
+// src/ai-results/ai-results.controller.ts
 import {
   Controller,
   Get,
@@ -7,11 +8,21 @@ import {
   Param,
   Body,
   Query,
-  ParseIntPipe,
+  ParseUUIDPipe, // For validating UUIDs in path parameters
+  ValidationPipe, // For validating DTOs
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { AiResultsService } from './ai-results.service';
-import type { AiResult, AiResultPost, AiResults } from './ai-results.interface';
+import { AiResult } from '../../../entities/ai-results.entity'; // Import TypeORM entity
+import {
+  GetAiResultsQueryDto,
+  GetAiMatchesCountQueryDto,
+  CreateAiResultDto,
+  UpdateAiResultDto,
+  PaginatedAiResultsResponseDto,
+} from './dto/ai-results.dto';
 
 @ApiTags('AI Results')
 @Controller('ai-results')
@@ -19,14 +30,26 @@ export class AiResultsController {
   constructor(private readonly aiResultsService: AiResultsService) {}
 
   @Get('all')
+  @ApiOperation({
+    summary: 'Get all AI results with pagination, sorting, and search',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Paginated list of AI results.',
+    type: PaginatedAiResultsResponseDto,
+  })
   async getAiResults(
-    @Query('offset', ParseIntPipe)
-    offset: number,
-    @Query('limit', ParseIntPipe) limit: number,
-    @Query('order') order?: 'asc' | 'desc' | null,
-    @Query('sort_by') sortBy?: string | null,
-    @Query('search') search?: string | null,
-  ): Promise<{ data: AiResults; total: number }> {
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    queryDto: GetAiResultsQueryDto,
+  ): Promise<PaginatedAiResultsResponseDto> {
+    // Destructure with defaults for service call if service doesn't handle DTO directly
+    const { offset, limit, order, sortBy, search } = queryDto;
     return this.aiResultsService.getAiResults(
       offset,
       limit,
@@ -37,14 +60,26 @@ export class AiResultsController {
   }
 
   @Get('matches')
+  @ApiOperation({
+    summary:
+      'Get AI matches (subset of results) with pagination, sorting, and search',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Paginated list of AI matches.',
+    type: PaginatedAiResultsResponseDto,
+  })
   async getAiMatches(
-    @Query('offset', ParseIntPipe)
-    offset: number,
-    @Query('limit', ParseIntPipe) limit: number,
-    @Query('order') order?: 'asc' | 'desc' | null,
-    @Query('sort_by') sortBy?: string | null,
-    @Query('search') search?: string | null,
-  ): Promise<{ data: AiResults; total: number }> {
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    queryDto: GetAiResultsQueryDto,
+  ): Promise<PaginatedAiResultsResponseDto> {
+    const { offset, limit, order, sortBy, search } = queryDto;
     return this.aiResultsService.getAiMatches(
       offset,
       limit,
@@ -54,43 +89,113 @@ export class AiResultsController {
     );
   }
 
-  @Get('matches/number/:jobId')
-  async getAiMatchesByJobId(
-    @Param('jobId') jobId: string,
-    @Query('threshold') threshold: number = 0.5,
+  @Get('matches/count/:jobId') // Changed from 'number' to 'count' for clarity
+  @ApiOperation({
+    summary:
+      'Get the count of AI matches for a specific job ID above a threshold',
+  })
+  @ApiParam({
+    name: 'jobId',
+    type: 'string',
+    format: 'uuid',
+    description: 'Job ID',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Number of matches.',
+    type: Number,
+    schema: { example: { matches: 10 } },
+  })
+  async getAiMatchesCountByJobId(
+    @Param('jobId', ParseUUIDPipe) jobId: string,
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    queryDto: GetAiMatchesCountQueryDto,
   ): Promise<{ matches: number }> {
-    return this.aiResultsService.getAiMatchesByJobId(jobId, threshold);
+    return this.aiResultsService.getAiMatchesCountByJobId(
+      jobId,
+      queryDto.threshold ?? 0.5,
+    );
   }
 
-  @Post('matches/mistake/:id')
-  async postAiMatchesMistake(
-    @Param('id') id: string,
-  ): Promise<{ message: string; success: boolean }> {
-    return this.aiResultsService.postAiMatchesMistake(id);
-  }
+  // Removed postAiMatchesMistake endpoint as per previous discussion
 
   @Get(':id')
-  async getAiResult(@Param('id') id: string): Promise<AiResult> {
-    return this.aiResultsService.getAiResult(id);
+  @ApiOperation({ summary: 'Get a specific AI result by its ID' })
+  @ApiParam({
+    name: 'id',
+    type: 'string',
+    format: 'uuid',
+    description: 'AI Result ID',
+  })
+  @ApiResponse({ status: 200, description: 'The AI result.', type: AiResult })
+  @ApiResponse({ status: 404, description: 'AI Result not found.' })
+  async getAiResultById(
+    // Renamed method for clarity
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<AiResult> {
+    return this.aiResultsService.getAiResultById(id);
   }
 
   @Post()
-  async createAiResult(@Body() jobData: AiResultPost): Promise<AiResult> {
-    return this.aiResultsService.postAiResult(jobData);
+  @ApiOperation({ summary: 'Create a new AI result' })
+  @ApiResponse({
+    status: 201,
+    description: 'AI result created successfully.',
+    type: AiResult,
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input data.' })
+  async createAiResult(
+    @Body(ValidationPipe) createAiResultDto: CreateAiResultDto,
+  ): Promise<AiResult> {
+    return this.aiResultsService.createAiResult(createAiResultDto);
   }
 
   @Put(':id')
+  @ApiOperation({ summary: 'Update an existing AI result' })
+  @ApiParam({
+    name: 'id',
+    type: 'string',
+    format: 'uuid',
+    description: 'AI Result ID to update',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'AI result updated successfully.',
+    type: AiResult,
+  })
+  @ApiResponse({ status: 404, description: 'AI Result not found.' })
+  @ApiResponse({ status: 400, description: 'Invalid input data.' })
   async updateAiResult(
-    @Param('id') id: string,
-    @Body() jobData: AiResult,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(ValidationPipe) updateAiResultDto: UpdateAiResultDto,
   ): Promise<AiResult> {
-    jobData.id = id;
-    return this.aiResultsService.putAiResult(jobData);
+    // The old controller code `jobData.id = id;` is not needed if the DTO doesn't include 'id'
+    // or if the service method `updateAiResult` takes `id` as a separate parameter.
+    // Our refactored service takes `id` and the payload.
+    return this.aiResultsService.updateAiResult(id, updateAiResultDto);
   }
 
   @Delete(':id')
-  async deleteAiResult(@Param('id') id: string): Promise<{ message: string }> {
+  @HttpCode(HttpStatus.NO_CONTENT) // Standard for successful DELETE with no body
+  @ApiOperation({ summary: 'Delete an AI result by its ID' })
+  @ApiParam({
+    name: 'id',
+    type: 'string',
+    format: 'uuid',
+    description: 'AI Result ID to delete',
+  })
+  @ApiResponse({ status: 204, description: 'AI result deleted successfully.' })
+  @ApiResponse({ status: 404, description: 'AI Result not found.' })
+  async deleteAiResult(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    // Return void for 204 No Content
     await this.aiResultsService.deleteAiResult(id);
-    return { message: `Result with ID ${id} has been deleted` };
+    // Original controller returned: { message: `Result with ID ${id} has been deleted` };
+    // For 204, no message body is typically sent. If you want a message, use HttpCode 200.
   }
 }

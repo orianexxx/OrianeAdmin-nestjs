@@ -1,9 +1,11 @@
-import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
+// src/hiker-api-client/hiker-api-client.service.ts (Adjust path as necessary)
+import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
-import { AxiosError } from 'axios';
+import { AxiosError, AxiosRequestConfig } from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 
+// Existing interface, keep as is
 export interface HikerUserProfile {
   user: {
     public_email: any;
@@ -12,7 +14,7 @@ export interface HikerUserProfile {
     full_name: string;
     is_private: boolean;
     profile_pic_url: string;
-    profile_pic_url_hd: string;
+    profile_pic_url_hd: string; // Assuming this was intended to be in the original interface
     is_verified: boolean;
     media_count: number;
     follower_count: number;
@@ -31,6 +33,7 @@ export interface HikerUserProfile {
 export class HikerApiClientService {
   private readonly baseUrl: string;
   private readonly apiKey: string;
+  private readonly logger = new Logger(HikerApiClientService.name); // Added logger
 
   constructor(
     private readonly httpService: HttpService,
@@ -38,356 +41,393 @@ export class HikerApiClientService {
   ) {
     this.baseUrl = this.configService.get<string>('HIKER_API_URL');
     this.apiKey = this.configService.get<string>('HIKER_API_KEY');
+
+    if (!this.baseUrl || !this.apiKey) {
+      this.logger.error('HIKER_API_URL or HIKER_API_KEY is not configured!');
+      // Consider throwing an error if these are critical for service operation
+    }
   }
 
+  // Centralized error handler - kept as is from your original, but ensures it's used
   private async handleApiError(
     error: AxiosError,
     operation: string,
   ): Promise<never> {
-    console.error(`Error during ${operation}:`, error.message);
-    throw new HttpException(
-      `Hiker API Error: ${operation} failed`,
-      HttpStatus.BAD_GATEWAY,
+    // 'never' indicates this function will always throw an error
+    this.logger.error(
+      `Error during Hiker API operation "${operation}": ${error.message}`,
+      error.response?.data || error.stack,
     );
-  }
 
-  async getUserByUsername(username: string) {
-    try {
-      const params: Record<string, string> = { username: username };
-      const response = await this.httpService.axiosRef.get(
-        `${this.baseUrl}/v2/user/by/username`,
-        {
-          params,
-          headers: { 'x-access-key': this.apiKey },
-        },
-      );
-      return response.data;
-    } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getUserByUsername');
-    }
-  }
+    let statusCode = HttpStatus.BAD_GATEWAY; // Default for upstream errors
+    let message = `Hiker API Error: Operation "${operation}" failed.`;
 
-  async getUserClips(userId: string, pageId?: string) {
-    try {
-      const params: Record<string, string> = { user_id: userId };
-      if (pageId) {
-        params.page_id = pageId;
+    if (error.response) {
+      message += ` Status: ${error.response.status}. Response: ${JSON.stringify(error.response.data)}`;
+      // Optionally map specific upstream errors to different NestJS HttpExceptions
+      if (error.response.status === HttpStatus.NOT_FOUND) {
+        statusCode = HttpStatus.NOT_FOUND;
+      } else if (
+        error.response.status === HttpStatus.UNAUTHORIZED ||
+        error.response.status === HttpStatus.FORBIDDEN
+      ) {
+        statusCode = HttpStatus.UNAUTHORIZED; // Or FORBIDDEN
       }
-      const response = await this.httpService.axiosRef.get(
-        `${this.baseUrl}/v2/user/clips`,
-        {
-          params,
-          headers: { 'x-access-key': this.apiKey },
-        },
-      );
-      return response.data;
-    } catch (error) {
-      await this.handleApiError(error, 'getUserClips');
+      // Add other status code mappings as needed
     }
+
+    throw new HttpException(message, statusCode);
   }
 
-  async getUserMedias(userId: string, pageId?: string) {
-    try {
-      const params: Record<string, string> = { user_id: userId };
-      if (pageId) {
-        params.page_id = pageId;
-      }
-      const response = await this.httpService.axiosRef.get(
-        `${this.baseUrl}/v2/user/medias`,
-        {
-          params,
-          headers: { 'x-access-key': this.apiKey },
-        },
-      );
-      return response.data;
-    } catch (error) {
-      await this.handleApiError(error, 'getUserMedias');
-    }
+  // Helper to build common request config
+  private getRequestConfig(params?: Record<string, any>): AxiosRequestConfig {
+    return {
+      params,
+      headers: { 'x-access-key': this.apiKey },
+    };
   }
 
-  async getUserStories(username: string) {
-    try {
-      const response = await this.httpService.axiosRef.get(
-        `${this.baseUrl}/v2/user/stories/by/username`,
-        {
-          params: { username },
-          headers: { 'x-access-key': this.apiKey },
-        },
-      );
-      return response.data;
-    } catch (error) {
-      await this.handleApiError(error, 'getUserStories');
-    }
-  }
-
-  async getUserHighlights(userId: string) {
-    try {
-      const response = await this.httpService.axiosRef.get(
-        `${this.baseUrl}/v2/user/highlights`,
-        {
-          params: { user_id: userId },
-          headers: { 'x-access-key': this.apiKey },
-        },
-      );
-      return response.data;
-    } catch (error) {
-      await this.handleApiError(error, 'getUserHighlights');
-    }
-  }
-
-  async getUserFollowers(userId: string, amount?: number) {
-    try {
-      const response = await this.httpService.axiosRef.get(
-        `${this.baseUrl}/v2/user/followers`,
-        {
-          params: { user_id: userId, amount },
-          headers: { 'x-access-key': this.apiKey },
-        },
-      );
-      return response.data;
-    } catch (error) {
-      await this.handleApiError(error, 'getUserFollowers');
-    }
-  }
-
-  async getUserFollowing(userId: string, amount?: number) {
-    try {
-      const response = await this.httpService.axiosRef.get(
-        `${this.baseUrl}/v2/user/following`,
-        {
-          params: { user_id: userId, amount },
-          headers: { 'x-access-key': this.apiKey },
-        },
-      );
-      return response.data;
-    } catch (error) {
-      await this.handleApiError(error, 'getUserFollowing');
-    }
-  }
-  async getMediaById(id: string) {
+  async getUserByUsername(username: string): Promise<HikerUserProfile> {
+    // Using your defined interface
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/media/info/by/id`, {
-          params: { id: id },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get<HikerUserProfile>( // Specify expected response type
+          `${this.baseUrl}/v2/user/by/username`,
+          this.getRequestConfig({ username }),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getMediaById');
+      // The 'as AxiosError' cast is important if the caught error might not be an AxiosError
+      // but in HttpService context, it usually is for network/HTTP issues.
+      return this.handleApiError(error as AxiosError, 'getUserByUsername');
     }
   }
 
-  async getMediaInfoByUrl(url: string) {
+  async getUserClips(userId: string, pageId?: string): Promise<any> {
+    const params: Record<string, string> = { user_id: userId };
+    if (pageId) {
+      params.page_id = pageId;
+    }
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/media/info/by/url`, {
-          params: { url: url },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/user/clips`,
+          this.getRequestConfig(params),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getMediaInfoByUrl');
+      return this.handleApiError(error as AxiosError, 'getUserClips');
     }
   }
 
-  async getMediaComments(mediaId: string, pageId?: string) {
-    try {
-      const params: Record<string, string> = { id: mediaId };
-      if (pageId) {
-        params.page_id = pageId;
-      }
-      const response = await this.httpService.axiosRef.get(
-        `${this.baseUrl}/v2/media/comments`,
-        {
-          params,
-          headers: { 'x-access-key': this.apiKey },
-        },
-      );
-      return response.data;
-    } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getMediaComments');
+  async getUserMedias(userId: string, pageId?: string): Promise<any> {
+    const params: Record<string, string> = { user_id: userId };
+    if (pageId) {
+      params.page_id = pageId;
     }
-  }
-
-  async getMediaLikers(mediaId: string) {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/media/likers`, {
-          params: { id: mediaId },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/user/medias`,
+          this.getRequestConfig(params),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getMediaLikers');
+      return this.handleApiError(error as AxiosError, 'getUserMedias');
     }
   }
 
-  async getMediaTemplate(mediaId: string) {
+  async getUserStories(username: string): Promise<any> {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/media/template`, {
-          params: { media_id: mediaId },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/user/stories/by/username`,
+          this.getRequestConfig({ username }),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getMediaTemplate');
+      return this.handleApiError(error as AxiosError, 'getUserStories');
     }
   }
 
-  async getStoryById(storyId: string) {
+  async getUserHighlights(userId: string): Promise<any> {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/story/by/id`, {
-          params: { story_id: storyId },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/user/highlights`,
+          this.getRequestConfig({ user_id: userId }),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getStoryById');
+      return this.handleApiError(error as AxiosError, 'getUserHighlights');
     }
   }
 
-  async getStoryByUrl(storyUrl: string) {
+  async getUserFollowers(userId: string, amount?: number): Promise<any> {
+    const params: Record<string, any> = { user_id: userId };
+    if (amount !== undefined) params.amount = amount;
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/story/by/url`, {
-          params: { story_url: storyUrl },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/user/followers`,
+          this.getRequestConfig(params),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getStoryByUrl');
+      return this.handleApiError(error as AxiosError, 'getUserFollowers');
     }
   }
 
-  async getTrackByCanonicalId(canonicalId: string) {
+  async getUserFollowing(userId: string, amount?: number): Promise<any> {
+    const params: Record<string, any> = { user_id: userId };
+    if (amount !== undefined) params.amount = amount;
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/track/by/canonical/id`, {
-          params: { canonical_id: canonicalId },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/user/following`,
+          this.getRequestConfig(params),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getTrackByCanonicalId');
+      return this.handleApiError(error as AxiosError, 'getUserFollowing');
     }
   }
 
-  async getTrackById(trackId: string) {
+  async getMediaById(id: string): Promise<any> {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/track/by/id`, {
-          params: { track_id: trackId },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/media/info/by/id`,
+          this.getRequestConfig({ id }),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getTrackById');
+      return this.handleApiError(error as AxiosError, 'getMediaById');
     }
   }
 
-  async getTrackStreamById(trackId: string) {
+  async getMediaInfoByUrl(url: string): Promise<any> {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/track/stream/by/id`, {
-          params: { track_id: trackId },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/media/info/by/url`,
+          this.getRequestConfig({ url }),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getTrackStreamById');
+      return this.handleApiError(error as AxiosError, 'getMediaInfoByUrl');
     }
   }
 
-  async searchInstagramHandles(query: string) {
-    try {
-      const response = await this.httpService.axiosRef.get(
-        `${this.baseUrl}/v1/search/users`,
-        { params: { query }, headers: { 'x-access-key': this.apiKey } },
-      );
-      return response.data;
-    } catch (error) {
-      await this.handleApiError(error, 'searchInstagramHandles');
+  async getMediaComments(mediaId: string, pageId?: string): Promise<any> {
+    const params: Record<string, string> = { id: mediaId };
+    if (pageId) {
+      params.page_id = pageId;
     }
-  }
-
-  async getHashtagByName(name: string) {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/hashtag/by/name`, {
-          params: { name },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/media/comments`,
+          this.getRequestConfig(params),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getHashtagByName');
+      return this.handleApiError(error as AxiosError, 'getMediaComments');
     }
   }
 
-  async getHashtagTopMedias(hashtagId: string) {
+  async getMediaLikers(mediaId: string): Promise<any> {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/hashtag/medias/top`, {
-          params: { hashtag_id: hashtagId },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/media/likers`,
+          this.getRequestConfig({ id: mediaId }),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getHashtagTopMedias');
+      return this.handleApiError(error as AxiosError, 'getMediaLikers');
     }
   }
 
-  async getHashtagRecentMedias(hashtagId: string) {
+  async getMediaTemplate(mediaId: string): Promise<any> {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/hashtag/medias/recent`, {
-          params: { hashtag_id: hashtagId },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/media/template`,
+          this.getRequestConfig({ media_id: mediaId }),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getHashtagRecentMedias');
+      return this.handleApiError(error as AxiosError, 'getMediaTemplate');
     }
   }
 
-  async getHashtagClipsMedias(hashtagId: string) {
+  async getStoryById(storyId: string): Promise<any> {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/hashtag/medias/clips`, {
-          params: { hashtag_id: hashtagId },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/story/by/id`,
+          this.getRequestConfig({ story_id: storyId }),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getHashtagClipsMedias');
+      return this.handleApiError(error as AxiosError, 'getStoryById');
     }
   }
 
-  async getMediaInfoByCode(code: string) {
+  async getStoryByUrl(storyUrl: string): Promise<any> {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/v2/media/info/by/code`, {
-          params: { code: code },
-          headers: { 'x-access-key': this.apiKey },
-        }),
+        this.httpService.get(
+          `${this.baseUrl}/v2/story/by/url`,
+          this.getRequestConfig({ story_url: storyUrl }),
+        ),
       );
       return response.data;
     } catch (error) {
-      await this.handleApiError(error as AxiosError, 'getMediaInfoByCode');
+      return this.handleApiError(error as AxiosError, 'getStoryByUrl');
+    }
+  }
+
+  async getTrackByCanonicalId(canonicalId: string): Promise<any> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(
+          `${this.baseUrl}/v2/track/by/canonical/id`,
+          this.getRequestConfig({ canonical_id: canonicalId }),
+        ),
+      );
+      return response.data;
+    } catch (error) {
+      return this.handleApiError(error as AxiosError, 'getTrackByCanonicalId');
+    }
+  }
+
+  async getTrackById(trackId: string): Promise<any> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(
+          `${this.baseUrl}/v2/track/by/id`,
+          this.getRequestConfig({ track_id: trackId }),
+        ),
+      );
+      return response.data;
+    } catch (error) {
+      return this.handleApiError(error as AxiosError, 'getTrackById');
+    }
+  }
+
+  async getTrackStreamById(trackId: string): Promise<any> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(
+          `${this.baseUrl}/v2/track/stream/by/id`,
+          this.getRequestConfig({ track_id: trackId }),
+        ),
+      );
+      return response.data;
+    } catch (error) {
+      return this.handleApiError(error as AxiosError, 'getTrackStreamById');
+    }
+  }
+
+  async searchInstagramHandles(query: string): Promise<any> {
+    try {
+      // Original used this.httpService.axiosRef.get, switching to firstValueFrom for consistency
+      const response = await firstValueFrom(
+        this.httpService.get(
+          `${this.baseUrl}/v1/search/users`, // Note: v1 endpoint
+          this.getRequestConfig({ query }),
+        ),
+      );
+      return response.data;
+    } catch (error) {
+      // The original handleApiError didn't take AxiosError explicitly for this one, but it should be an AxiosError
+      return this.handleApiError(error as AxiosError, 'searchInstagramHandles');
+    }
+  }
+
+  async getHashtagByName(name: string): Promise<any> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(
+          `${this.baseUrl}/v2/hashtag/by/name`,
+          this.getRequestConfig({ name }),
+        ),
+      );
+      return response.data;
+    } catch (error) {
+      return this.handleApiError(error as AxiosError, 'getHashtagByName');
+    }
+  }
+
+  async getHashtagTopMedias(hashtagId: string): Promise<any> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(
+          `${this.baseUrl}/v2/hashtag/medias/top`,
+          this.getRequestConfig({ hashtag_id: hashtagId }),
+        ),
+      );
+      return response.data;
+    } catch (error) {
+      return this.handleApiError(error as AxiosError, 'getHashtagTopMedias');
+    }
+  }
+
+  async getHashtagRecentMedias(hashtagId: string): Promise<any> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(
+          `${this.baseUrl}/v2/hashtag/medias/recent`,
+          this.getRequestConfig({ hashtag_id: hashtagId }),
+        ),
+      );
+      return response.data;
+    } catch (error) {
+      return this.handleApiError(error as AxiosError, 'getHashtagRecentMedias');
+    }
+  }
+
+  async getHashtagClipsMedias(hashtagId: string): Promise<any> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(
+          `${this.baseUrl}/v2/hashtag/medias/clips`,
+          this.getRequestConfig({ hashtag_id: hashtagId }),
+        ),
+      );
+      return response.data;
+    } catch (error) {
+      return this.handleApiError(error as AxiosError, 'getHashtagClipsMedias');
+    }
+  }
+
+  async getMediaInfoByCode(code: string): Promise<any> {
+    // Matched original method name
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(
+          `${this.baseUrl}/v2/media/info/by/code`,
+          this.getRequestConfig({ code }),
+        ),
+      );
+      return response.data;
+    } catch (error) {
+      return this.handleApiError(error as AxiosError, 'getMediaInfoByCode');
     }
   }
 }
