@@ -1,4 +1,3 @@
-// src/ai-warnings/entities/ai-warning.entity.ts (or your preferred path)
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -9,9 +8,9 @@ import {
   Index,
 } from 'typeorm';
 import { AiJob } from '../entities/ai-jobs.entity';
-import { AiJobsRun } from '..//entities/ai-jobs-run.entity';
+import { AiJobsRun } from '../entities/ai-jobs-run.entity';
 
-@Entity('ai_warnings') // Table name
+@Entity('ai_warnings')
 export class AiWarning {
   @PrimaryGeneratedColumn('uuid')
   id: string;

@@ -4,8 +4,8 @@ import {
   Column,
   CreateDateColumn,
 } from 'typeorm';
-import { AiJobsRun } from './ai-jobs-run.entity'; // Importa la entidad AiJobsRun
-import { OneToMany } from 'typeorm'; // Asegúrate de importar OneToMany
+import { AiJobsRun } from './ai-jobs-run.entity';
+import { OneToMany } from 'typeorm';
 
 @Entity('ai_jobs')
 export class AiJob {
@@ -41,9 +41,6 @@ export class AiJob {
   @Column({ name: 'state', type: 'varchar', nullable: false })
   status: string;
 
-  @OneToMany(() => AiJobsRun, (run) => run.aiJob, {
-    // eager: false, // Por defecto es false (lazy loading)
-    // cascade: true // Opciones de cascada si las necesitas
-  })
-  runs: AiJobsRun[]; // Esta es la propiedad que parece estar causando el problema
+  @OneToMany(() => AiJobsRun, (run) => run.aiJob, {})
+  runs: AiJobsRun[];
 }

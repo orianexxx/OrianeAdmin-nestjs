@@ -31,23 +31,19 @@ export function applyTypeOrmFilters<T>(
           condition = `${entityAlias}.${filter.field} <= :${parameterName}`;
           break;
         case 'like':
-          // For 'like', the value in the parameter object needs the wildcards
           condition = `${entityAlias}.${filter.field} LIKE :${parameterName}`;
-          queryBuilder.setParameter(parameterName, `%${filter.value}%`); // Set parameter directly here
-          // We return early for LIKE/ILIKE to avoid setting parameter again below
+          queryBuilder.setParameter(parameterName, `%${filter.value}%`);
           queryBuilder.andWhere(condition);
-          return; // Continue to next filter
+          return;
         case 'ilike':
           condition = `${entityAlias}.${filter.field} ILIKE :${parameterName}`;
-          queryBuilder.setParameter(parameterName, `%${filter.value}%`); // Set parameter directly here
+          queryBuilder.setParameter(parameterName, `%${filter.value}%`);
           queryBuilder.andWhere(condition);
-          return; // Continue to next filter
+          return;
         default:
-          // Optional: throw an error for unsupported operators or log a warning
           console.warn(`Unsupported filter operator: ${filter.operator}`);
-          return; // Skip this filter
+          return;
       }
-      // For operators other than like/ilike, set parameter and add condition
       queryBuilder
         .andWhere(condition)
         .setParameter(parameterName, filter.value);

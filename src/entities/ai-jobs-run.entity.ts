@@ -27,10 +27,10 @@ export class AiJobsRun {
   @JoinColumn({ name: 'job_id' })
   aiJob: AiJob;
 
-  @Column({ type: 'bigint', name: 'comparisons_to_process', default: 0 }) // Coincide con comparisons_to_process (bigint)
-  comparisonsToProcess: number; // TypeORM maneja la conversión de bigint a number si está dentro del rango seguro de JS, o a string si es necesario.
+  @Column({ type: 'bigint', name: 'comparisons_to_process', default: 0 })
+  comparisonsToProcess: number;
 
-  @Column({ type: 'bigint', name: 'comparisons_processed', default: 0 }) // Coincide con comparisons_processed (bigint)
+  @Column({ type: 'bigint', name: 'comparisons_processed', default: 0 })
   comparisonsProcessed: number;
 
   @Column({ type: 'bigint', name: 'comparisons_failed', default: 0 })
