@@ -1,6 +1,4 @@
-// src/insta-profiles/dto/insta-profile.dto.ts
-
-import { ApiProperty, PartialType } from '@nestjs/swagger'; // Removed OmitType for Create
+import { ApiProperty, PartialType } from '@nestjs/swagger';
 import {
   IsString,
   IsUUID,
@@ -11,21 +9,17 @@ import {
   IsDateString,
   IsEmail,
   IsUrl,
-  IsNotEmpty, // Added for required fields
+  IsNotEmpty,
   IsNumber,
   Max,
 } from 'class-validator';
-// Import UserPriority if it's defined elsewhere and used by InstaProfile or related DTOs
-// import { UserPriority } from '../../entities/oriane-user.entity';
-
-// DTO for creating an InstaProfile
 export class CreateInstaProfileDto {
   @ApiProperty({
     example: 'new_ig_user',
     description: 'Instagram username (must be unique)',
   })
   @IsString()
-  @IsNotEmpty() // Username is typically required for creation
+  @IsNotEmpty()
   username: string;
 
   @ApiProperty({
@@ -36,7 +30,7 @@ export class CreateInstaProfileDto {
   })
   @IsString()
   @IsOptional()
-  platform: string | null; // Allows null, and @IsOptional allows it to be omitted
+  platform: string | null;
 
   @ApiProperty({
     example: false,
@@ -100,7 +94,7 @@ export class CreateInstaProfileDto {
   })
   @IsNumber()
   @Min(0)
-  @Max(1) // Assuming engagement rate is between 0 and 1
+  @Max(1)
   @IsOptional()
   engagementRate: number | null;
 
@@ -261,22 +255,14 @@ export class CreateInstaProfileDto {
     required: false,
     nullable: true,
   })
-  @IsString() // Or IsNumber if it's a numeric ID from the platform
+  @IsString()
   @IsOptional()
   userId: string | null;
-
-  // Note: 'createdAt', 'updatedAt', 'lastUpdated' are typically managed by the database or TypeORM decorators
-  // and should not be part of the creation DTO.
-  // Relations like 'orianeUser' (object) and 'contents' are also not part of a simple creation DTO;
-  // 'orianeUserId' is used to link.
 }
 
-// DTO for updating an InstaProfile (all fields optional)
-// PartialType makes all fields from CreateInstaProfileDto optional
 export class UpdateInstaProfileDto extends PartialType(CreateInstaProfileDto) {}
 
-// Query DTO for getAllProfiles (from previous response, ensure Type is imported if used)
-import { Type } from 'class-transformer'; // Make sure this is imported
+import { Type } from 'class-transformer';
 
 export class GetInstaProfilesQueryDto {
   @ApiProperty({
@@ -312,8 +298,7 @@ export class GetInstaProfilesQueryDto {
   limit?: number = 10;
 }
 
-// Basic response DTO (from previous response)
-import { OmitType } from '@nestjs/swagger'; // Ensure OmitType is imported if used here
+import { OmitType } from '@nestjs/swagger';
 import { InstaProfile } from '../../../../entities/insta-profiles.entity';
 
 export class InstaProfileResponseDto extends OmitType(InstaProfile, [

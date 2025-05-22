@@ -1,11 +1,9 @@
-// src/modules/handle-scheduler/handle-scheduler.service.ts (Adjust path as necessary)
 import {
   Injectable,
   Logger,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config'; // Kept, though not directly used in these methods
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   Repository,
@@ -14,10 +12,9 @@ import {
   FindOptionsWhere,
   MoreThanOrEqual,
 } from 'typeorm';
-import { OrianeUser, AccountStatus } from '../../entities/oriane-user.entity'; // Adjust path
-import { ProfileCollectorService } from '../profile/profileCollector.service'; // Adjust path
+import { OrianeUser, AccountStatus } from '../../entities/oriane-user.entity';
+import { ProfileCollectorService } from '../profile/profileCollector.service';
 
-// Constants from original service
 const HANDLE_PROCESSING_BATCH_SIZE = 500;
 const HANDLE_PROCESSING_CONCURRENT_LIMIT = 10;
 const HANDLE_PROCESSING_DELAY_MS = 500;
@@ -30,14 +27,12 @@ export class HandleSchedulerService {
     @InjectRepository(OrianeUser)
     private readonly orianeUserRepository: Repository<OrianeUser>,
     private readonly profileCollectorService: ProfileCollectorService,
-    private readonly configService: ConfigService, // Keep for now, can be removed if not used elsewhere
   ) {
     this.logger.log('HandleSchedulerService instantiated.');
   }
 
   private getNextMonthStart(): Date {
     const now = new Date();
-    // Sets to the first day of the next month at 00:00:00.000 local time
     return new Date(now.getFullYear(), now.getMonth() + 1, 1);
   }
 
@@ -56,10 +51,10 @@ export class HandleSchedulerService {
       try {
         usersBatch = await this.orianeUserRepository.find({
           where: {
-            accountStatus: Not('Checked' as AccountStatus), // Filter out 'Checked' users
+            accountStatus: Not('Checked' as AccountStatus),
             isDeactivated: false,
           },
-          order: { priority: 'DESC', nextCheckAt: 'ASC' }, // Original order
+          order: { priority: 'DESC', nextCheckAt: 'ASC' },
           skip: offset,
           take: HANDLE_PROCESSING_BATCH_SIZE,
         });
@@ -68,7 +63,6 @@ export class HandleSchedulerService {
           `❌ Failed to fetch users for reRunSchedule (offset ${offset}): ${error.message}`,
           error.stack,
         );
-        // Decide if one DB error should stop the whole scheduler run
         throw new InternalServerErrorException(
           'Failed to fetch users batch for re-run.',
         );
@@ -95,20 +89,18 @@ export class HandleSchedulerService {
         );
         const processingPromises = concurrentBatch.map(async (user) => {
           try {
-            // processSingleUser expects username, but we have the user object which includes 'id' (PK)
             const result = await this.processSingleUser(user.username);
             this.logger.log(
               `✅ Processed (reRun) ${user.username}: ${result.message}`,
             );
           } catch (error: any) {
-            // processSingleUser throws HttpExceptions on failure
             this.logger.error(
               `❌ Error processing (reRun) ${user.username}: ${error.message}`,
               error.stack,
             );
           }
         });
-        await Promise.allSettled(processingPromises); // Wait for the concurrent batch
+        await Promise.allSettled(processingPromises);
         if (HANDLE_PROCESSING_DELAY_MS > 0) {
           await new Promise((resolve) =>
             setTimeout(resolve, HANDLE_PROCESSING_DELAY_MS),
@@ -136,7 +128,7 @@ export class HandleSchedulerService {
       try {
         handlesBatch = await this.orianeUserRepository.find({
           where: {
-            nextCheckAt: LessThanOrEqual(now), // Users whose nextCheckAt is now or in the past
+            nextCheckAt: LessThanOrEqual(now),
             isDeactivated: false,
           },
           order: { priority: 'DESC', nextCheckAt: 'ASC' },
@@ -220,41 +212,35 @@ export class HandleSchedulerService {
     const user = await this.orianeUserRepository.findOneBy({ username });
 
     if (!user) {
-      // This case should ideally not be hit if username comes from a DB query that just found it.
-      // But if called directly with a non-existent username:
       this.logger.warn(
         `User with username ${username} not found during processSingleUser.`,
       );
       throw new NotFoundException(`User with username ${username} not found.`);
     }
 
-    // Prepare update payload
     const updatePayload: Partial<OrianeUser> = {};
 
     try {
-      // Assuming profileCollectorService.collectProfile might throw an error on failure
       const profile = await this.profileCollectorService.collectProfile(
         user.username,
       );
 
       if (!profile) {
-        // If collectProfile returns null/undefined for "not found on platform"
         updatePayload.accountStatus = 'Error' as AccountStatus;
         updatePayload.stateError = true;
         updatePayload.errorMessage = `Profile for ${username} not found on external platform.`;
-        await this.orianeUserRepository.update({ id: user.id }, updatePayload); // Update by PK 'id'
+        await this.orianeUserRepository.update({ id: user.id }, updatePayload);
         this.logger.warn(updatePayload.errorMessage);
         return { success: false, message: updatePayload.errorMessage };
       }
 
-      // Profile collected successfully
       updatePayload.lastChecked = new Date();
-      updatePayload.nextCheckAt = this.getNextMonthStart(); // Or use calculateNextCheckAt(user.checkFrequency)
+      updatePayload.nextCheckAt = this.getNextMonthStart();
       updatePayload.accountStatus = 'Checked' as AccountStatus;
       updatePayload.stateError = false;
-      updatePayload.errorMessage = null; // Clear previous error
+      updatePayload.errorMessage = null;
 
-      await this.orianeUserRepository.update({ id: user.id }, updatePayload); // Update by PK 'id'
+      await this.orianeUserRepository.update({ id: user.id }, updatePayload);
       return {
         success: true,
         message: `Profile for ${username} successfully scraped and user status updated.`,
@@ -266,17 +252,16 @@ export class HandleSchedulerService {
       );
       updatePayload.accountStatus = 'Error' as AccountStatus;
       updatePayload.stateError = true;
-      updatePayload.errorMessage = err.message.substring(0, 2048); // Truncate if message is too long for DB field
+      updatePayload.errorMessage = err.message.substring(0, 2048);
 
       try {
-        await this.orianeUserRepository.update({ id: user.id }, updatePayload); // Update by PK 'id'
+        await this.orianeUserRepository.update({ id: user.id }, updatePayload);
       } catch (dbUpdateError: any) {
         this.logger.error(
           `Failed to update error state for user ${username} after processing error: ${dbUpdateError.message}`,
           dbUpdateError.stack,
         );
       }
-      // Re-throw the original processing error so the calling batch knows this one failed
       throw new InternalServerErrorException(
         `Error processing ${username}: ${err.message}`,
       );
@@ -287,7 +272,7 @@ export class HandleSchedulerService {
    * Refreshes all non-deactivated handles by processing them.
    */
   async refreshAllHandles(
-    batchSize = HANDLE_PROCESSING_BATCH_SIZE, // Allow overriding defaults
+    batchSize = HANDLE_PROCESSING_BATCH_SIZE,
     concurrentLimit = HANDLE_PROCESSING_CONCURRENT_LIMIT,
     delayMs = HANDLE_PROCESSING_DELAY_MS,
   ): Promise<void> {
@@ -299,9 +284,9 @@ export class HandleSchedulerService {
       let handlesBatch: OrianeUser[];
       try {
         handlesBatch = await this.orianeUserRepository.find({
-          select: ['username', 'id', 'environment'], // Fetch fields needed by processSingleUser
+          select: ['username', 'id', 'environment'],
           where: { isDeactivated: false },
-          order: { username: 'ASC' }, // Consistent order
+          order: { username: 'ASC' },
           skip: offset,
           take: batchSize,
         });
@@ -329,7 +314,6 @@ export class HandleSchedulerService {
         const concurrentBatch = handlesBatch.slice(i, i + concurrentLimit);
         const processingPromises = concurrentBatch.map(async (handle) => {
           try {
-            // processSingleUser uses username, but we fetched the full 'handle' (OrianeUser object)
             const result = await this.processSingleUser(handle.username);
             this.logger.log(
               `✅ Processed (refreshAll) ${handle.username}: ${result.message}`,
@@ -357,16 +341,15 @@ export class HandleSchedulerService {
    * but filters might be different (e.g., not 'is_watched', just 'is_deactivated = false').
    */
   async refreshAllHandlesProgress(): Promise<{
-    total: number; // Total non-deactivated users
-    checked_today: number; // Users whose last_checked is today
-    progress: number; // Percentage
+    total: number;
+    checked_today: number;
+    progress: number;
   }> {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
 
     const commonConditions: FindOptionsWhere<OrianeUser> = {
       isDeactivated: false,
-      // Removed: accountStatus: Not('error' as AccountStatus) // Original had this, but might be too restrictive
     };
 
     try {

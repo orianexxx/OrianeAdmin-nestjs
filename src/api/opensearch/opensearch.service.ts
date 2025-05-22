@@ -258,22 +258,18 @@ export class OpenSearchService {
 
     // 3) Vector (k-NN) search via AwsOsService
     const vectorSearchQueryBody = {
-      size, // k for k-NN
-      _source: ['code'], // Request only the 'code' field
-      // The actual k-NN query structure depends on how your OpenSearch index field 'vector' is configured
-      // This is a common structure for k-NN plugin:
+      size,
+      _source: ['code'],
       query: {
         knn: {
           [this.configService.get<string>('OPENSEARCH_VECTOR_FIELD_NAME') ||
           'vector']: {
-            // Use configured vector field name
             vector: queryVector,
-            k: size, // Number of nearest neighbors to retrieve
-            // num_candidates is often a parameter of the index settings or search method, not directly in knn query block
+            k: size,
           },
         },
       },
-      // If using the standard k-NN query format directly:
+      // DO: If using the standard k-NN query format directly:
       // "knn": {
       //   "field": this.configService.get<string>('OPENSEARCH_VECTOR_FIELD_NAME') || 'vector',
       //   "query_vector": queryVector,
@@ -288,9 +284,7 @@ export class OpenSearchService {
     }>('videos', vectorSearchQueryBody);
 
     // 4) Merge & re-rank client-side (Reciprocal Rank Fusion or simple weighted sum)
-    // This is a simple weighted re-ranking based on rank position.
-    // More sophisticated methods like Reciprocal Rank Fusion (RRF) can be used.
-    const alpha = 0.5; // Weight for text vs vector scores/ranks
+    const alpha = 0.5;
     const scores = new Map<string, number>();
 
     this.logger.debug(
@@ -321,13 +315,11 @@ export class OpenSearchService {
    * Embeds both text and image using a multi-modal Bedrock model (e.g., Titan Image Embed V1).
    */
   async embedMultiModal(text: string, b64Image: string): Promise<number[]> {
-    // Renamed from embedFromMultiModal
     this.logger.debug(
       `Embedding multi-modally (text and image). Text starts: "${text.substring(0, 30)}"`,
     );
     return this.invokeBedrockModel(this.imageModelId, {
-      // Titan Image Embed V1 handles multimodal
-      inputText: text, // Optional for Titan Image Embed V1
+      inputText: text,
       inputImage: b64Image,
       embeddingConfig: { outputEmbeddingLength: this.embDim },
     });

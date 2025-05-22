@@ -1,8 +1,8 @@
-import { Controller, Get, Param, Logger } from '@nestjs/common'; // Added Post for run-acquisition if it modifies state
+import { Controller, Get, Param, Logger } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { AcquisitionService } from './acquisition.service';
 
-@ApiTags('Acquisition') // English tag
+@ApiTags('Acquisition')
 @Controller('acquisition')
 export class AcquisitionController {
   private readonly logger = new Logger(AcquisitionController.name);
@@ -37,7 +37,7 @@ export class AcquisitionController {
     name: 'username',
     description: 'The username to process',
     type: String,
-  }) // English description
+  })
   @ApiResponse({ status: 200, description: 'Acquisition for user triggered.' })
   @ApiResponse({ status: 404, description: 'User not found.' })
   @ApiResponse({ status: 500, description: 'Internal server error.' })

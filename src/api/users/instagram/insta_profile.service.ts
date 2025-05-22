@@ -3,13 +3,12 @@ import {
   NotFoundException,
   InternalServerErrorException,
   Logger,
-  ConflictException, // Import ConflictException for specific error
+  ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, FindOptionsWhere, DeepPartial } from 'typeorm'; // Added DeepPartial
-import { InstaProfile } from '../../../entities/insta-profiles.entity'; // Adjust path
+import { Repository, FindOptionsWhere, DeepPartial } from 'typeorm';
+import { InstaProfile } from '../../../entities/insta-profiles.entity';
 
-// For createProfile and updateProfile payloads
 type InstaProfileCreationPayload = Partial<
   Omit<
     InstaProfile,
@@ -36,9 +35,6 @@ export class InstaProfilesService {
     try {
       const whereConditions: FindOptionsWhere<InstaProfile> = {};
       if (isCreator !== undefined) {
-        // Assuming InstaProfile has an 'isCreator' field.
-        // If not, this filter is invalid or needs a join to OrianeUser.
-        // (whereConditions as any).isCreator = isCreator; // Temporary cast if field is missing but you want to test logic
         this.logger.warn(
           "Filtering by 'isCreator' in getAllProfiles, ensure 'InstaProfile' entity has this field or use a join if it's on a related entity.",
         );
@@ -54,7 +50,6 @@ export class InstaProfilesService {
   }
 
   async getProfileByUsername(username: string): Promise<InstaProfile> {
-    // Changed return type to non-nullable
     try {
       const profile = await this.instaProfileRepository.findOneBy({ username });
       if (!profile) {
@@ -76,7 +71,6 @@ export class InstaProfilesService {
   }
 
   async getProfileById(id: string): Promise<InstaProfile> {
-    // Changed return type to non-nullable
     try {
       const profile = await this.instaProfileRepository.findOneBy({ id });
       if (!profile) {
@@ -99,16 +93,12 @@ export class InstaProfilesService {
     profileData: InstaProfileCreationPayload,
   ): Promise<InstaProfile> {
     try {
-      // TypeORM's create method can take a DeepPartial.
-      // Ensure profileData aligns with the fields of InstaProfile meant for creation.
       const newProfileEntity = this.instaProfileRepository.create(
         profileData as DeepPartial<InstaProfile>,
       );
       return await this.instaProfileRepository.save(newProfileEntity);
     } catch (error: any) {
-      // Check for unique constraint violations (e.g., username)
       if (error.code === '23505') {
-        // PostgreSQL unique_violation code
         this.logger.warn(
           `Attempted to create a profile with an already existing unique field (e.g. username): ${error.detail || error.message}`,
         );

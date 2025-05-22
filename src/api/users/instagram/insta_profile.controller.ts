@@ -189,7 +189,7 @@ export class InstaProfilesController {
       orianeUser: _orianeUser,
       contents: _contents,
       ...response
-    } = profile; // Exclude relations
+    } = profile;
     return response as InstaProfileResponseDto;
   }
 
