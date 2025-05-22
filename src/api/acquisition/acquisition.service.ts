@@ -1,7 +1,6 @@
-// src/modules/acquisition/acquisition.service.ts
 import {
   Injectable,
-  HttpException, // Keep for direct status code usage if needed
+  HttpException,
   Logger,
   InternalServerErrorException,
   NotFoundException,
@@ -139,7 +138,6 @@ export class AcquisitionService {
             `Acquisition run: Sending SQS message for ${user.username}`,
           );
         try {
-          // Call sendMessage with only one argument, as per your AwsSqsService definition
           await this.awsSqsService.sendMessage({ username: user.username });
           dispatchedUsernames++;
           if (debug)
@@ -181,7 +179,6 @@ export class AcquisitionService {
         throw new NotFoundException(`User not found: ${username}`);
       }
 
-      // Call sendMessage with only one argument
       await this.awsSqsService.sendMessage({ username });
 
       this.logger.log(

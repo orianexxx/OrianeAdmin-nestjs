@@ -7,8 +7,8 @@ import {
   Param,
   Body,
   Query,
-  ParseUUIDPipe, // Para validar que el ID sea un UUID
-  ValidationPipe, // Para validar los DTOs (puede ser global)
+  ParseUUIDPipe,
+  ValidationPipe,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -41,7 +41,7 @@ export class AiErrorsController {
         whitelist: true,
         forbidNonWhitelisted: true,
       }),
-    ) // Valida y transforma el DTO
+    )
     queryDto: GetAiErrorsQueryDto,
   ): Promise<GetAiErrorsResponseDto> {
     return this.aiErrorsService.getAiErrors(queryDto);
@@ -98,12 +98,11 @@ export class AiErrorsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(ValidationPipe) updateAiErrorDto: UpdateAiErrorDto,
   ): Promise<AiError> {
-    // El servicio se encarga de la lógica de encontrar y actualizar
     return this.aiErrorsService.updateAiError(id, updateAiErrorDto);
   }
 
   @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT) // Estándar para DELETE exitoso sin contenido de respuesta
+  @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Eliminar un error de IA por su ID' })
   @ApiParam({
     name: 'id',
@@ -117,8 +116,5 @@ export class AiErrorsController {
   @ApiResponse({ status: 404, description: 'Error de IA no encontrado.' })
   async deleteAiError(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.aiErrorsService.deleteAiError(id);
-    // No es necesario devolver un mensaje aquí si se usa HttpStatus.NO_CONTENT.
-    // Si prefieres devolver un mensaje, cambia HttpCode y el tipo de retorno.
-    // return { message: `Error with ID ${id} has been deleted` };
   }
 }

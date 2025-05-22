@@ -1,19 +1,17 @@
 import { ApiProperty, PartialType, PickType } from '@nestjs/swagger';
 import { ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
-import { AiJobsRun } from '../../../../entities/ai-jobs-run.entity'; // Adjust path
+import { AiJobsRun } from '../../../../entities/ai-jobs-run.entity';
 import { AiJob } from '../../../../entities/ai-jobs.entity';
 
-// This DTO could be used internally when creating AiJobsRun records
 export class CreateAiJobsRunInternalDto extends PickType(AiJobsRun, [
   'jobId',
   'comparisonsToProcess',
   'state',
   'estimatedCost',
   'startedAt',
-  // Ensure aiJob relationship can be set via jobId or AiJob object
 ] as const) {
-  aiJob?: AiJob; // Optional if setting via jobId primarily
+  aiJob?: AiJob;
 }
 
 export class UpdateAiJobsRunInternalDto extends PartialType(
@@ -51,5 +49,5 @@ export class GetAiJobRunsResponseDto {
   data: AiJobsRunBasicResponseDto[];
 
   @ApiProperty({ example: 20 })
-  totalInJob: number; // Total runs for a specific job
+  totalInJob: number;
 }

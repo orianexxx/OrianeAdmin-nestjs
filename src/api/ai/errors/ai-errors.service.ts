@@ -1,4 +1,3 @@
-// src/ai-errors/ai-errors.service.ts
 import {
   Injectable,
   NotFoundException,
@@ -32,9 +31,6 @@ export class AiErrorsService {
     const query = this.aiErrorRepository.createQueryBuilder('ai_error');
 
     if (search) {
-      // TypeORM no soporta ILIKE en una lista de columnas directamente como Supabase.
-      // Debes construir condiciones OR para cada campo que quieras buscar.
-      // Usamos los nombres de propiedad de la entidad.
       query.where(
         `(ai_error.id::text ILIKE :search OR 
           ai_error.jobId::text ILIKE :search OR 
@@ -47,7 +43,7 @@ export class AiErrorsService {
 
     try {
       const [data, total] = await query
-        .orderBy('ai_error.createdAt', 'DESC') // createdAt es el nombre en la entidad
+        .orderBy('ai_error.createdAt', 'DESC')
         .skip(offset)
         .take(limit)
         .getManyAndCount();
@@ -73,14 +69,8 @@ export class AiErrorsService {
 
   async createAiError(createAiErrorDto: CreateAiErrorDto): Promise<AiError> {
     try {
-      // La entidad AiError tiene una columna 'jobId' y una relación 'relatedContent'
-      // que usa 'jobId' como JoinColumn.
-      // Al crear, TypeORM usará el valor de 'jobId' para la columna FK.
       const newError = this.aiErrorRepository.create({
         ...createAiErrorDto,
-        // Si necesitas que el objeto relatedContent esté cargado en la respuesta,
-        // podrías hacer: relatedContent: { id: createAiErrorDto.jobId } as InstaContent
-        // Pero para simplemente guardar el FK, pasar jobId es suficiente.
       });
       return await this.aiErrorRepository.save(newError);
     } catch (error) {
@@ -88,7 +78,6 @@ export class AiErrorsService {
         `Error creating AI error: ${error.message}`,
         error.stack,
       );
-      // Podrías verificar errores específicos de DB, como violación de FK si jobId no existe en InstaContent
       throw new InternalServerErrorException('Failed to create AI error.');
     }
   }
@@ -97,7 +86,6 @@ export class AiErrorsService {
     id: string,
     updateAiErrorDto: UpdateAiErrorDto,
   ): Promise<AiError> {
-    // Opción 1: Usar `preload` para obtener y luego guardar (permite listeners y subscribers)
     const errorToUpdate = await this.aiErrorRepository.preload({
       id: id,
       ...updateAiErrorDto,
@@ -118,15 +106,6 @@ export class AiErrorsService {
       );
       throw new InternalServerErrorException('Failed to update AI error.');
     }
-
-    // Opción 2: Usar `update` y luego `findOne` (más eficiente si no necesitas `preload` features)
-    /*
-    const updateResult = await this.aiErrorRepository.update(id, updateAiErrorDto);
-    if (updateResult.affected === 0) {
-      throw new NotFoundException(`AI Error with ID "${id}" not found.`);
-    }
-    return this.getAiErrorById(id); // Reutiliza el método para obtener el error actualizado
-    */
   }
 
   async deleteAiError(id: string): Promise<void> {

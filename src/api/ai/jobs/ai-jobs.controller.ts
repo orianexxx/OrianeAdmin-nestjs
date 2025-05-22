@@ -220,7 +220,7 @@ export class AiJobsController {
   async startJob(
     @Param('monitoredVideo') monitoredVideo: string,
     @Param('model') model: string,
-    @Param('useGpu') useGpu: number, // 1 or 0
+    @Param('useGpu') useGpu: number,
   ): Promise<{
     aiJob: AiJob;
     aiJobRun: AiJobRun;

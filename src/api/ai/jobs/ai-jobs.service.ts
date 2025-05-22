@@ -1,4 +1,3 @@
-// src/ai-jobs/ai-jobs.service.ts
 import {
   Injectable,
   NotFoundException,
@@ -17,10 +16,6 @@ import {
   In,
   FindOptionsWhere,
 } from 'typeorm';
-// Removed InjectQueue and Queue as we are refactoring the original service's direct execution logic
-// import { InjectQueue } from '@nestjs/bull';
-// import { Queue } from 'bull';
-
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { getSscdLambdaExpCost } from '../../../aws/utils';
 import { MODELS } from '../../../models/models';
@@ -35,9 +30,9 @@ import {
   GetAiJobsQueryDto,
   GetAiJobsResponseDto,
   UpdateAiJobDto,
-  QueueAiJobDto, // This is the input for startJobWorkflow
-  MonitoredVideoGroupDto, // Ensure this is defined in ai-jobs.dto.ts
-  GetMonitoredVideosResponseDto, // Ensure this is defined in ai-jobs.dto.ts
+  QueueAiJobDto,
+  MonitoredVideoGroupDto,
+  GetMonitoredVideosResponseDto,
   AiJobBasicResponseDto,
 } from './dto/ai-jobs.dto';
 import {
@@ -45,11 +40,10 @@ import {
   GetAiJobRunsResponseDto,
 } from './dto/ai-jobs-run.dto';
 
-// Define necessary constants
-const AI_JOB_RUN_SQS_BATCH_SIZE = 1000; // From your original file
-const AI_JOB_RUN_DB_PAGE_LIMIT = 1000; // From merged AiJobRunnerService logic
-const SQS_RETRY_COUNT = 5; // From merged AiJobRunnerService logic
-const SQS_RETRY_DELAY = 5000; // ms, From merged AiJobRunnerService logic
+const AI_JOB_RUN_SQS_BATCH_SIZE = 1000;
+const AI_JOB_RUN_DB_PAGE_LIMIT = 1000;
+const SQS_RETRY_COUNT = 5;
+const SQS_RETRY_DELAY = 5000;
 
 @Injectable()
 export class AiJobsService {
@@ -65,7 +59,6 @@ export class AiJobsService {
     private readonly instaContentRepository: Repository<InstaContent>,
     @InjectRepository(AiError)
     private readonly aiErrorRepository: Repository<AiError>,
-    // @InjectQueue('aiJobsQueue') private readonly aiJobsQueue: Queue, // Removed as per current goal
     private readonly configService: ConfigService,
     private readonly awsSqsService: AwsSqsService,
   ) {
@@ -73,7 +66,6 @@ export class AiJobsService {
     this.logger.log('AiJobsService (Direct Translation) instantiated.');
   }
 
-  // This was original postAiJob, used by startJobWorkflow
   private async internalCreateNewAiJob(dto: QueueAiJobDto): Promise<AiJob> {
     const { monitoredVideo, model, useGpu, threshold } = dto;
 
@@ -81,14 +73,10 @@ export class AiJobsService {
       throw new BadRequestException(`Invalid model: ${model}`);
     }
 
-    // Check if job already exists
     const existingJob = await this.aiJobRepository.findOne({
       where: { monitoredVideo, model, useGpu: useGpu ?? false },
     });
     if (existingJob) {
-      // The original postAiJob threw ConflictException.
-      // For startJobWorkflow, we might want to use the existing job or update it.
-      // For now, adhering to original postAiJob's intent of creating *new* or failing.
       throw new ConflictException(
         `Duplicate job: An AiJob already exists for video ${monitoredVideo} with model ${model} and use_gpu ${useGpu ?? false}`,
       );
@@ -116,13 +104,12 @@ export class AiJobsService {
     return this.aiJobRepository.save(aiJob);
   }
 
-  // This is the public method called by controller, like original startJob
   async startJobWorkflow(dto: QueueAiJobDto): Promise<{
     aiJob: AiJobBasicResponseDto;
     aiJobRun: AiJobsRunBasicResponseDto;
   }> {
     const aiJobEntity = await this.internalCreateNewAiJob(dto);
-    const aiJobRunEntity = await this.executeJobRunLogic(aiJobEntity.id); // This is the refactored runJob
+    const aiJobRunEntity = await this.executeJobRunLogic(aiJobEntity.id);
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { runs: _jobRuns, ...jobDetails } = aiJobEntity;
@@ -135,7 +122,6 @@ export class AiJobsService {
     };
   }
 
-  // This is the core logic for an execution, previously named runJob in original service
   private async executeJobRunLogic(jobId: string): Promise<AiJobsRun> {
     if (
       !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
@@ -155,14 +141,14 @@ export class AiJobsService {
     let dateToCompareFrom = aiJob.publishDate;
 
     if (lastAiJobRun) {
-      // Original logic for comparisonsToProcess if lastAiJobRun existed:
+      // TODO: Original logic for comparisonsToProcess if lastAiJobRun existed:
       // comparisonsToProcess = lastAiJobRun.comparisonsToProcess;
       // This is problematic as it might re-process the same amount.
       // It's better to calculate based on new content since the last run's *actual* progress.
       this.logger.debug(
         `Last run found (ID: ${lastAiJobRun.id}). Determining new videos since ${lastAiJobRun.lastPublishedDate || aiJob.publishDate}.`,
       );
-      dateToCompareFrom = lastAiJobRun.lastPublishedDate || aiJob.publishDate; // Use the last processed date of the previous run
+      dateToCompareFrom = lastAiJobRun.lastPublishedDate || aiJob.publishDate;
       const watchedVideosStats =
         await this.getWatchedVideosStatsByDate(dateToCompareFrom);
       comparisonsToProcess = watchedVideosStats.watched_videos_after;
@@ -206,12 +192,10 @@ export class AiJobsService {
     );
 
     try {
-      // Original service awaited processRunJob. We'll do the same.
       const dispatchResult = await this.processAndDispatchRunBatches(
         currentRun,
         aiJob,
         dateToCompareFrom,
-        // comparisonsToProcess here is the *initial* estimate for this run
       );
 
       currentRun.comparisonsProcessed = dispatchResult.dispatchedCount;
@@ -228,16 +212,13 @@ export class AiJobsService {
       ) {
         currentRun.state = 'COMPLETED_DISPATCH';
       } else if (dispatchResult.totalVideosFoundInRun > 0) {
-        // Some found, but not all dispatched, or dispatch errors
         currentRun.state = 'PARTIAL_DISPATCH_ERROR';
       } else if (
         comparisonsToProcess > 0 &&
         dispatchResult.totalVideosFoundInRun === 0
       ) {
-        // Expected videos, but found none in generator
         currentRun.state = 'ERROR_NO_VIDEOS_FOUND_UNEXPECTEDLY';
       } else {
-        // No videos were expected (comparisonsToProcess was 0 but we created a run), or none found and none expected
         currentRun.state = 'COMPLETED_NO_VIDEOS_PROCESSED';
       }
     } catch (processingError: any) {
@@ -258,12 +239,10 @@ export class AiJobsService {
     return this.aiJobsRunRepository.save(currentRun);
   }
 
-  // This was processRunJob in the original service
   private async processAndDispatchRunBatches(
     currentRun: AiJobsRun,
     aiJob: AiJob,
     thresholdDate: Date,
-    // expectedVideosThisRun: number, // This parameter is removed as totalVideosFoundInGenerator is calculated inside
   ): Promise<{
     totalVideosFoundInRun: number;
     dispatchedCount: number;
@@ -271,7 +250,7 @@ export class AiJobsService {
     lastProcessedCode: string | null;
   }> {
     let dispatchedCount = 0;
-    let totalVideosFoundInRun = 0; // Renamed from totalVideosFoundInGenerator
+    let totalVideosFoundInRun = 0;
     let latestDateProcessedInThisRun: Date | null = thresholdDate;
     let latestCodeProcessedInThisRun: string | null = null;
 
@@ -343,8 +322,7 @@ export class AiJobsService {
           where: {
             isWatched: true,
             publishDate: MoreThanOrEqual(safeThresholdDate),
-            // isExtracted: true, // This was in AiJobRunnerService, but not in original AiJobsService.processRunJob
-            // Add it back if necessary for your logic.
+            isExtracted: true,
           },
           order: { publishDate: 'ASC' },
           skip: offset,
@@ -372,7 +350,6 @@ export class AiJobsService {
     }
   }
 
-  // Helper to dispatch batch to SQS
   private async dispatchSqsBatch(
     batch: string[],
     job: AiJob,
@@ -388,7 +365,7 @@ export class AiJobsService {
     let attempt = 0;
     while (attempt < SQS_RETRY_COUNT) {
       try {
-        await this.awsSqsService.sendMessage(messagePayload); // Assumes sendMessage uses pre-configured queue or takes URL
+        await this.awsSqsService.sendMessage(messagePayload);
         if (this.debug) {
           this.logger.debug(
             `SQS Batch of ${batch.length} dispatched for job ${job.id}, run ${currentRun.id}`,
@@ -436,7 +413,6 @@ export class AiJobsService {
     };
   }
 
-  // Helper to record errors for a specific run
   private async recordErrorForRun(
     runId: string,
     jobId: string | null,
@@ -448,7 +424,7 @@ export class AiJobsService {
         jobRunId: runId,
         jobId,
         watchedVideo: watchedVideoCodes,
-        errorMessage: errorMessageText, // Matched to AiError entity
+        errorMessage: errorMessageText,
       };
       const errorRecord = this.aiErrorRepository.create(errorToSave);
       await this.aiErrorRepository.save(errorRecord);
@@ -460,7 +436,6 @@ export class AiJobsService {
     }
   }
 
-  // --- Original CRUD methods from AiJobsService (adapted) ---
   async getAiJobs(queryDto: GetAiJobsQueryDto): Promise<GetAiJobsResponseDto> {
     const { offset = 0, limit = 10, search } = queryDto;
     const qb = this.aiJobRepository.createQueryBuilder('ai_job');
@@ -546,7 +521,6 @@ export class AiJobsService {
     }
   }
 
-  // Assuming PatchAiJobDto is similar to UpdateAiJobDto or a more specific partial DTO
   async patchAiJobDefinition(
     id: string,
     dto: Partial<UpdateAiJobDto>,
@@ -694,7 +668,6 @@ export class AiJobsService {
   ): Promise<GetMonitoredVideosResponseDto> {
     const { offset = 0, limit = 10, search } = queryDto;
 
-    // Base conditions for selecting usernames
     const distinctUsernamesQb = this.instaContentRepository
       .createQueryBuilder('ic')
       .select('DISTINCT ic.username', 'username')
@@ -706,14 +679,11 @@ export class AiJobsService {
       });
     }
 
-    // Get total count of distinct usernames matching the search criteria
     const totalUsernames = await distinctUsernamesQb.getCount();
 
     if (totalUsernames === 0) {
       return { data: [], total: 0 };
     }
-
-    // Get the usernames for the current page
     const pagedUsernamesResult = await distinctUsernamesQb
       .orderBy('username', 'ASC')
       .offset(offset)
@@ -723,19 +693,18 @@ export class AiJobsService {
     const usernamesForPage = pagedUsernamesResult.map((u) => u.username);
 
     if (usernamesForPage.length === 0) {
-      // This case should ideally not be hit if totalUsernames > 0 and offset/limit are valid,
+      // TODO: This case should ideally not be hit if totalUsernames > 0 and offset/limit are valid,
       // but it's a good safeguard.
       return { data: [], total: totalUsernames };
     }
 
-    // Fetch all monitored videos for those specific usernames on the current page
     const videosData = await this.instaContentRepository.find({
       select: ['username', 'code', 'isExtracted'],
       where: {
         isMonitored: true,
-        username: In(usernamesForPage), // Use In() operator with the array of usernames
+        username: In(usernamesForPage),
       },
-      order: { username: 'ASC', createdAt: 'DESC' }, // Assuming createdAt for ordering posts
+      order: { username: 'ASC', createdAt: 'DESC' },
     });
 
     const groupedResult: MonitoredVideoGroupDto[] = [];
@@ -745,7 +714,6 @@ export class AiJobsService {
         currentUserGroup = { username: video.username, video_codes: [] };
         groupedResult.push(currentUserGroup);
       }
-      // Ensure your MonitoredVideoCodeDetailsDto matches this structure
       currentUserGroup.video_codes.push({
         code: video.code,
         is_extracted: video.isExtracted,
@@ -813,7 +781,7 @@ export class AiJobsService {
   async getAllActiveJobsThresholds(): Promise<Record<string, number>> {
     const jobs = await this.aiJobRepository.find({
       select: ['id', 'threshold'],
-      where: { threshold: Not(IsNull()) }, // Add other 'active' criteria if AiJob has a state
+      where: { threshold: Not(IsNull()) },
     });
     return jobs.reduce((acc, job) => {
       if (typeof job.threshold === 'number') {

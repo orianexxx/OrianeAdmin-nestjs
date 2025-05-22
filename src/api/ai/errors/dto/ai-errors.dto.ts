@@ -1,4 +1,3 @@
-// src/ai-errors/dto/ai-error.dto.ts
 import { ApiProperty, PartialType } from '@nestjs/swagger';
 import {
   IsString,

@@ -3,7 +3,7 @@ export interface AiError {
   created_at: Date;
   job_id: string;
   job_run_id: string;
-  watched_video: string; // shortcode
+  watched_video: string;
   error_message: string;
 }
 export type AiErrors = AiError[];
