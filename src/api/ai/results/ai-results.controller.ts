@@ -1,4 +1,3 @@
-// src/ai-results/ai-results.controller.ts
 import {
   Controller,
   Get,
@@ -8,14 +7,14 @@ import {
   Param,
   Body,
   Query,
-  ParseUUIDPipe, // For validating UUIDs in path parameters
-  ValidationPipe, // For validating DTOs
+  ParseUUIDPipe,
+  ValidationPipe,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { AiResultsService } from './ai-results.service';
-import { AiResult } from '../../../entities/ai-results.entity'; // Import TypeORM entity
+import { AiResult } from '../../../entities/ai-results.entity';
 import {
   GetAiResultsQueryDto,
   GetAiMatchesCountQueryDto,
@@ -48,7 +47,6 @@ export class AiResultsController {
     )
     queryDto: GetAiResultsQueryDto,
   ): Promise<PaginatedAiResultsResponseDto> {
-    // Destructure with defaults for service call if service doesn't handle DTO directly
     const { offset, limit, order, sortBy, search } = queryDto;
     return this.aiResultsService.getAiResults(
       offset,
@@ -89,7 +87,7 @@ export class AiResultsController {
     );
   }
 
-  @Get('matches/count/:jobId') // Changed from 'number' to 'count' for clarity
+  @Get('matches/count/:jobId')
   @ApiOperation({
     summary:
       'Get the count of AI matches for a specific job ID above a threshold',
@@ -123,8 +121,6 @@ export class AiResultsController {
     );
   }
 
-  // Removed postAiMatchesMistake endpoint as per previous discussion
-
   @Get(':id')
   @ApiOperation({ summary: 'Get a specific AI result by its ID' })
   @ApiParam({
@@ -136,7 +132,6 @@ export class AiResultsController {
   @ApiResponse({ status: 200, description: 'The AI result.', type: AiResult })
   @ApiResponse({ status: 404, description: 'AI Result not found.' })
   async getAiResultById(
-    // Renamed method for clarity
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<AiResult> {
     return this.aiResultsService.getAiResultById(id);
@@ -175,14 +170,11 @@ export class AiResultsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(ValidationPipe) updateAiResultDto: UpdateAiResultDto,
   ): Promise<AiResult> {
-    // The old controller code `jobData.id = id;` is not needed if the DTO doesn't include 'id'
-    // or if the service method `updateAiResult` takes `id` as a separate parameter.
-    // Our refactored service takes `id` and the payload.
     return this.aiResultsService.updateAiResult(id, updateAiResultDto);
   }
 
   @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT) // Standard for successful DELETE with no body
+  @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete an AI result by its ID' })
   @ApiParam({
     name: 'id',
@@ -193,9 +185,6 @@ export class AiResultsController {
   @ApiResponse({ status: 204, description: 'AI result deleted successfully.' })
   @ApiResponse({ status: 404, description: 'AI Result not found.' })
   async deleteAiResult(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    // Return void for 204 No Content
     await this.aiResultsService.deleteAiResult(id);
-    // Original controller returned: { message: `Result with ID ${id} has been deleted` };
-    // For 204, no message body is typically sent. If you want a message, use HttpCode 200.
   }
 }

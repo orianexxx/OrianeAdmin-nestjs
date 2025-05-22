@@ -1,4 +1,3 @@
-// src/modules/frames-extraction/frames-extraction.service.ts (Adjust path as necessary)
 import {
   Injectable,
   HttpException,
@@ -9,17 +8,17 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, FindOptionsWhere } from 'typeorm';
-import { AwsSqsService } from '../../../aws/aws.sqs.service'; // Adjust path
-import { InstaContent } from '../../../entities/content.entity'; // Adjust path
-import { GlobalEvent } from '../../../entities/global-events.entity'; // Adjust path
-import { DatabaseService } from '../../../database/database.service'; // Import your DatabaseService for RPC calls
+import { AwsSqsService } from '../../../aws/aws.sqs.service';
+import { InstaContent } from '../../../entities/content.entity';
+import { GlobalEvent } from '../../../entities/global-events.entity';
+import { DatabaseService } from '../../../database/database.service';
 
-const BATCH_SIZE_FRAMES_EXTRACTION = 1000; // Original BATCH_SIZE
+const BATCH_SIZE_FRAMES_EXTRACTION = 1000;
 
 @Injectable()
 export class FramesExtractionService {
   private readonly logger = new Logger(FramesExtractionService.name);
-  private readonly GLOBAL_EVENT_ID = 0; // The specific ID for the global_events row
+  private readonly GLOBAL_EVENT_ID = 0;
 
   constructor(
     @InjectRepository(InstaContent)
@@ -27,8 +26,8 @@ export class FramesExtractionService {
     @InjectRepository(GlobalEvent)
     private readonly globalEventRepository: Repository<GlobalEvent>,
     private readonly configService: ConfigService,
-    private readonly awsSqsService: AwsSqsService, // Injected
-    private readonly databaseService: DatabaseService, // Injected for RPC
+    private readonly awsSqsService: AwsSqsService,
+    private readonly databaseService: DatabaseService,
   ) {
     this.logger.log('FramesExtractionService instantiated.');
   }
@@ -65,7 +64,6 @@ export class FramesExtractionService {
         select: ['isExtracted'],
       });
       if (!content) {
-        // If code doesn't exist, it's not extracted. Or throw NotFoundException if existence is prerequisite.
         this.logger.warn(
           `verifyExtractionByCode: Content with code ${code} not found.`,
         );
@@ -90,7 +88,6 @@ export class FramesExtractionService {
    * @returns {Promise<{ status: string; message: string }>} Status of the operation.
    */
   async extractFramesByCode(
-    // Renamed from extractVideosByCode for consistency
     code: string,
     platform: string = 'instagram',
   ): Promise<{ status: string; message: string }> {
@@ -100,7 +97,7 @@ export class FramesExtractionService {
           `Content with code ${code} does not exist in the database.`,
         );
       }
-      // Optionally, check if already extracted and return a specific message
+      // TODO: Optionally, check if already extracted and return a specific message
       // if (await this.verifyExtractionByCode(code)) {
       //   return { status: 'skipped', message: `Frames for code ${code} already extracted.`};
       // }
@@ -114,14 +111,7 @@ export class FramesExtractionService {
           'SQS frames queue URL is not configured.',
         );
       }
-
-      // Assuming AwsSqsService.sendMessage needs queueUrl if it's generic,
-      // or it uses its pre-configured URL if it's specific to one queue.
-      // Based on previous discussions, your AwsSqsService instance is pre-configured.
       await this.awsSqsService.sendMessage({ shortcode: code, platform });
-      // If sendMessage needed queueUrl:
-      // await this.awsSqsService.sendMessage({ shortcode: code, platform }, queueUrl);
-
       return {
         status: 'success',
         message: `Frame extraction process initiated for code: ${code}`,
@@ -143,9 +133,8 @@ export class FramesExtractionService {
    * @returns {Promise<{ message: string; totalEligible: number; dispatched: number }>}
    */
   async extractAllFrames(): Promise<{
-    // Renamed from extractAllVideos
     message: string;
-    totalEligible: number; // Renamed from 'total' for clarity
+    totalEligible: number;
     dispatched: number;
   }> {
     const queueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
@@ -198,7 +187,7 @@ export class FramesExtractionService {
         batchData = await this.instaContentRepository.find({
           where: commonConditions,
           select: ['code'],
-          order: { createdAt: 'ASC' }, // Consistent order, assuming createdAt exists
+          order: { createdAt: 'ASC' },
           skip: offset,
           take: BATCH_SIZE_FRAMES_EXTRACTION,
         });
@@ -222,13 +211,10 @@ export class FramesExtractionService {
 
       const dispatchPromises = batchData.map(async (row) => {
         try {
-          // Assuming AwsSqsService is pre-configured or sendMessage handles queueUrl
           await this.awsSqsService.sendMessage({
             shortcode: row.code,
-            platform: 'instagram', // Defaulting as per original
+            platform: 'instagram',
           });
-          // If sendMessage needs queueUrl:
-          // await this.awsSqsService.sendMessage({ shortcode: row.code, platform: 'instagram' }, queueUrl);
           return true;
         } catch (err: any) {
           this.logger.error(
@@ -253,10 +239,8 @@ export class FramesExtractionService {
     }
 
     try {
-      // Moved timestamp update outside the loop, to run once after all batches
       await this.updateLastExtractionTimestamp();
     } catch (tsError: any) {
-      // Log the error but don't let it fail the entire operation's reporting
       this.logger.error(
         `extractAllFrames: Failed to update last_extraction_at timestamp, but dispatching might have proceeded: ${tsError.message}`,
       );
@@ -277,20 +261,16 @@ export class FramesExtractionService {
     total: number;
     downloaded: number;
     extracted: number;
-    embedded: number; // This field comes from the RPC
+    embedded: number;
     download_progress: number;
     extraction_progress: number;
     embeddings_progress: number;
   }> {
     try {
-      // Calling the PostgreSQL function 'extraction_progress'
       const result = await this.databaseService.executeQuery(
-        'SELECT total, downloaded, extracted, embedded FROM extraction_progress()', // Assuming the function returns these columns
-        [], // No parameters for this RPC in original code
+        'SELECT total, downloaded, extracted, embedded FROM extraction_progress()',
+        [],
       );
-
-      // The RPC is expected to return an array with one object:
-      // [{ total: number, downloaded: number, extracted: number, embedded: number }]
       if (result && result.length > 0) {
         const data = result[0];
         if (
@@ -368,7 +348,6 @@ export class FramesExtractionService {
    * Updates the last_extraction_at timestamp in the global_events table.
    */
   private async updateLastExtractionTimestamp(): Promise<void> {
-    // Renamed from updateWatchedContentTimestamp
     try {
       let globalEvent = await this.globalEventRepository.findOneBy({
         id: this.GLOBAL_EVENT_ID,
@@ -396,7 +375,6 @@ export class FramesExtractionService {
         `Failed to update last_extraction_at timestamp: ${error.message}`,
         error.stack,
       );
-      // Depending on criticality, you might want to re-throw
       throw new InternalServerErrorException(
         'Failed to update last extraction timestamp.',
       );

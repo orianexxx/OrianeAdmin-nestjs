@@ -1,4 +1,3 @@
-// src/ai-warnings/ai-warnings.controller.ts
 import {
   Controller,
   Get,
@@ -8,14 +7,14 @@ import {
   Param,
   Body,
   Query,
-  ParseUUIDPipe, // For validating UUIDs in path parameters
-  ValidationPipe, // For validating DTOs
+  ParseUUIDPipe,
+  ValidationPipe,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { AiWarningsService } from './ai-warnings.service';
-import { AiWarning } from '../../../entities/ai-warnings.entity'; // Import TypeORM entity
+import { AiWarning } from '../../../entities/ai-warnings.entity';
 import {
   GetAiWarningsQueryDto,
   CreateAiWarningDto,
@@ -23,7 +22,7 @@ import {
   PaginatedAiWarningsResponseDto,
 } from './dto/ai-warning.dto';
 
-@ApiTags('AI Warnings') // Corrected typo from 'Warnins' to 'Warnings'
+@ApiTags('AI Warnings')
 @Controller('ai-warnings')
 export class AiWarningsController {
   constructor(private readonly aiWarningsService: AiWarningsService) {}
@@ -36,7 +35,6 @@ export class AiWarningsController {
     type: PaginatedAiWarningsResponseDto,
   })
   async getAiWarnings(
-    // Use ValidationPipe to validate and transform query DTO
     @Query(
       new ValidationPipe({
         transform: true,
@@ -46,10 +44,9 @@ export class AiWarningsController {
     )
     queryDto: GetAiWarningsQueryDto,
   ): Promise<PaginatedAiWarningsResponseDto> {
-    // Service method expects individual parameters
     return this.aiWarningsService.getAiWarnings(
-      queryDto.offset ?? 0, // Provide default if optional in DTO and service expects it
-      queryDto.limit ?? 10, // Provide default
+      queryDto.offset ?? 0,
+      queryDto.limit ?? 10,
       queryDto.search,
     );
   }
@@ -72,7 +69,6 @@ export class AiWarningsController {
     description: 'AI Warning not found.',
   })
   async getAiWarningById(
-    // Renamed method from getAiWarning for clarity
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<AiWarning> {
     return this.aiWarningsService.getAiWarningById(id);
@@ -120,13 +116,11 @@ export class AiWarningsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(ValidationPipe) updateDto: UpdateAiWarningDto,
   ): Promise<AiWarning> {
-    // The old controller code `jobData.id = id;` is not needed.
-    // The service method `updateAiWarning` takes `id` and the payload separately.
     return this.aiWarningsService.updateAiWarning(id, updateDto);
   }
 
   @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT) // Standard for successful DELETE with no response body
+  @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete an AI warning by its ID' })
   @ApiParam({
     name: 'id',
@@ -143,9 +137,6 @@ export class AiWarningsController {
     description: 'AI Warning not found.',
   })
   async deleteAiWarning(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    // Return void for 204 No Content
     await this.aiWarningsService.deleteAiWarning(id);
-    // Original controller returned: { message: `Warning with ID ${id} has been deleted` };
-    // For 204, no message body is typically sent. If a message is preferred, change HttpCode to 200.
   }
 }

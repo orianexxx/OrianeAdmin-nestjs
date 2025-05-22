@@ -7,9 +7,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AiResult } from '../../../entities/ai-results.entity';
-import { DatabaseService } from '../../../database/database.service'; // Import your DatabaseService
+import { DatabaseService } from '../../../database/database.service';
 
-// Type for payload when creating a new AiResult
 type AiResultPostPayload = Omit<
   AiResult,
   'id' | 'createdAt' | 'aiJob' | 'aiJobsRun'
@@ -22,7 +21,7 @@ export class AiResultsService {
   constructor(
     @InjectRepository(AiResult)
     private readonly aiResultRepository: Repository<AiResult>,
-    private readonly databaseService: DatabaseService, // Inject your DatabaseService
+    private readonly databaseService: DatabaseService,
   ) {}
 
   async getAiResults(
@@ -33,7 +32,6 @@ export class AiResultsService {
     search?: string | null,
   ): Promise<{ data: AiResult[]; total: number }> {
     try {
-      // Use DatabaseService to execute the RPC call
       const result = await this.databaseService.executeQuery(
         'SELECT total, rows FROM search_ai_results($1, $2, $3, $4, $5)',
         [offset, limit, search || '', order || 'desc', sortBy || 'created_at'],
@@ -62,7 +60,6 @@ export class AiResultsService {
     search?: string | null,
   ): Promise<{ data: AiResult[]; total: number }> {
     try {
-      // Use DatabaseService to execute the RPC call
       const result = await this.databaseService.executeQuery(
         'SELECT total, rows FROM search_ai_matches($1, $2, $3, $4, $5)',
         [offset, limit, search || '', order || 'desc', sortBy || 'created_at'],

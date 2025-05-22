@@ -5,7 +5,6 @@ import { Repository } from 'typeorm';
 import axios from 'axios';
 import { InstaContent } from '../../entities/content.entity';
 import { AwsS3Service } from '../../aws/aws.s3.service';
-import { ContentSchedulerService } from '../../tasks/content/content-scheduler.service';
 import { HikerApiClientService } from '../../api/hiker-api-client/hikerApiClient.service';
 import { downloadBufferFromUrl } from '../../utils';
 import { OrianeUser } from '../../entities/oriane-user.entity';
@@ -32,7 +31,6 @@ export class ContentService {
     private readonly contentRepository: Repository<InstaContent>,
     @InjectRepository(OrianeUser)
     private readonly userRepository: Repository<OrianeUser>,
-    private readonly contentScheduler: ContentSchedulerService,
     private readonly hikerApiService: HikerApiClientService,
     private readonly configService: ConfigService,
     private readonly awsS3Service: AwsS3Service,
@@ -81,18 +79,6 @@ export class ContentService {
       data,
       total,
     };
-  }
-
-  /**
-   * Trigger scheduler
-   * @description This function triggers the scheduler for the content collection.
-   * @returns {status: string, message: string, data?: any[]}
-   */
-  async triggerScheduler(): Promise<void> {
-    this.logger.log(`📅 Manually triggering scheduled content collection`);
-    await this.contentScheduler.fetchWeeklyReels();
-    await this.contentScheduler.fetchReelsForReactivatedUsers();
-    await this.contentScheduler.fetchReelsForNewWatchedUsers();
   }
 
   /**
@@ -352,7 +338,6 @@ export class ContentService {
       key = rawUrl.substring(expectedPrefix.length);
     }
 
-    // Asegurándonos que el servicio de S3 esté inicializado
     await this.awsS3Service.onModuleInit();
     const signedUrl = await this.awsS3Service.getSignedUrlForKey(key);
     return signedUrl;
@@ -386,7 +371,6 @@ export class ContentService {
       key = rawUrl.substring(expectedPrefix.length);
     }
 
-    // Asegurándonos que el servicio de S3 esté inicializado
     await this.awsS3Service.onModuleInit();
     const signedUrl = await this.awsS3Service.getSignedUrlForKey(key);
     return signedUrl;
@@ -436,7 +420,7 @@ export class ContentService {
   async getVideoByCode({ code }: MediaFetchByCodeDto): Promise<Buffer> {
     const content = await this.contentRepository.findOne({
       where: { code },
-      select: ['videoUrl'], // Propiedad en camel case según la Entity
+      select: ['videoUrl'],
     });
 
     if (!content) {
@@ -471,7 +455,7 @@ export class ContentService {
   async getVideoUrlById({ id }: MediaFetchByIdDto): Promise<string> {
     const content = await this.contentRepository.findOne({
       where: { id },
-      select: ['videoUrl'], // Propiedad en camel case según la Entity
+      select: ['videoUrl'],
     });
 
     if (!content) {
@@ -502,7 +486,7 @@ export class ContentService {
   async getVideoUrlByCode({ code }: MediaFetchByCodeDto): Promise<string> {
     const content = await this.contentRepository.findOne({
       where: { code },
-      select: ['videoUrl'], // Propiedad en camel case según la Entity
+      select: ['videoUrl'],
     });
 
     if (!content) {
@@ -533,7 +517,7 @@ export class ContentService {
   }: MediaFetchByCodeDto): Promise<Date | null> {
     const content = await this.contentRepository.findOne({
       where: { code },
-      select: ['publishDate'], // Propiedad en camel case según la Entity
+      select: ['publishDate'],
     });
 
     return content ? content.publishDate : null;

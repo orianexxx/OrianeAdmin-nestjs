@@ -1,20 +1,18 @@
-// src/embeddings/embeddings.controller.ts (Adjust path as necessary)
-import { Controller, Get, Param, Logger } from '@nestjs/common'; // Added ParseUUIDPipe if codes are UUIDs
+import { Controller, Get, Param, Logger } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
-import { AwsOsService } from '../../../aws/aws.os.service'; // Adjust path
+import { AwsOsService } from '../../../aws/aws.os.service';
 import { EmbeddingsService } from './embeddings.service';
 
-@ApiTags('Embeddings & Extraction') // Updated Tag
-@Controller('extraction') // Base path from original controller
+@ApiTags('Embeddings & Extraction')
+@Controller('extraction')
 export class EmbeddingsController {
-  private readonly logger = new Logger(EmbeddingsController.name); // Optional: if controller needs its own logging
+  private readonly logger = new Logger(EmbeddingsController.name);
 
   constructor(
-    private readonly embeddingsService: EmbeddingsService, // Renamed 'svc' to 'embeddingsService' for clarity
-    private readonly awsOsService: AwsOsService, // Renamed 'os' to 'awsOsService' for clarity
+    private readonly embeddingsService: EmbeddingsService,
+    private readonly awsOsService: AwsOsService,
   ) {}
 
-  /** Queue *all* un-embedded videos */
   @Get('embeddings/run/all')
   @ApiOperation({
     summary: 'Queue all unembedded videos for embedding processing.',
@@ -51,12 +49,10 @@ export class EmbeddingsController {
   })
   @ApiResponse({ status: 500, description: 'Internal server error.' })
   async embedByCode(@Param('code') code: string) {
-    // If 'code' is expected to be a UUID, add ParseUUIDPipe: @Param('code', ParseUUIDPipe)
     this.logger.log(`Request received to run embedding for code: ${code}`);
-    return this.embeddingsService.embedByCode(code); // platform defaults to 'instagram' in service
+    return this.embeddingsService.embedByCode(code);
   }
 
-  /** Quick yes/no check if a shortcode has been embedded */
   @Get('embeddings/verify/:code')
   @ApiOperation({
     summary: 'Verify if a specific video (by code) has already been embedded.',
@@ -75,17 +71,14 @@ export class EmbeddingsController {
   })
   @ApiResponse({ status: 500, description: 'Internal server error.' })
   async verifyEmbeddingStatus(@Param('code') code: string) {
-    // Renamed method, using public service method
-    // If 'code' is expected to be a UUID, add ParseUUIDPipe: @Param('code', ParseUUIDPipe)
     this.logger.log(
       `Request received to verify embedding status for code: ${code}`,
     );
-    return this.embeddingsService.checkEmbeddingStatus(code); // Call the new public method
+    return this.embeddingsService.checkEmbeddingStatus(code);
   }
 
-  /** Count videos (uses AwsOsService, independent of EmbeddingsService refactor) */
   @Get('embeddings/count/videos')
-  @ApiOperation({ summary: 'Get a count of videos from AwsOsService.' }) // Example summary
+  @ApiOperation({ summary: 'Get a count of videos from AwsOsService.' })
   @ApiResponse({
     status: 200,
     description: 'Count of videos.',
@@ -93,7 +86,7 @@ export class EmbeddingsController {
   })
   async countVideos() {
     this.logger.log('Request received to count videos via AwsOsService.');
-    const count = await this.awsOsService.count('videos'); // Assuming 'videos' is a valid key for os.count
+    const count = await this.awsOsService.count('videos');
     return { count };
   }
 }

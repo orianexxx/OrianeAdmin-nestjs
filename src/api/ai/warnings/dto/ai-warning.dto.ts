@@ -1,4 +1,3 @@
-// src/ai-warnings/dto/ai-warning.dto.ts
 import { ApiProperty, PartialType, OmitType } from '@nestjs/swagger';
 import {
   IsString,
@@ -10,8 +9,6 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { AiWarning } from '../../../../entities/ai-warnings.entity';
-
-// DTO for listing AI Warnings with pagination and search
 export class GetAiWarningsQueryDto {
   @ApiProperty({
     description: 'Number of records to skip.',
@@ -40,25 +37,19 @@ export class GetAiWarningsQueryDto {
   @IsString()
   search?: string;
 }
-
-// DTO for creating an AiWarning
-// Based on AiWarningPostPayload (Omit id, createdAt, and relation objects)
 export class CreateAiWarningDto extends OmitType(AiWarning, [
   'id',
   'createdAt',
-  'aiJob', // Relation object
-  'aiJobsRun', // Relation object
+  'aiJob',
+  'aiJobsRun',
 ] as const) {
-  // Add class-validator decorators to properties inherited from AiWarning
-  // if they are not already present or need overriding for API contract.
-  // For example, if AiWarning entity has jobId as just `string`, but for creation it's mandatory:
   @ApiProperty({
     description: 'Associated Job ID (UUID).',
     required: false,
     nullable: true,
   })
   @IsUUID()
-  @IsOptional() // Based on entity's nullable: true
+  @IsOptional()
   jobId: string | null;
 
   @ApiProperty({
@@ -89,13 +80,10 @@ export class CreateAiWarningDto extends OmitType(AiWarning, [
   jobRunId: string | null;
 }
 
-// DTO for updating an AiWarning (all fields optional)
 export class UpdateAiWarningDto extends PartialType(CreateAiWarningDto) {}
-
-// DTO for paginated AiWarning list response
 export class PaginatedAiWarningsResponseDto {
-  @ApiProperty({ type: () => [AiWarning] }) // Using the entity for data items
-  @ValidateNested({ each: true }) // If AiWarning itself had nested validated objects
+  @ApiProperty({ type: () => [AiWarning] })
+  @ValidateNested({ each: true })
   @Type(() => AiWarning)
   data: AiWarning[];
 

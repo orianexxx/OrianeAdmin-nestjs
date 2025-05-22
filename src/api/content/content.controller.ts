@@ -3,8 +3,6 @@ import {
   Get,
   Post,
   Param,
-  HttpException,
-  HttpStatus,
   Logger,
   Query,
   Body,
@@ -74,24 +72,6 @@ export class ContentController {
     return this.contentService.addMonitoredContent(addMonitoredContentDto);
   }
 
-  @Post('scheduler/run')
-  async triggerScheduler(): Promise<{ message: string }> {
-    this.logger.log(`📅 Manually triggering scheduled content collection`);
-    try {
-      await this.contentService.triggerScheduler();
-      return { message: 'Content scheduler triggered successfully' };
-    } catch (error) {
-      this.logger.error(
-        `Error triggering scheduler: ${error.message}`,
-        error.stack,
-      );
-      throw new HttpException(
-        error.message,
-        error.status || HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
   @Get('refresh-content/:code')
   async refreshContentByCode(
     @Param('code') code: string,
@@ -126,7 +106,6 @@ export class ContentController {
 
   @Get('get-video/buffer/:id_code')
   async getVideo(@Param('id_code') id_code: string): Promise<Buffer> {
-    // Asumiendo que la longitud del ID es mayor que 28 para videos.
     if (id_code.length > 28) {
       const mediaFetchByIdDto: MediaFetchByIdDto = { id: id_code };
       return await this.contentService.getVideoById(mediaFetchByIdDto);
@@ -158,12 +137,11 @@ export class ContentController {
   @Get('get-frames-image/:code/:frame_number')
   async getFramesImage(
     @Param('code') code: string,
-    @Param('frame_number', ParseIntPipe) frame_number: number, // Asegura que frame_number sea un número
+    @Param('frame_number', ParseIntPipe) frame_number: number,
   ): Promise<string> {
     const getFramesImageDto: GetFramesImageDto = {
       code,
       frameNumber: frame_number,
-      // platform y extension usarán los valores por defecto del servicio si no se especifican aquí
     };
     return await this.contentService.getFramesImage(getFramesImageDto);
   }

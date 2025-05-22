@@ -1,10 +1,9 @@
-// src/modules/frames-extraction/frames-extraction.controller.ts (Adjust path as necessary)
-import { Controller, Get, Logger, Param } from '@nestjs/common'; // Added ParseUUIDPipe if 'code' can be a UUID
+import { Controller, Get, Logger, Param } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { FramesExtractionService } from './frames.service';
 
-@ApiTags('Extraction - Frames') // More specific tag
-@Controller('extraction') // Base path from original controller
+@ApiTags('Extraction - Frames')
+@Controller('extraction')
 export class FramesExtractionController {
   private readonly logger = new Logger(FramesExtractionController.name);
 
@@ -29,7 +28,6 @@ export class FramesExtractionController {
     description: 'Internal server error during the process.',
   })
   async extractAllFrames() {
-    // Renamed to match service method for clarity
     this.logger.log(
       'Request received to run frame extraction for all eligible content.',
     );
@@ -59,13 +57,9 @@ export class FramesExtractionController {
   })
   @ApiResponse({ status: 500, description: 'Internal server error.' })
   async extractFramesByCode(@Param('code') code: string) {
-    // Renamed to match service method
-    // If 'code' is generally a UUID in your system for insta_content, consider using ParseUUIDPipe:
-    // @Param('code', ParseUUIDPipe) code: string
     this.logger.log(
       `Request received to run frame extraction for code: ${code}`,
     );
-    // The 'platform' parameter in the service defaults to 'instagram', which is fine.
     return await this.framesExtractionService.extractFramesByCode(code);
   }
 
@@ -108,7 +102,6 @@ export class FramesExtractionController {
   })
   @ApiResponse({ status: 500, description: 'Internal server error.' })
   async verifyExtractionByCode(@Param('code') code: string) {
-    // If 'code' is generally a UUID, consider using ParseUUIDPipe
     this.logger.log(
       `Request received to verify frame extraction status for code: ${code}`,
     );

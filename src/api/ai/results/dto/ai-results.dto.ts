@@ -1,4 +1,3 @@
-// src/ai-results/dto/ai-results.dto.ts
 import { ApiProperty, PartialType, OmitType } from '@nestjs/swagger';
 import {
   IsString,
@@ -13,9 +12,8 @@ import {
   Max,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { AiResult } from '../../../../entities/ai-results.entity'; // Import the entity
+import { AiResult } from '../../../../entities/ai-results.entity';
 
-// DTO for common query parameters (pagination, sorting, search)
 export class GetAiResultsQueryDto {
   @ApiProperty({
     description: 'Number of records to skip.',
@@ -64,7 +62,6 @@ export class GetAiResultsQueryDto {
   search?: string;
 }
 
-// DTO for getting matches count by job ID
 export class GetAiMatchesCountQueryDto {
   @ApiProperty({
     description: 'Similarity threshold.',
@@ -81,15 +78,13 @@ export class GetAiMatchesCountQueryDto {
   threshold?: number = 0.5;
 }
 
-// DTO for creating an AiResult (based on AiResultPostPayload type we discussed)
-// Omit auto-generated fields and relations that should be set via IDs
 export class CreateAiResultDto extends OmitType(AiResult, [
   'id',
   'createdAt',
-  'aiJob', // Relation object
-  'aiJobsRun', // Relation object
+  'aiJob',
+  'aiJobsRun',
 ] as const) {
-  // Ensure all required fields from AiResult (excluding omitted ones) are here
+  // TODO: Ensure all required fields from AiResult (excluding omitted ones) are here
   // and validated. TypeORM entity decorators for nullability and defaults
   // will define what's truly required at DB level.
   // class-validator decorators here define API contract.
@@ -136,8 +131,8 @@ export class CreateAiResultDto extends OmitType(AiResult, [
     isArray: true,
   })
   @IsArray()
-  @ValidateNested({ each: true }) // Validate each object in the array
-  @Type(() => FrameResultItemDto) // Ensure class-transformer transforms plain objects to FrameResultItemDto instances
+  @ValidateNested({ each: true })
+  @Type(() => FrameResultItemDto)
   frameResults: FrameResultItemDto[];
 
   @ApiProperty({ type: 'number', format: 'float' })
@@ -145,19 +140,17 @@ export class CreateAiResultDto extends OmitType(AiResult, [
   processedInSecs: number;
 }
 
-// DTO for updating an AiResult (usually a subset of fields)
 export class UpdateAiResultDto extends PartialType(CreateAiResultDto) {}
 
-// DTO for the response of a single AiResult (can be the entity itself or a stripped-down version)
+// TODO: DTO for the response of a single AiResult (can be the entity itself or a stripped-down version)
 // For now, we can assume the entity AiResult is fine for responses.
 // If you need to transform or omit fields for responses, create a specific Response DTO.
 // Example: export class AiResultResponseDto extends AiResult {}
 
-// DTO for paginated AiResult list response
 export class PaginatedAiResultsResponseDto {
-  @ApiProperty({ type: () => [AiResult] }) // Using the entity for data items
+  @ApiProperty({ type: () => [AiResult] })
   @ValidateNested({ each: true })
-  @Type(() => AiResult) // Important for class-transformer if you transform responses
+  @Type(() => AiResult)
   data: AiResult[];
 
   @ApiProperty({ example: 100 })

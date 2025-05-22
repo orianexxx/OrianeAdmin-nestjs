@@ -57,11 +57,10 @@ export class QueueAiJobDto {
   threshold?: number;
 }
 
-// DTO for updating an existing AiJob (e.g., its threshold)
 export class UpdateAiJobDto extends PartialType(
-  PickType(AiJob, ['threshold', 'useGpu', 'model'] as const), // Specify only updatable fields
+  PickType(AiJob, ['threshold', 'useGpu', 'model'] as const),
 ) {
-  // You can add other specific fields if they are updatable, e.g. a job 'name' or 'state' if AiJob had them
+  // TODO
 }
 
 export class GetAiJobsQueryDto {
@@ -106,7 +105,6 @@ export class AiJobBasicResponseDto extends PickType(AiJob, [
   'monitoredVideo',
   'publishDate',
   'threshold',
-  // Add 'state' here if AiJob entity gets a state field
 ] as const) {}
 
 export class GetAiJobsResponseDto {
@@ -119,7 +117,6 @@ export class GetAiJobsResponseDto {
   total: number;
 }
 
-// DTO for the response of the main runJob method (executed by Bull Processor)
 export class RunJobResultDto {
   @ApiProperty()
   jobId: string;
@@ -144,7 +141,7 @@ export class MonitoredVideoCodeDetailsDto {
 
   @ApiProperty()
   @IsBoolean()
-  is_extracted: boolean; // Matches the field selected in the service
+  is_extracted: boolean;
 }
 
 export class MonitoredVideoGroupDto {
