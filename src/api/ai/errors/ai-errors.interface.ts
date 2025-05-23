@@ -1,10 +1,10 @@
 export interface AiError {
   id: string;
-  job_id: string;
   created_at: Date;
-  video: string;
+  job_id: string;
+  job_run_id: string;
+  watched_video: string; // shortcode
+  error_message: string;
 }
-
 export type AiErrors = AiError[];
-
-export type AiErrorPost = Omit<AiError, 'id' | 'createdAt'>;
+export type AiErrorPost = Omit<AiError, 'id' | 'created_at'>;

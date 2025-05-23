@@ -14,15 +14,17 @@ export class AiResultsService {
   async getAiResults(
     offset: number,
     limit: number,
-    search?: string,
+    order?: 'asc' | 'desc' | null,
+    sortBy?: string | null,
+    search?: string | null,
   ): Promise<{ data: AiResults; total: number }> {
-    const { data, error } = await this.db
-      .getClient()
-      .rpc('search_ai_results_json', {
-        p_offset: offset,
-        p_limit: limit,
-        p_search: search || '',
-      });
+    const { data, error } = await this.db.getClient().rpc('search_ai_results', {
+      p_offset: offset,
+      p_limit: limit,
+      p_search: search || '',
+      p_order: order || 'desc',
+      p_sort: sortBy || 'created_at',
+    });
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
@@ -33,15 +35,17 @@ export class AiResultsService {
   async getAiMatches(
     offset: number,
     limit: number,
-    search?: string,
+    order?: 'asc' | 'desc' | null,
+    sortBy?: string | null,
+    search?: string | null,
   ): Promise<{ data: AiResults; total: number }> {
-    const { data, error } = await this.db
-      .getClient()
-      .rpc('search_ai_matches_json', {
-        p_offset: offset,
-        p_limit: limit,
-        p_search: search || '',
-      });
+    const { data, error } = await this.db.getClient().rpc('search_ai_matches', {
+      p_offset: offset,
+      p_limit: limit,
+      p_search: search || '',
+      p_order: order || 'desc',
+      p_sort: sortBy || 'created_at',
+    });
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
@@ -49,11 +53,15 @@ export class AiResultsService {
     return { data: parsed.rows || [], total: parsed.total || 0 };
   }
 
-  async getAiMatchesByJobId(jobId: string): Promise<{ matches: number }> {
+  async getAiMatchesByJobId(
+    jobId: string,
+    threshold: number,
+  ): Promise<{ matches: number }> {
     const { data, error } = await this.db
       .getClient()
       .rpc('count_high_similarity_for_job', {
-        job: jobId,
+        job_id_param: jobId,
+        threshold_param: threshold,
       });
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
@@ -106,5 +114,18 @@ export class AiResultsService {
     const supabase = this.db.getClient();
     const { error } = await supabase.from('ai_results').delete().eq('id', id);
     if (error) throw new Error(error.message);
+  }
+
+  async postAiMatchesMistake(
+    id: string,
+  ): Promise<{ message: string; success: boolean }> {
+    const supabase = this.db.getClient();
+    const { error } = await supabase
+      .from('mistaken_matches')
+      .insert({ ai_result_id: id });
+    if (error) {
+      return { message: error.message, success: false };
+    }
+    return { message: 'Match marked as mistake', success: true };
   }
 }

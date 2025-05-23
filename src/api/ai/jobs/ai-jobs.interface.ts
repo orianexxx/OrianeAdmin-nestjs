@@ -1,25 +1,31 @@
-export interface AiJob extends isAuditable {
+export type AiJobState = 'STARTING' | 'RUNNING' | 'FINISHED' | 'FAILED';
+
+export interface AiJob {
   id: string;
-  state: AiJobState;
+  created_at: Date;
   model: string;
   use_gpu: boolean;
   monitored_video: string;
   published_date: Date;
-  processed_videos: number[];
-  start_dates: Date[];
-  end_dates: Date[];
+  threshold: number;
 }
-
-export type AiJobState = 'STARTING' | 'RUNNING' | 'FINISHED' | 'FAILED';
-
 export type AiJobs = AiJob[];
+export type AiJobPost = Omit<AiJob, 'id' | 'created_at'>;
 
-export type AiJobPost = Omit<AiJob, 'id' | 'created_at' | 'finished_at'>;
-
-export interface FramesJob extends isAuditable {
+export interface AiJobRun {
   id: string;
-  started_at: Date;
-  started_videos: number;
-  current_videos: number;
-  ended_at: Date | null;
+  created_at: Date;
+  job_id: string;
+  comparisons_to_process: number;
+  comparisons_processed: number;
+  warnings_count: number;
+  comparisons_failed: number;
+  last_video_code: string | null;
+  last_published_date: Date | null;
+  started_at: Date | null;
+  finished_at: Date | null;
+  state: AiJobState;
+  estimated_cost: number;
 }
+export type AiJobRuns = AiJobRun[];
+export type AiJobRunPost = Omit<AiJobRun, 'id' | 'created_at'>;

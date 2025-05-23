@@ -8,8 +8,10 @@ import {
   Param,
   Query,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { InstaProfilesService } from '../../../api/users/instagram/insta_profile.service';
 
+@ApiTags('Users')
 @Controller('users/instagram')
 export class InstaProfilesController {
   constructor(private readonly profilesService: InstaProfilesService) {}

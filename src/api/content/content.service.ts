@@ -1,7 +1,6 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
-import { AwsSqsService } from '../../aws/aws.sqs.service';
 import { AwsS3Service } from '../../aws/aws.s3.service';
 import { SupabaseService } from '../../database/supabase.service';
 import { ContentCollectorService } from '../../tasks/collector/contentCollector.service';
@@ -48,7 +47,7 @@ export class ContentService {
       query = query.eq('is_watched', true);
     }
     if (search) {
-      query = query.ilike('username', `%${search}%`);
+      query = query.or(`username.ilike.%${search}%,code.ilike.%${search}%`);
     }
     const { count, error: countError } = await query;
     if (countError) {
@@ -136,7 +135,6 @@ export class ContentService {
         .from('insta_content')
         .update({
           caption: media?.caption?.text,
-          status: mediaData?.status,
           reshare_count: media?.reshare_count,
           ig_play_count: media?.ig_play_count,
           like_count: media?.like_count,
@@ -316,292 +314,6 @@ export class ContentService {
       throw new Error(`Error creating protected content: ${error.message}`);
     }
     return data;
-  }
-
-  /**
-   * Add monitored content
-   * @description This function adds monitored content to the database.
-   * @param url
-   * @param username
-   * @returns {status: string, message: string, data?: any[]}
-   */
-  async updateWatchedContentTimestamp(): Promise<void> {
-    const supabase = this.db.getClient();
-    const { error } = await supabase
-      .from('global_events')
-      .update({ last_content_collector_at: new Date().toISOString() })
-      .eq('id', 0)
-      .single();
-    if (error) {
-      this.logger.error(
-        `❌ Failed to update watched_users_updates timestamp: ${error.message}`,
-      );
-      throw new HttpException(
-        'Failed to update last execution timestamp',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    this.logger.log(`🕒 Successfully updated watched_users_updates timestamp`);
-  }
-
-  /**
-   * Refresh all content
-   * @description This function refreshes all content by fetching the content from the database and refreshing it.
-   * @returns {status: string, message: string, data?: any[]}
-   */
-  async refreshAllContent(): Promise<{
-    status: string;
-    message: string;
-    data?: any[];
-  }> {
-    try {
-      const supabase = this.db.getClient();
-      const { data, error } = await supabase
-        .from('insta_content')
-        .select('code')
-        .eq('is_deactivated', false);
-      if (error) {
-        throw new HttpException(
-          'Error fetching content',
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      const codes = data.map((c) => c.code);
-      await Promise.all(
-        codes.map(async (code) => {
-          await this.refreshContentByCode(code);
-        }),
-      );
-      return { status: 'success', message: `All content refreshed` };
-    } catch (error) {
-      this.logger.error(`Error refreshing all content: ${error.message}`);
-      throw new HttpException(
-        'Error refreshing all content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
-  /**
-   * Get the progress of the refresh all content
-   * @description This function gets the progress of the refresh all content by fetching the total number of content and the number of content refreshed.
-   * @returns {total: number, refreshed: number, progress: number}
-   */
-  async getRefreshAllContentProgress(): Promise<{
-    total: number;
-    refreshed: number;
-    progress: number;
-  }> {
-    try {
-      const supabase = this.db.getClient();
-      const { data, error } = await supabase
-        .from('insta_content')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_deactivated', false);
-      if (error) {
-        throw new HttpException(
-          'Error fetching content',
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      const total = data.length;
-      const refreshed = data.filter((c) => c.last_refreshed_at).length;
-      const progress = Math.round((refreshed / total) * 100 * 100) / 100;
-      return {
-        total,
-        refreshed,
-        progress,
-      };
-    } catch (error) {
-      this.logger.error(
-        `Error getting refresh all content progress: ${error.message}`,
-      );
-      throw new HttpException(
-        'Error getting refresh all content progress',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
-  /**
-   * Update watched users content
-   * @description This function updates the watched users content by fetching the users from the database and sending them to the queue.
-   * It also updates the timestamp of the watched users updates.
-   * @returns {total: number, dispatched: number}
-   */
-  async updateWatchedUsersContent(): Promise<{
-    total: number;
-    dispatched: number;
-    success: boolean;
-  }> {
-    try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const limit = 1000;
-      let offset = 0;
-      let totalUsernames = 0;
-      let dispatchedUsernames = 0;
-      const queueUrl = this.configService.get<string>('AWS_SQS_CONTENT_URL');
-      if (!queueUrl) {
-        throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
-      }
-      const awsService = new AwsSqsService(this.configService, queueUrl);
-      await awsService.onModuleInit();
-      while (true) {
-        const { data: users, error } = await this.db
-          .getClient()
-          .from('oriane_users')
-          .select('username')
-          .eq('is_watched', true)
-          .eq('is_deactivated', false)
-          .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`)
-          .range(offset, offset + limit - 1);
-        if (error) {
-          throw new HttpException(
-            'Failed to fetch watched users',
-            HttpStatus.INTERNAL_SERVER_ERROR,
-          );
-        }
-        if (!users || users.length === 0) {
-          break;
-        }
-        const usernames = users.map((u) => u.username).filter(Boolean);
-        totalUsernames += usernames.length;
-        const batchSize = 10;
-        for (let i = 0; i < usernames.length; i += batchSize) {
-          const batch = usernames.slice(i, i + batchSize);
-          const results = await Promise.all(
-            batch.map((username) =>
-              awsService
-                .sendMessage({ username })
-                .then(() => true)
-                .catch((err) => {
-                  this.logger.error(
-                    `Failed to send message for ${username}: ${err.message}`,
-                  );
-                  return false;
-                }),
-            ),
-          );
-          dispatchedUsernames += results.filter((sent) => sent).length;
-        }
-        offset += limit;
-      }
-      await this.updateWatchedContentTimestamp();
-      return {
-        total: totalUsernames,
-        dispatched: dispatchedUsernames,
-        success: true,
-      };
-    } catch (error) {
-      this.logger.error(
-        `Error updating watched users content: ${error.message}`,
-      );
-      throw new HttpException(
-        'Failed to update watched users content',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
-  /**
-   * Update watched users content by username
-   * @param username
-   * @description This function updates the watched users content by fetching the user from the database and sending them to the queue.
-   * It also updates the timestamp of the watched users updates.
-   * @returns {status: string, message: string}
-   */
-  async updateWatchedUsersContentByUsername(username: string): Promise<{
-    status: string;
-    message: string;
-  }> {
-    try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const { data: user, error: userError } = await this.db
-        .getClient()
-        .from('oriane_users')
-        .select('username')
-        .eq('username', username)
-        .single();
-      if (userError || !user) {
-        throw new HttpException(
-          `User not found: ${username}`,
-          HttpStatus.NOT_FOUND,
-        );
-      }
-      const queueUrl = this.configService.get<string>('AWS_SQS_CONTENT_URL');
-      if (!queueUrl) {
-        throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
-      }
-      const awsService = new AwsSqsService(this.configService, queueUrl);
-      await awsService.onModuleInit();
-      await awsService.sendMessage({ username }).catch((err) => {
-        this.logger.error(
-          `Failed to send message for ${username}: ${err.message}`,
-        );
-      });
-      return {
-        status: 'success',
-        message: `Content update triggered for ${username}`,
-      };
-    } catch (error) {
-      this.logger.error(
-        `Error updating watched users content: ${error.message}`,
-      );
-      throw new HttpException(
-        `Failed to run update watched user content for ${username}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
-  /**
-   * Get the progress of the update watched users content
-   * @description This function gets the progress of the update watched users content by fetching the total number of watched users and the number of users fetched today.
-   * @returns {total: number, fetched: number, progress: number}
-   */
-  async getUpdateWatchedContentProgress(): Promise<{
-    total: number;
-    fetched: number;
-    progress: number;
-  }> {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const tomorrowStart = new Date(todayStart);
-    tomorrowStart.setDate(todayStart.getDate() + 1);
-    const { count: total, error: totalError } = await this.db
-      .getClient()
-      .from('oriane_users')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_watched', true)
-      .eq('is_deactivated', false);
-    if (totalError) {
-      throw new HttpException(
-        'Error fetching total watched users',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    const { count: fetchedToday, error: todayError } = await this.db
-      .getClient()
-      .from('oriane_users')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_watched', true)
-      .eq('is_deactivated', false)
-      .gte('last_fetched', todayStart.toISOString())
-      .lt('last_fetched', tomorrowStart.toISOString());
-    if (todayError) {
-      throw new HttpException(
-        'Error fetching today-fetched users',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    const progress = Math.round((fetchedToday / total) * 100 * 100) / 100;
-    return {
-      total,
-      fetched: fetchedToday,
-      progress,
-    };
   }
 
   /**
@@ -881,5 +593,164 @@ export class ContentService {
       );
     }
     return data.publish_date;
+  }
+
+  /**
+   * Get frames image by code and frame number
+   * @param code
+   * @param frame_number
+   * @param extension
+   * @returns {Promise<string>}
+   */
+  async getFramesImage(
+    code: string,
+    frame_number: number,
+    platform: 'instagram' | 'tiktok' = 'instagram',
+    extension: string = 'jpg',
+  ): Promise<string> {
+    try {
+      const key = `${platform}/${code}/frames/${frame_number}.${extension}`;
+      const awsService = new AwsS3Service(this.configService);
+      await awsService.onModuleInit();
+      const signedUrl = await awsService.getSignedUrlForKey(key);
+      return signedUrl;
+    } catch (error) {
+      this.logger.error(
+        `Error getting frame image for code ${code}, frame ${frame_number}: ${error.message}`,
+      );
+      throw new HttpException('Frame image not found', HttpStatus.NOT_FOUND);
+    }
+  }
+
+  /**
+   * Delete content by code
+   * @param code
+   * @returns {Promise<void>}
+   */
+  async deleteContent(code: string): Promise<void> {
+    const supabase = this.db.getClient();
+    const { error } = await supabase
+      .from('insta_content')
+      .delete()
+      .eq('code', code);
+    if (error) {
+      throw new HttpException(
+        'Error deleting content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /**
+   * Delete content by id
+   * @param id
+   * @returns {Promise<void>}
+   */
+  async deleteContentById(id: string): Promise<void> {
+    const supabase = this.db.getClient();
+    const { error } = await supabase
+      .from('insta_content')
+      .delete()
+      .eq('id', id);
+    if (error) {
+      throw new HttpException(
+        'Error deleting content',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /**
+   * Get content count
+   * @returns {Promise<number>}
+   */
+  async getContentCount(): Promise<number> {
+    const supabase = this.db.getClient();
+    const { count, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true });
+    if (error) {
+      throw new HttpException(
+        'Error fetching content count',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return count || 0;
+  }
+
+  /**
+   * Get monitored content count
+   * @returns {Promise<number>}
+   */
+  async getMonitoredContentCount(): Promise<number> {
+    const supabase = this.db.getClient();
+    const { count, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_monitored', true);
+    if (error) {
+      throw new HttpException(
+        'Error fetching content count',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return count || 0;
+  }
+
+  /**
+   * Get watched content count
+   * @returns {Promise<number>}
+   */
+  async getWatchedContentCount(): Promise<number> {
+    const supabase = this.db.getClient();
+    const { count, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true);
+    if (error) {
+      throw new HttpException(
+        'Error fetching content count',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return count || 0;
+  }
+
+  /**
+   * Get downloaded videos count
+   * @returns {Promise<number>}
+   */
+  async getDownloadedVideosCount(): Promise<number> {
+    const supabase = this.db.getClient();
+    const { count, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_downloaded', true);
+    if (error) {
+      throw new HttpException(
+        'Error fetching content count',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return count || 0;
+  }
+
+  /**
+   * Get extracted videos count
+   * @returns {Promise<number>}
+   */
+  async getExtractedVideosCount(): Promise<number> {
+    const supabase = this.db.getClient();
+    const { count, error } = await supabase
+      .from('insta_content')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_extracted', true);
+    if (error) {
+      throw new HttpException(
+        'Error fetching content count',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    return count || 0;
   }
 }

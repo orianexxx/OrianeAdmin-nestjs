@@ -1,24 +1,17 @@
-export interface InstaContent {
-  image_url: string;
-  code: string;
-  caption: string;
-  username: string;
-  coauthor_producers: string[];
-  monitored_by: string[];
-}
 export interface AiResult {
   id: string;
-  job_id: string;
-  monitored: string;
-  watched: string;
-  similarity: number;
-  processed_in_secs: number;
-  metadata: JSON | null;
   created_at: Date;
-  monitoredContent?: InstaContent;
-  watchedContent?: InstaContent;
+  job_id: string;
+  job_run_id: string;
+  model: string;
+  monitored_video: string; // shortcode
+  watched_video: string; // shortcode
+  similarity: number; // 0-1 model similarity score
+  avg_similarity: number; // 0-1 frames similarity average
+  std_similarity: number; // 0-1 frames similarity standard deviation
+  max_similarity: number; // 0-1 frames similarity max
+  frame_results: JSON[]; // array of JSON objects with frame_number and similarity score
+  processed_in_secs: number; // time taken to process the video
 }
-
 export type AiResults = AiResult[];
-
-export type AiResultPost = Omit<AiResult, 'id' | 'createdAt'>;
+export type AiResultPost = Omit<AiResult, 'id' | 'created_at'>;

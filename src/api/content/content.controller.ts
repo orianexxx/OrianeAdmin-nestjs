@@ -8,9 +8,12 @@ import {
   Logger,
   Query,
   Body,
+  Delete,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ContentService } from './content.service';
 
+@ApiTags('Instagram Contents')
 @Controller('content')
 export class ContentController {
   private readonly logger = new Logger(ContentController.name);
@@ -30,6 +33,31 @@ export class ContentController {
       +limit,
       search,
     );
+  }
+
+  @Get('all/count')
+  async getContentCount() {
+    return this.contentService.getContentCount();
+  }
+
+  @Get('all/monitored/count')
+  async getMonitoredContentCount() {
+    return this.contentService.getMonitoredContentCount();
+  }
+
+  @Get('all/watched/count')
+  async getWatchedContentCount() {
+    return this.contentService.getWatchedContentCount();
+  }
+
+  @Get('all/downloaded/count')
+  async getDownloadedVideosCount() {
+    return await this.contentService.getDownloadedVideosCount();
+  }
+
+  @Get('all/extracted/count')
+  async getExtractedVideosCount() {
+    return await this.contentService.getExtractedVideosCount();
   }
 
   @Post('add-monitored-content')
@@ -74,33 +102,6 @@ export class ContentController {
     return await this.contentService.refreshContentByCode(code);
   }
 
-  @Get('refresh-content/all')
-  async refreshAllContent() {
-    return await this.contentService.refreshAllContent();
-  }
-
-  @Get('refresh-content/all/progress')
-  async getRefreshContentProgress() {
-    return await this.contentService.getRefreshAllContentProgress();
-  }
-
-  @Get('run-update-watched-content/all')
-  async updateAllWatchedContent() {
-    return await this.contentService.updateWatchedUsersContent();
-  }
-
-  @Get('run-update-watched-content/all/progress')
-  async getUpdateWatchedContentProgress() {
-    return await this.contentService.getUpdateWatchedContentProgress();
-  }
-
-  @Get('run-update-watched-content/:username')
-  async updateAllWatchedContentByUsername(@Param('username') username: string) {
-    return await this.contentService.updateWatchedUsersContentByUsername(
-      username,
-    );
-  }
-
   @Get('get-image/buffer/:id_code')
   async getPortraitImage(@Param('id_code') id_code: string) {
     if (id_code.length > 22) {
@@ -140,5 +141,23 @@ export class ContentController {
   @Get('get-published-date/:code')
   async getPublishDateByCode(@Param('code') code: string) {
     return await this.contentService.getPublishDateByCode(code);
+  }
+
+  @Get('get-frames-image/:code/:frame_number')
+  async getFramesImage(
+    @Param('code') code: string,
+    @Param('frame_number') frame_number: number,
+  ) {
+    return await this.contentService.getFramesImage(code, frame_number);
+  }
+
+  @Delete('code/:code')
+  async deleteContent(@Param('code') code: string) {
+    return await this.contentService.deleteContent(code);
+  }
+
+  @Delete('id/:id')
+  async deleteContentById(@Param('id') id: string) {
+    return await this.contentService.deleteContentById(id);
   }
 }

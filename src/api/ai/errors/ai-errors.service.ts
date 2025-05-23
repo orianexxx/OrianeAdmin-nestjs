@@ -21,32 +21,27 @@ export class AiErrorsService {
       .from('ai_errors')
       .select('*', { count: 'estimated' })
       .order('created_at', { ascending: false });
-
     if (search) {
-      query = query.ilike('name', `%${search}%`);
+      query = query.ilike(
+        'id, job_id, job_run_id, watched_video, error_message',
+        `%${search}%`,
+      );
     }
-
     const { count, error: countError } = await query;
-
     if (countError) {
       throw new HttpException(
         countError.message,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-
     if (offset >= count) {
       return { data: [], total: count };
     }
-
     query = query.range(offset, Math.min(offset + limit - 1, count - 1));
-
     const { data, error } = await query;
-
     if (error) {
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
     }
-
     return { data, total: count ?? 0 };
   }
 

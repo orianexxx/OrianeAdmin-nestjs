@@ -1,6 +1,6 @@
 import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { SupabaseService } from '../../database/supabase.service';
-import { MetricsService } from '../../tasks/metrics/metrics.service';
+import { MetricsService } from '../../tasks/engagement/metrics/metrics.service';
 
 @Injectable()
 export class JobManagerService {

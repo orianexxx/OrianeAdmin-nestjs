@@ -9,10 +9,12 @@ import {
   Query,
   ParseIntPipe,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AiErrorsService } from './ai-errors.service';
 import type { AiError, AiErrorPost, AiErrors } from './ai-errors.interface';
 
-@Controller('ai/errors')
+@ApiTags('AI Errors')
+@Controller('ai-errors')
 export class AiErrorsController {
   constructor(private readonly aiErrorsService: AiErrorsService) {}
 

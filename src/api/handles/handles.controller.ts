@@ -18,7 +18,7 @@ import { HandlesService } from './handles.service';
 import { FileLoggingInterceptor } from '../../middleware/file-logging.interceptor';
 import { type ApiFilter } from '../../utils/api';
 
-@ApiTags('Oriane Users')
+@ApiTags('Handles')
 @Controller('handles')
 export class HandlesController {
   private readonly logger = new Logger(HandlesController.name);

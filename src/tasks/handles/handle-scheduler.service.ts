@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, HttpException, HttpStatus } from '@nestjs/common';
 import { SupabaseService } from '../../database/supabase.service';
 import { ProfileCollectorService } from '../profile/profileCollector.service';
+import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class HandleSchedulerService {
@@ -9,6 +10,7 @@ export class HandleSchedulerService {
   constructor(
     private readonly supabase: SupabaseService,
     private readonly profileCollectorService: ProfileCollectorService,
+    private readonly configService: ConfigService,
   ) {}
   private getNextMonthStart(): string {
     const now = new Date();
@@ -276,5 +278,50 @@ export class HandleSchedulerService {
     }
 
     this.logger.log('All handles processed successfully.');
+  }
+
+  async refreshAllHandlesProgress(): Promise<{
+    total: number;
+    fetched: number;
+    progress: number;
+  }> {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const tomorrowStart = new Date(todayStart);
+    tomorrowStart.setDate(todayStart.getDate() + 1);
+    const { count: total, error: totalError } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true)
+      .eq('is_deactivated', false)
+      .neq('account_status', 'error');
+    if (totalError) {
+      throw new HttpException(
+        'Error fetching total watched users',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    const { count: fetchedToday, error: todayError } = await this.supabase
+      .getClient()
+      .from('oriane_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_watched', true)
+      .eq('is_deactivated', false)
+      .neq('account_status', 'error')
+      .gte('last_checked', todayStart.toISOString())
+      .lt('last_checked', tomorrowStart.toISOString());
+    if (todayError) {
+      throw new HttpException(
+        'Error fetching today-fetched users',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+    const progress = Math.round((fetchedToday / total) * 100 * 100) / 100;
+    return {
+      total,
+      fetched: fetchedToday,
+      progress,
+    };
   }
 }

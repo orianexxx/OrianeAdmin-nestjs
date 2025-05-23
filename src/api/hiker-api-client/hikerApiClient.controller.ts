@@ -2,7 +2,7 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { HikerApiClientService } from './hikerApiClient.service';
 
-@ApiTags('Hiker API Client')
+@ApiTags('Instagram Scrapper')
 @Controller('tasks/hiker-api-client')
 export class HikerController {
   constructor(private readonly hikerApiService: HikerApiClientService) {}

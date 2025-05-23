@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AwsSqsService } from './aws.sqs.service';
+import { AwsS3Service } from './aws.s3.service';
+import { AwsOsService } from './aws.os.service';
 
 @Module({
   imports: [ConfigModule],
@@ -15,7 +17,9 @@ import { AwsSqsService } from './aws.sqs.service';
       },
       inject: [ConfigService],
     },
+    AwsS3Service,
+    AwsOsService,
   ],
-  exports: [AwsSqsService],
+  exports: [AwsSqsService, AwsS3Service, AwsOsService],
 })
 export class AwsModule {}

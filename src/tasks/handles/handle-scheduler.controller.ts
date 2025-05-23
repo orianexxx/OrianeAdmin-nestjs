@@ -1,6 +1,14 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Query,
+  HttpException,
+  HttpStatus,
+} from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { HandleSchedulerService } from './handle-scheduler.service';
 
+@ApiTags('Tasks')
 @Controller('handle-scheduler')
 export class HandleSchedulerController {
   constructor(
@@ -38,5 +46,19 @@ export class HandleSchedulerController {
       success: true,
       message: 'Handles refreshed successfully.',
     };
+  }
+
+  @Get('refresh-progress')
+  async refreshAllHandlesProgress() {
+    try {
+      const result =
+        await this.handleSchedulerService.refreshAllHandlesProgress();
+      return result;
+    } catch (error) {
+      throw new HttpException(
+        error.message || 'Failed to refresh handles progress',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 }

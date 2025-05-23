@@ -5,8 +5,10 @@ import {
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ContentCollectorService } from './contentCollector.service';
 
+@ApiTags('Tasks')
 @Controller('content/collector')
 export class ContentCollectorController {
   constructor(

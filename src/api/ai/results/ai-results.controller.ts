@@ -9,10 +9,12 @@ import {
   Query,
   ParseIntPipe,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AiResultsService } from './ai-results.service';
 import type { AiResult, AiResultPost, AiResults } from './ai-results.interface';
 
-@Controller('ai/results')
+@ApiTags('AI Results')
+@Controller('ai-results')
 export class AiResultsController {
   constructor(private readonly aiResultsService: AiResultsService) {}
 
@@ -21,9 +23,17 @@ export class AiResultsController {
     @Query('offset', ParseIntPipe)
     offset: number,
     @Query('limit', ParseIntPipe) limit: number,
-    @Query('search') search?: string,
+    @Query('order') order?: 'asc' | 'desc' | null,
+    @Query('sort_by') sortBy?: string | null,
+    @Query('search') search?: string | null,
   ): Promise<{ data: AiResults; total: number }> {
-    return this.aiResultsService.getAiResults(offset, limit, search);
+    return this.aiResultsService.getAiResults(
+      offset,
+      limit,
+      order,
+      sortBy,
+      search,
+    );
   }
 
   @Get('matches')
@@ -31,17 +41,34 @@ export class AiResultsController {
     @Query('offset', ParseIntPipe)
     offset: number,
     @Query('limit', ParseIntPipe) limit: number,
-    @Query('search') search?: string,
+    @Query('order') order?: 'asc' | 'desc' | null,
+    @Query('sort_by') sortBy?: string | null,
+    @Query('search') search?: string | null,
   ): Promise<{ data: AiResults; total: number }> {
-    return this.aiResultsService.getAiMatches(offset, limit, search);
+    return this.aiResultsService.getAiMatches(
+      offset,
+      limit,
+      order,
+      sortBy,
+      search,
+    );
   }
 
   @Get('matches/number/:jobId')
-  async getAiMatchesByJobId(@Param('jobId') jobId: string): Promise<{
-    matches: number;
-  }> {
-    return this.aiResultsService.getAiMatchesByJobId(jobId);
+  async getAiMatchesByJobId(
+    @Param('jobId') jobId: string,
+    @Query('threshold') threshold: number = 0.5,
+  ): Promise<{ matches: number }> {
+    return this.aiResultsService.getAiMatchesByJobId(jobId, threshold);
   }
+
+  @Post('matches/mistake/:id')
+  async postAiMatchesMistake(
+    @Param('id') id: string,
+  ): Promise<{ message: string; success: boolean }> {
+    return this.aiResultsService.postAiMatchesMistake(id);
+  }
+
   @Get(':id')
   async getAiResult(@Param('id') id: string): Promise<AiResult> {
     return this.aiResultsService.getAiResult(id);
