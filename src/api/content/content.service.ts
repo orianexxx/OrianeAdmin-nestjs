@@ -5,7 +5,7 @@ import { Repository } from 'typeorm';
 import axios from 'axios';
 import { InstaContent } from '../../entities/content.entity';
 import { AwsS3Service } from '../../aws/aws.s3.service';
-import { HikerApiClientService } from '../../api/hiker-api-client/hikerApiClient.service';
+import { HikerApiClientService } from '../hiker-api-client/hiker-api-client.service';
 import { downloadBufferFromUrl } from '../../utils';
 import { OrianeUser } from '../../entities/oriane-user.entity';
 import {

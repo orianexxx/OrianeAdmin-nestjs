@@ -1,6 +1,6 @@
 import { Controller, Get, Query, Logger, ValidationPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiResponse } from '@nestjs/swagger';
-import { HikerApiClientService } from './hikerApiClient.service';
+import { HikerApiClientService } from './hiker-api-client.service';
 import {
   GetUserMediaParamsDto,
   GetUserFollowsParamsDto,

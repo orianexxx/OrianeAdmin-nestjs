@@ -4,8 +4,9 @@ import {
   Logger,
   InternalServerErrorException,
   NotFoundException,
+  Inject,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { SQS_FRAMES_SERVICE } from 'src/aws/aws.module';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, FindOptionsWhere } from 'typeorm';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
@@ -25,7 +26,7 @@ export class FramesExtractionService {
     private readonly instaContentRepository: Repository<InstaContent>,
     @InjectRepository(GlobalEvent)
     private readonly globalEventRepository: Repository<GlobalEvent>,
-    private readonly configService: ConfigService,
+    @Inject(SQS_FRAMES_SERVICE)
     private readonly awsSqsService: AwsSqsService,
     private readonly databaseService: DatabaseService,
   ) {
@@ -101,16 +102,6 @@ export class FramesExtractionService {
       // if (await this.verifyExtractionByCode(code)) {
       //   return { status: 'skipped', message: `Frames for code ${code} already extracted.`};
       // }
-
-      const queueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
-      if (!queueUrl) {
-        this.logger.error(
-          'Missing AWS_SQS_FRAMES_URL in environment for extractFramesByCode.',
-        );
-        throw new InternalServerErrorException(
-          'SQS frames queue URL is not configured.',
-        );
-      }
       await this.awsSqsService.sendMessage({ shortcode: code, platform });
       return {
         status: 'success',
@@ -137,16 +128,6 @@ export class FramesExtractionService {
     totalEligible: number;
     dispatched: number;
   }> {
-    const queueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
-    if (!queueUrl) {
-      this.logger.error(
-        'Missing AWS_SQS_FRAMES_URL in environment for extractAllFrames.',
-      );
-      throw new InternalServerErrorException(
-        'SQS frames queue URL is not configured.',
-      );
-    }
-
     const commonConditions: FindOptionsWhere<InstaContent> = {
       isDownloaded: true,
       isExtracted: false,

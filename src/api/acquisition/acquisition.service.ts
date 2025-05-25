@@ -4,6 +4,7 @@ import {
   Logger,
   InternalServerErrorException,
   NotFoundException,
+  Inject,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -12,9 +13,10 @@ import {
   MoreThanOrEqual,
   FindOptionsWhere,
 } from 'typeorm';
-import { AwsSqsService } from '../../aws/aws.sqs.service';
+import { SQS_CONTENT_SERVICE } from 'src/aws/aws.module';
 import { OrianeUser } from '../../entities/oriane-user.entity';
 import { GlobalEvent } from '../../entities/global-events.entity';
+import { AwsSqsService } from 'src/aws/aws.sqs.service';
 
 @Injectable()
 export class AcquisitionService {
@@ -26,7 +28,7 @@ export class AcquisitionService {
     private readonly orianeUserRepository: Repository<OrianeUser>,
     @InjectRepository(GlobalEvent)
     private readonly globalEventRepository: Repository<GlobalEvent>,
-    private readonly awsSqsService: AwsSqsService,
+    @Inject(SQS_CONTENT_SERVICE) private readonly awsSqsService: AwsSqsService,
   ) {}
 
   async runAcquisition(debug = false): Promise<{

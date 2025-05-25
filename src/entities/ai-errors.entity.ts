@@ -5,8 +5,10 @@ import {
   CreateDateColumn,
   ManyToOne,
   JoinColumn,
+  Index,
 } from 'typeorm';
-import { InstaContent } from './content.entity';
+import { AiJob } from './ai-jobs.entity';
+import { AiJobsRun } from './ai-jobs-run.entity';
 
 @Entity('ai_errors')
 export class AiError {
@@ -16,25 +18,38 @@ export class AiError {
   @CreateDateColumn({
     name: 'created_at',
     type: 'timestamp with time zone',
-    default: () => 'now()',
+    default: () => 'CURRENT_TIMESTAMP',
+    nullable: false,
   })
   createdAt: Date;
 
-  @Column({ name: 'job_id', type: 'uuid', nullable: false })
+  @Index()
+  @Column({ type: 'uuid', name: 'job_id', nullable: false })
   jobId: string;
 
-  @Column({ name: 'watched_video', type: 'varchar', nullable: false })
+  @ManyToOne(() => AiJob, {
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE',
+    nullable: false,
+  })
+  @JoinColumn({ name: 'job_id' })
+  aiJob: AiJob;
+
+  @Column({ type: 'varchar', name: 'watched_video', nullable: false })
   watchedVideo: string;
 
-  @Column({ name: 'error_message', type: 'text', nullable: false })
+  @Column({ type: 'text', name: 'error_message', nullable: false })
   errorMessage: string;
 
-  @Column({ name: 'job_run_id', type: 'uuid', nullable: true })
-  jobRunId: string;
+  @Index()
+  @Column({ type: 'uuid', name: 'job_run_id', nullable: true })
+  jobRunId: string | null;
 
-  @ManyToOne(() => InstaContent, (instaContent) => instaContent.errors, {
+  @ManyToOne(() => AiJobsRun, {
     onDelete: 'CASCADE',
+    onUpdate: 'CASCADE',
+    nullable: true,
   })
-  @JoinColumn({ name: 'job_id', referencedColumnName: 'id' })
-  relatedContent: InstaContent;
+  @JoinColumn({ name: 'job_run_id' })
+  aiJobsRun?: AiJobsRun | null;
 }

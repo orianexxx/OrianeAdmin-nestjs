@@ -5,6 +5,7 @@ import {
   CreateDateColumn,
   ManyToOne,
   JoinColumn,
+  Index,
 } from 'typeorm';
 import { AiJob } from './ai-jobs.entity';
 
@@ -17,23 +18,39 @@ export class AiJobsRun {
     name: 'created_at',
     type: 'timestamp with time zone',
     default: () => 'CURRENT_TIMESTAMP',
+    nullable: false,
   })
   createdAt: Date;
 
-  @Column({ type: 'uuid', name: 'job_id' })
+  @Index()
+  @Column({ type: 'uuid', name: 'job_id', nullable: false })
   jobId: string;
 
-  @ManyToOne(() => AiJob, (job) => job.id, { onDelete: 'CASCADE' })
+  @ManyToOne(() => AiJob, (job) => job.runs, {
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE',
+    nullable: false,
+  })
   @JoinColumn({ name: 'job_id' })
   aiJob: AiJob;
 
-  @Column({ type: 'bigint', name: 'comparisons_to_process', default: 0 })
+  @Column({ type: 'bigint', name: 'comparisons_to_process', nullable: false })
   comparisonsToProcess: number;
 
-  @Column({ type: 'bigint', name: 'comparisons_processed', default: 0 })
+  @Column({
+    type: 'bigint',
+    name: 'comparisons_processed',
+    default: 0,
+    nullable: false,
+  })
   comparisonsProcessed: number;
 
-  @Column({ type: 'bigint', name: 'comparisons_failed', default: 0 })
+  @Column({
+    type: 'bigint',
+    name: 'comparisons_failed',
+    default: 0,
+    nullable: false,
+  })
   comparisonsFailed: number;
 
   @Column({ type: 'varchar', name: 'last_video_code', nullable: true })
@@ -63,14 +80,18 @@ export class AiJobsRun {
   @Column({
     type: 'varchar',
     name: 'state',
-    nullable: true,
-    default: 'PENDING',
+    nullable: false,
   })
-  state: string | null;
+  state: string;
 
-  @Column({ type: 'bigint', name: 'warnings_count', default: 0 })
+  @Column({
+    type: 'bigint',
+    name: 'warnings_count',
+    default: 0,
+    nullable: false,
+  })
   warningsCount: number;
 
-  @Column({ type: 'real', name: 'estimated_cost', nullable: true })
-  estimatedCost: number | null;
+  @Column({ type: 'real', name: 'estimated_cost', default: 0, nullable: false })
+  estimatedCost: number;
 }

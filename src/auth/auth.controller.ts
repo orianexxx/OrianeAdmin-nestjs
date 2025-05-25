@@ -3,23 +3,23 @@ import {
   Post,
   Body,
   BadRequestException,
-  UseGuards,
   Req,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
-import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ConfirmForgotPasswordDto } from './dto/confirm-forgot-password.dto';
 import { ConfirmRegistrationDto } from './dto/confirm-registration.dto';
+import { Public } from 'src/decorators/public.decorator';
 
 @ApiTags('Authentication')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Public()
   @Post('login')
   async login(@Body() body: LoginDto) {
     if (!body.email || !body.password) {
@@ -28,6 +28,7 @@ export class AuthController {
     return this.authService.login(body.email, body.password);
   }
 
+  @Public()
   @Post('signup')
   async register(@Body() body: RegisterDto) {
     if (!body.email || !body.password) {
@@ -37,13 +38,13 @@ export class AuthController {
   }
 
   @Post('logout')
-  @UseGuards(JwtAuthGuard)
   async logout(@Req() req) {
     const accessToken = req.headers.authorization.split(' ')[1];
     await this.authService.logout(accessToken);
     return { message: 'Logout successful' };
   }
 
+  @Public()
   @Post('recover')
   async recoverPassword(@Body() body: ForgotPasswordDto) {
     if (!body.email) {
@@ -52,6 +53,7 @@ export class AuthController {
     return this.authService.recoverPassword(body.email);
   }
 
+  @Public()
   @Post('confirm-recover')
   async confirmRecoverPassword(@Body() body: ConfirmForgotPasswordDto) {
     if (!body.email || !body.code || !body.newPassword) {
@@ -65,7 +67,7 @@ export class AuthController {
       body.newPassword,
     );
   }
-
+  @Public()
   @Post('confirm-registration')
   async confirmRegistration(@Body() body: ConfirmRegistrationDto) {
     if (!body.email || !body.code) {

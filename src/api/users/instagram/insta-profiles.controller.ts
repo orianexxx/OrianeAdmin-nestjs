@@ -21,7 +21,7 @@ import {
   ApiParam,
   ApiBody,
 } from '@nestjs/swagger';
-import { InstaProfilesService } from './insta_profile.service';
+import { InstaProfilesService } from './insta-profiles.service';
 import {
   CreateInstaProfileDto,
   UpdateInstaProfileDto,

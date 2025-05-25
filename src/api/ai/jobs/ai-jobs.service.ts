@@ -5,6 +5,7 @@ import {
   InternalServerErrorException,
   BadRequestException,
   ConflictException,
+  Inject,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -20,7 +21,7 @@ import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { getSscdLambdaExpCost } from '../../../aws/utils';
 import { MODELS } from '../../../models/models';
 import { sleep } from '../../../utils';
-
+import { SQS_SSCD_MODEL_SERVICE } from '../../../aws/aws.module';
 import { AiJob } from '../../../entities/ai-jobs.entity';
 import { AiJobsRun } from '../../../entities/ai-jobs-run.entity';
 import { InstaContent } from '../../../entities/content.entity';
@@ -60,6 +61,7 @@ export class AiJobsService {
     @InjectRepository(AiError)
     private readonly aiErrorRepository: Repository<AiError>,
     private readonly configService: ConfigService,
+    @Inject(SQS_SSCD_MODEL_SERVICE)
     private readonly awsSqsService: AwsSqsService,
   ) {
     this.debug = this.configService.get<boolean>('DEBUG') ?? false;
@@ -97,7 +99,7 @@ export class AiJobsService {
       monitoredVideo,
       model,
       useGpu: useGpu ?? false,
-      publishDate: content.publishDate,
+      publishedDate: content.publishDate,
       threshold: threshold ?? 0.5,
     };
     const aiJob = this.aiJobRepository.create(newJobPayload);
@@ -138,7 +140,7 @@ export class AiJobsService {
 
     const lastAiJobRun = await this.getLastAiJobRunForJob(jobId);
     let comparisonsToProcess = 0;
-    let dateToCompareFrom = aiJob.publishDate;
+    let dateToCompareFrom = aiJob.publishedDate;
 
     if (lastAiJobRun) {
       // TODO: Original logic for comparisonsToProcess if lastAiJobRun existed:
@@ -146,15 +148,15 @@ export class AiJobsService {
       // This is problematic as it might re-process the same amount.
       // It's better to calculate based on new content since the last run's *actual* progress.
       this.logger.debug(
-        `Last run found (ID: ${lastAiJobRun.id}). Determining new videos since ${lastAiJobRun.lastPublishedDate || aiJob.publishDate}.`,
+        `Last run found (ID: ${lastAiJobRun.id}). Determining new videos since ${lastAiJobRun.lastPublishedDate || aiJob.publishedDate}.`,
       );
-      dateToCompareFrom = lastAiJobRun.lastPublishedDate || aiJob.publishDate;
+      dateToCompareFrom = lastAiJobRun.lastPublishedDate || aiJob.publishedDate;
       const watchedVideosStats =
         await this.getWatchedVideosStatsByDate(dateToCompareFrom);
       comparisonsToProcess = watchedVideosStats.watched_videos_after;
     } else {
       const watchedVideosStats = await this.getWatchedVideosStatsByDate(
-        aiJob.publishDate,
+        aiJob.publishedDate,
       );
       comparisonsToProcess = watchedVideosStats.watched_videos_after;
     }
@@ -725,13 +727,13 @@ export class AiJobsService {
   async getJobDefinitionPublishedDate(jobId: string): Promise<Date> {
     const job = await this.aiJobRepository.findOne({
       where: { id: jobId },
-      select: ['publishDate'],
+      select: ['publishedDate'],
     });
-    if (!job?.publishDate)
+    if (!job?.publishedDate)
       throw new NotFoundException(
         `AiJob with ID ${jobId} not found or has no published date.`,
       );
-    return job.publishDate;
+    return job.publishedDate;
   }
 
   async updateJobThreshold(
@@ -827,13 +829,13 @@ export class AiJobsService {
   ): Promise<{ total: number; downloaded: number; extracted: number }> {
     const job = await this.aiJobRepository.findOne({
       where: { id: jobId },
-      select: ['publishDate'],
+      select: ['publishedDate'],
     });
-    if (!job?.publishDate)
+    if (!job?.publishedDate)
       throw new NotFoundException(
         `AiJob with ID ${jobId} not found or has no published date.`,
       );
-    const referenceDate = job.publishDate;
+    const referenceDate = job.publishedDate;
     const baseConditions = (
       extraWhere: FindOptionsWhere<InstaContent> = {},
     ) => ({

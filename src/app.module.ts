@@ -6,47 +6,25 @@ import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
 import { memoryStorage } from 'multer';
 import { LoggerMiddleware } from './middlewares/logger.middleware';
+import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './auth/auth.module';
-import { InstagramUserModule } from './api/users/instagram/insta_profile.module';
-import { HandlesModule } from './api/handles/handles.module';
-import { ContentModule } from './api/content/content.module';
-import { FramesExtractionModule } from './api/extraction/frames/frames.module';
-import { EmbeddingsModule } from './api/extraction/embeddings/embeddings.module';
-import { OpenSearchModule } from './api/opensearch/opensearch.module';
-import { AcquisitionModule } from './api/acquisition/acquisition.module';
-import { AiJobsModule } from './api/ai/jobs/ai-jobs.module';
-import { AiResultsModule } from './api/ai/results/ai-results.module';
-import { AiErrorsModule } from './api/ai/errors/ai-errors.module';
-import { AiWarningsModule } from './api/ai/warnings/ai-warnings.module';
-import { HikerApiClientModule } from './api/hiker-api-client/hikerApiClient.module';
-import { TasksModule } from './tasks/tasks.module';
+import { ApiModule } from './api/api.module';
 
 @Module({
   imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+    }),
+    DatabaseModule,
     ScheduleModule.forRoot(),
     MulterModule.register({
       storage: memoryStorage(),
-    }),
-    ConfigModule.forRoot({
-      isGlobal: true,
     }),
     ServeStaticModule.forRoot({
       rootPath: join(__dirname, '..', 'public'),
     }),
     AuthModule,
-    InstagramUserModule,
-    HandlesModule,
-    ContentModule,
-    AcquisitionModule,
-    FramesExtractionModule,
-    EmbeddingsModule,
-    OpenSearchModule,
-    AiJobsModule,
-    AiResultsModule,
-    AiErrorsModule,
-    AiWarningsModule,
-    HikerApiClientModule,
-    TasksModule,
+    ApiModule,
   ],
 })
 export class AppModule {

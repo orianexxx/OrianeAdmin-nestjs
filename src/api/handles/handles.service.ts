@@ -16,7 +16,7 @@ import {
 } from '../../entities/oriane-user.entity';
 import { InstaProfile } from '../../entities/insta-profiles.entity';
 import { InstaContent } from '../../entities/content.entity';
-import { applyTypeOrmFilters } from 'src/filters/typeorm.filter';
+import { applyTypeOrmFilters } from 'src/utils/typeorm-filters.util';
 import { type ApiFilter } from '../../utils/api';
 
 @Injectable()

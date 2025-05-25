@@ -13,7 +13,7 @@ import {
   MoreThanOrEqual,
 } from 'typeorm';
 import { OrianeUser, AccountStatus } from '../../entities/oriane-user.entity';
-import { ProfileCollectorService } from '../profile/profileCollector.service';
+import { ProfileCollectorService } from '../users/instagram/profile-collector.service';
 
 const HANDLE_PROCESSING_BATCH_SIZE = 500;
 const HANDLE_PROCESSING_CONCURRENT_LIMIT = 10;

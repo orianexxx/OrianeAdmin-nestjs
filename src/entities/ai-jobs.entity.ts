@@ -3,9 +3,10 @@ import {
   PrimaryGeneratedColumn,
   Column,
   CreateDateColumn,
+  OneToMany,
+  Index,
 } from 'typeorm';
 import { AiJobsRun } from './ai-jobs-run.entity';
-import { OneToMany } from 'typeorm';
 
 @Entity('ai_jobs')
 export class AiJob {
@@ -15,17 +16,19 @@ export class AiJob {
   @CreateDateColumn({
     name: 'created_at',
     type: 'timestamp with time zone',
-    default: () => 'now()',
+    default: () => 'CURRENT_TIMESTAMP',
+    nullable: false,
   })
   createdAt: Date;
 
-  @Column({ name: 'model', type: 'varchar', nullable: false })
+  @Column({ type: 'varchar', name: 'model', nullable: false })
   model: string;
 
-  @Column({ name: 'use_gpu', type: 'boolean', nullable: false })
+  @Column({ type: 'boolean', name: 'use_gpu', default: false, nullable: false })
   useGpu: boolean;
 
-  @Column({ name: 'monitored_video', type: 'varchar', nullable: false })
+  @Index('idx_ai_jobs_monitored_video')
+  @Column({ type: 'varchar', name: 'monitored_video', nullable: false })
   monitoredVideo: string;
 
   @Column({
@@ -33,14 +36,19 @@ export class AiJob {
     type: 'timestamp with time zone',
     nullable: false,
   })
-  publishDate: Date;
+  publishedDate: Date;
 
-  @Column({ name: 'threshold', type: 'real', nullable: false })
+  @Column({
+    name: 'threshold',
+    type: 'real',
+    default: 0.5,
+    nullable: false,
+  })
   threshold: number;
 
-  @Column({ name: 'state', type: 'varchar', nullable: false })
-  status: string;
-
-  @OneToMany(() => AiJobsRun, (run) => run.aiJob, {})
+  @OneToMany(() => AiJobsRun, (run) => run.aiJob, {
+    // cascade: true, // Define cascade behavior if needed (e.g., if deleting an AiJob should delete its AiJobsRuns)
+    // eager: false,  // Default is lazy loading
+  })
   runs: AiJobsRun[];
 }

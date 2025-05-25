@@ -4,12 +4,14 @@ import {
   Logger,
   InternalServerErrorException,
   NotFoundException,
+  Inject,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, FindOptionsWhere } from 'typeorm';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { InstaContent } from '../../../entities/content.entity';
+import { SQS_EMBEDDINGS_SERVICE } from 'src/aws/aws.module';
 
 const BATCH_SIZE_EMBED_ALL = 1000;
 
@@ -26,6 +28,7 @@ export class EmbeddingsService {
     @InjectRepository(InstaContent)
     private readonly instaContentRepository: Repository<InstaContent>,
     private readonly configService: ConfigService,
+    @Inject(SQS_EMBEDDINGS_SERVICE)
     private readonly awsSqsService: AwsSqsService,
   ) {
     this.region = this.configService.get<string>('AWS_REGION') || 'us-east-1';

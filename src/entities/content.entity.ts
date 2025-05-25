@@ -7,121 +7,210 @@ import {
   ManyToOne,
   JoinColumn,
   OneToMany,
+  Index,
 } from 'typeorm';
 import { ExtractionError } from './extraction-errors.entity';
 import { InstaProfile } from './insta-profiles.entity';
 
 @Entity('insta_content')
+@Index('insta_content_caption_trgm_idx', { synchronize: false })
+@Index('insta_content_username_trgm_idx', { synchronize: false })
+@Index('idx_insta_content_monitored_by_trgm', { synchronize: false })
+@Index('idx_insta_content_code_trgm', { synchronize: false })
 export class InstaContent {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ name: 'media_id', type: 'varchar', nullable: false, unique: true })
+  @Column({
+    type: 'varchar',
+    length: 255,
+    name: 'media_id',
+    nullable: false,
+    unique: true,
+  })
   mediaId: string;
 
-  @Column({ name: 'user_id', type: 'varchar', nullable: false })
+  @Column({ type: 'varchar', length: 255, name: 'user_id', nullable: false })
   userId: string;
 
-  @ManyToOne(() => InstaProfile, (profile) => profile.contents)
-  @JoinColumn({ name: 'user_id', referencedColumnName: 'user_id' })
+  @ManyToOne(() => InstaProfile, (profile) => profile.contents, {
+    nullable: true,
+  })
+  @JoinColumn({ name: 'user_id', referencedColumnName: 'userId' })
   instaProfile: InstaProfile;
 
-  @Column({ name: 'username', type: 'varchar', nullable: false })
+  @Index('idx_insta_content_username_trgm', { synchronize: false })
+  @Column({ type: 'varchar', length: 255, name: 'username', nullable: false })
   username: string;
 
-  @Column({ name: 'status', type: 'varchar', default: 'active' })
-  status: string;
+  @Column({
+    type: 'varchar',
+    length: 50,
+    name: 'status',
+    nullable: true,
+    default: 'active',
+  })
+  status: string | null;
 
-  @Column({ name: 'code', type: 'varchar', nullable: false, unique: true })
+  @Index('insta_content_code_key', { unique: true })
+  @Column({ type: 'varchar', length: 255, name: 'code', nullable: false })
   code: string;
 
-  @Column({ name: 'caption', type: 'text', nullable: true })
-  caption?: string;
+  @Index('idx_insta_content_caption_trgm', { synchronize: false })
+  @Column({ type: 'text', name: 'caption', nullable: true })
+  caption?: string | null;
 
+  @Index('idx_insta_content_created_at')
   @CreateDateColumn({
     name: 'created_at',
-    type: 'timestamp',
-    default: () => 'now()',
+    type: 'timestamp with time zone',
+    default: () => 'CURRENT_TIMESTAMP',
+    nullable: false,
   })
   createdAt: Date;
 
-  @Column({ name: 'publish_date', type: 'timestamp', nullable: false })
+  @Index('idx_insta_content_publish_date')
+  @Column({
+    name: 'publish_date',
+    type: 'timestamp with time zone',
+    nullable: false,
+  })
   publishDate: Date;
 
-  @Column({ name: 'is_monitored', type: 'boolean', default: false })
-  isMonitored: boolean;
+  @Index('idx_insta_content_is_monitored')
+  @Column({
+    name: 'is_monitored',
+    type: 'boolean',
+    nullable: true,
+    default: false,
+  })
+  isMonitored: boolean | null;
 
-  @Column({ name: 'is_watched', type: 'boolean', default: false })
-  isWatched: boolean;
+  @Index('idx_insta_content_is_watched')
+  @Column({
+    name: 'is_watched',
+    type: 'boolean',
+    nullable: true,
+    default: false,
+  })
+  isWatched: boolean | null;
 
-  @Column({ name: 'ig_play_count', type: 'int', default: 0 })
-  igPlayCount: number;
+  @Column({
+    name: 'ig_play_count',
+    type: 'integer',
+    nullable: true,
+    default: 0,
+  })
+  igPlayCount: number | null;
 
-  @Column({ name: 'reshare_count', type: 'int', default: 0 })
-  reshareCount: number;
+  @Column({
+    name: 'reshare_count',
+    type: 'integer',
+    nullable: true,
+    default: 0,
+  })
+  reshareCount: number | null;
 
-  @Column({ name: 'comment_count', type: 'int', default: 0 })
-  commentCount: number;
+  @Column({
+    name: 'comment_count',
+    type: 'integer',
+    nullable: true,
+    default: 0,
+  })
+  commentCount: number | null;
 
-  @Column({ name: 'like_count', type: 'int', default: 0 })
-  likeCount: number;
+  @Column({ name: 'like_count', type: 'integer', nullable: true, default: 0 })
+  likeCount: number | null;
 
   @Column({ name: 'video_url', type: 'varchar', nullable: true })
-  videoUrl?: string;
+  videoUrl?: string | null;
 
-  @Column({ name: 'is_extracted', type: 'boolean', default: false })
-  isExtracted: boolean;
+  @Index('idx_insta_content_is_extracted')
+  @Column({
+    name: 'is_extracted',
+    type: 'boolean',
+    nullable: true,
+    default: false,
+  })
+  isExtracted: boolean | null;
 
-  @Column({ name: 'is_removed', type: 'boolean', default: false })
-  isRemoved: boolean;
+  @Column({
+    name: 'is_removed',
+    type: 'boolean',
+    nullable: true,
+    default: false,
+  })
+  isRemoved: boolean | null;
 
   @Column({ name: 'image_url', type: 'varchar', nullable: true })
-  imageUrl?: string;
+  imageUrl?: string | null;
 
   @Column({
     name: 'coauthor_producers',
     type: 'text',
-    nullable: true,
     array: true,
-    default: [],
+    nullable: true,
+    default: () => "'{}'",
   })
-  coauthorProducers?: string[];
-
-  @Column({ name: 'last_refreshed', type: 'timestamp', nullable: true })
-  lastRefreshed?: Date;
-
-  @UpdateDateColumn({ name: 'updated_at', type: 'timestamp', nullable: true })
-  updatedAt?: Date;
+  coauthorProducers?: string[] | null;
 
   @Column({
-    name: 'monitored_by',
-    type: 'varchar',
+    name: 'last_refreshed_at',
+    type: 'timestamp with time zone',
     nullable: true,
-    array: true,
-    default: [],
   })
-  monitoredBy?: string[];
+  lastRefreshedAt?: Date | null;
+
+  @UpdateDateColumn({
+    name: 'updated_at',
+    type: 'timestamp with time zone',
+    nullable: true,
+    default: () => 'CURRENT_TIMESTAMP',
+  })
+  updatedAt?: Date | null;
+
+  @Index('idx_insta_content_monitored_by_trgm', { synchronize: false })
+  @Column({
+    name: 'monitored_by',
+    type: 'text',
+    array: true,
+    nullable: true,
+    default: () => "'{}'",
+  })
+  monitoredBy?: string[] | null;
 
   @Column({ name: 'search_text', type: 'text', nullable: true })
-  searchText?: string;
+  searchText?: string | null;
 
-  @Column({ name: 'is_downloaded', type: 'boolean', default: false })
+  @Column({
+    name: 'is_downloaded',
+    type: 'boolean',
+    nullable: false,
+    default: true,
+  })
   isDownloaded: boolean;
 
-  @Column({ name: 'duration', type: 'float', nullable: true })
-  duration?: number;
+  @Column({ name: 'duration', type: 'real', nullable: true })
+  duration?: number | null;
 
-  @Column({ name: 'is_embedded', type: 'boolean', default: false })
+  @Column({
+    name: 'is_embedded',
+    type: 'boolean',
+    nullable: false,
+    default: false,
+  })
   isEmbedded: boolean;
 
-  @Column({ name: 'frames', type: 'int', nullable: true })
-  frames?: number;
+  @Column({ name: 'frames', type: 'integer', nullable: true })
+  frames?: number | null;
 
-  @Column({ name: 'is_cropped', type: 'boolean', default: false })
-  isCropped: boolean;
-
-  @Column({ name: 'cropped', type: 'boolean', default: false })
-  cropped: boolean;
+  @Column({
+    name: 'is_cropped',
+    type: 'boolean',
+    nullable: true,
+    default: false,
+  })
+  isCropped: boolean | null;
 
   @OneToMany(() => ExtractionError, (errorLog) => errorLog.relatedContent)
   errors: ExtractionError[];

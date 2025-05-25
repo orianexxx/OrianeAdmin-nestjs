@@ -7,7 +7,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { ProfileCollectorService } from './profileCollector.service';
+import { ProfileCollectorService } from './profile-collector.service';
 import { CollectProfileQueryDto } from './dto/profile-collector.dto';
 
 @ApiTags('Tasks - Profile Collector')

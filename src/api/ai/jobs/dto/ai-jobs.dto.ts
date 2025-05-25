@@ -103,7 +103,7 @@ export class AiJobBasicResponseDto extends PickType(AiJob, [
   'model',
   'useGpu',
   'monitoredVideo',
-  'publishDate',
+  'publishedDate',
   'threshold',
 ] as const) {}
 
