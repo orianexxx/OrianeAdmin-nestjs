@@ -1,5 +1,11 @@
 import { Controller, Get, Query, Logger, ValidationPipe } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiQuery, ApiResponse } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { HikerApiClientService } from './hiker-api-client.service';
 import {
   GetUserMediaParamsDto,
@@ -8,6 +14,7 @@ import {
 } from './dto/hiker-api-query.dto';
 
 @ApiTags('Hiker API Client (Instagram Scrapper)')
+@ApiBearerAuth()
 @Controller('hiker-api')
 export class HikerController {
   private readonly logger = new Logger(HikerController.name);

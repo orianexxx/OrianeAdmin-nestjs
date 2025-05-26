@@ -9,11 +9,18 @@ import {
   ValidationPipe,
   InternalServerErrorException,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBody,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { HandleSchedulerService } from './handle-scheduler.service';
 import { RunUserScrapingDto } from './dto/handle-scheduler.dto';
 
 @ApiTags('Tasks - Handle Scheduler')
+@ApiBearerAuth()
 @Controller('handle-scheduler')
 export class HandleSchedulerController {
   private readonly logger = new Logger(HandleSchedulerController.name);

@@ -21,6 +21,7 @@ import {
   ApiBody,
   ApiConsumes,
   ApiParam,
+  ApiBearerAuth,
 } from '@nestjs/swagger';
 import { HandlesService } from './handles.service';
 import { FileLoggingInterceptor } from '../../interceptors/file-logging.interceptor';
@@ -38,6 +39,7 @@ import {
 } from './dto/handle.dto';
 
 @ApiTags('Handles')
+@ApiBearerAuth()
 @Controller('handles')
 export class HandlesController {
   private readonly logger = new Logger(HandlesController.name);

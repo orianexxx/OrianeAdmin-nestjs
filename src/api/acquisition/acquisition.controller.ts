@@ -1,8 +1,15 @@
 import { Controller, Get, Param, Logger } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiParam,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { AcquisitionService } from './acquisition.service';
 
 @ApiTags('Acquisition')
+@ApiBearerAuth()
 @Controller('acquisition')
 export class AcquisitionController {
   private readonly logger = new Logger(AcquisitionController.name);

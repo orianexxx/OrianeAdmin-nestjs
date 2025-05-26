@@ -4,8 +4,15 @@ import {
   Body,
   BadRequestException,
   Req,
+  HttpStatus,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiBody,
+  ApiResponse,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -13,7 +20,6 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ConfirmForgotPasswordDto } from './dto/confirm-forgot-password.dto';
 import { ConfirmRegistrationDto } from './dto/confirm-registration.dto';
 import { Public } from 'src/decorators/public.decorator';
-import { JwtAuthGuard } from 'src/guards/jwt-auth.guard';
 @ApiTags('Authentication')
 @Controller('auth')
 export class AuthController {
@@ -21,6 +27,20 @@ export class AuthController {
 
   @Public()
   @Post('login')
+  @ApiOperation({ summary: 'User login' })
+  @ApiBody({ type: LoginDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Login successful, returns tokens.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid input (e.g., missing fields).',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized (e.g., invalid credentials).',
+  })
   async login(@Body() body: LoginDto) {
     if (!body.email || !body.password) {
       throw new BadRequestException('Email and password are required');
@@ -30,6 +50,20 @@ export class AuthController {
 
   @Public()
   @Post('signup')
+  @ApiOperation({ summary: 'User registration' })
+  @ApiBody({ type: RegisterDto })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'User registration initiated.',
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid input.',
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'User with this email already exists.',
+  })
   async register(@Body() body: RegisterDto) {
     if (!body.email || !body.password) {
       throw new BadRequestException('Email and password are required');
@@ -38,6 +72,17 @@ export class AuthController {
   }
 
   @Post('logout')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'User logout (requires authentication)' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Logout successful.' })
+  @ApiResponse({
+    status: HttpStatus.UNAUTHORIZED,
+    description: 'Unauthorized (no token or invalid token).',
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Missing or malformed authorization header.',
+  })
   async logout(@Req() req) {
     const accessToken = req.headers.authorization.split(' ')[1];
     await this.authService.logout(accessToken);

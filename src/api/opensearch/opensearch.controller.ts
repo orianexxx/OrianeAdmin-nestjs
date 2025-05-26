@@ -10,7 +10,13 @@ import {
   Logger,
   ValidationPipe,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiParam,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { AwsOsService } from '../../aws/aws.os.service';
 import { OpenSearchService } from './opensearch.service';
 import {
@@ -21,6 +27,7 @@ import {
 } from './dto/opensearch-query.dto';
 
 @ApiTags('OpenSearch')
+@ApiBearerAuth()
 @Controller('opensearch')
 export class OpenSearchController {
   private readonly logger = new Logger(OpenSearchController.name);

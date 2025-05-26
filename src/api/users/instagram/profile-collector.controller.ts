@@ -6,11 +6,17 @@ import {
   ValidationPipe,
   HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { ProfileCollectorService } from './profile-collector.service';
 import { CollectProfileQueryDto } from './dto/profile-collector.dto';
 
 @ApiTags('Tasks - Profile Collector')
+@ApiBearerAuth()
 @Controller('profiles')
 export class ProfileCollectorController {
   private readonly logger = new Logger(ProfileCollectorController.name);

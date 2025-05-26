@@ -1,9 +1,16 @@
 import { Controller, Get, Param, Logger } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiParam,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { AwsOsService } from '../../../aws/aws.os.service';
 import { EmbeddingsService } from './embeddings.service';
 
 @ApiTags('Embeddings & Extraction')
+@ApiBearerAuth()
 @Controller('extraction')
 export class EmbeddingsController {
   private readonly logger = new Logger(EmbeddingsController.name);

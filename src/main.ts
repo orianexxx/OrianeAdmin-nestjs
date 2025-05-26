@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { TimeoutInterceptor } from './interceptors/timeout.interceptor';
 import { HttpExceptionFilter } from './filters/http-exception.filter';
 import { RolesGuard } from './guards/roles.guard';
+import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
 dotenv.config();
 
@@ -66,7 +67,7 @@ async function bootstrap() {
   );
 
   const reflector = app.get(Reflector);
-  app.useGlobalGuards(new RolesGuard(reflector));
+  app.useGlobalGuards(new JwtAuthGuard(reflector), new RolesGuard(reflector));
 
   const configService = app.get(ConfigService);
   app.useGlobalInterceptors(new TimeoutInterceptor(configService));
@@ -87,13 +88,7 @@ async function bootstrap() {
 
   const document = SwaggerModule.createDocument(app, swaggerConfig);
 
-  SwaggerModule.setup(`${BASE_PATH}/docs`, app, document, {
-    customSiteTitle: 'Oriane API Admin Docs',
-    customfavIcon: '/public/favicon.ico',
-    swaggerOptions: {
-      persistAuthorization: true,
-    },
-  });
+  SwaggerModule.setup(`${BASE_PATH}/docs`, app, document);
 
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
   await app.listen(port, '0.0.0.0');

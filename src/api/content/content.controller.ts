@@ -9,7 +9,7 @@ import {
   Delete,
   ParseIntPipe,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { ContentService } from './content.service';
 import {
   GetAllContentDto,
@@ -27,6 +27,7 @@ import { MediaFetchByIdDto, MediaFetchByCodeDto } from './dto/media-fetch.dto';
 import { GetFramesImageDto } from './dto/get-frames-image.dto';
 
 @ApiTags('Instagram Contents')
+@ApiBearerAuth()
 @Controller('content')
 export class ContentController {
   private readonly logger = new Logger(ContentController.name);

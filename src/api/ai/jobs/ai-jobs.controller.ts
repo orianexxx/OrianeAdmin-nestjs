@@ -22,6 +22,7 @@ import {
   ApiResponse,
   ApiParam,
   ApiBody,
+  ApiBearerAuth,
 } from '@nestjs/swagger';
 import { AiJobsService } from './ai-jobs.service';
 import {
@@ -38,6 +39,7 @@ import {
 } from './dto/ai-jobs-run.dto';
 
 @ApiTags('AI Jobs')
+@ApiBearerAuth()
 @Controller('ai-jobs')
 export class AiJobsController {
   private readonly logger = new Logger(AiJobsController.name);

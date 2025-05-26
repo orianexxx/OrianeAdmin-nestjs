@@ -12,7 +12,13 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiParam,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { AiErrorsService } from './ai-errors.service';
 import {
   CreateAiErrorDto,
@@ -23,6 +29,7 @@ import {
 import { AiError } from '../../../entities/ai-errors.entity';
 
 @ApiTags('AI Errors')
+@ApiBearerAuth()
 @Controller('ai-errors')
 export class AiErrorsController {
   constructor(private readonly aiErrorsService: AiErrorsService) {}

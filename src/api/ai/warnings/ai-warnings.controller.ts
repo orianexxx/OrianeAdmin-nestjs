@@ -12,7 +12,13 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiParam,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { AiWarningsService } from './ai-warnings.service';
 import { AiWarning } from '../../../entities/ai-warnings.entity';
 import {
@@ -23,6 +29,7 @@ import {
 } from './dto/ai-warning.dto';
 
 @ApiTags('AI Warnings')
+@ApiBearerAuth()
 @Controller('ai-warnings')
 export class AiWarningsController {
   constructor(private readonly aiWarningsService: AiWarningsService) {}

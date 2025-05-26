@@ -18,6 +18,7 @@ import {
   ApiTags,
   ApiOperation,
   ApiResponse,
+  ApiBearerAuth,
   ApiParam,
   ApiBody,
 } from '@nestjs/swagger';
@@ -30,6 +31,7 @@ import {
 } from './dto/insta-profile.dto';
 
 @ApiTags('Instagram Profiles')
+@ApiBearerAuth()
 @Controller('profiles/instagram')
 export class InstaProfilesController {
   private readonly logger = new Logger(InstaProfilesController.name);
