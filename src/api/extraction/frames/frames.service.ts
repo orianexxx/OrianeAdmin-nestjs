@@ -90,8 +90,9 @@ export class FramesExtractionService {
    */
   async extractFramesByCode(
     code: string,
-    platform: string = 'instagram',
+    platform = 'instagram',
   ): Promise<{ status: string; message: string }> {
+    const errors: Array<{ code: string; error: string }> = [];
     try {
       if (!(await this.verifyCodeExists(code))) {
         throw new NotFoundException(
