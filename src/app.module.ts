@@ -24,6 +24,7 @@ import { AiErrorsModule } from './api/ai/errors/ai-errors.module';
 import { AiWarningsModule } from './api/ai/warnings/ai-warnings.module';
 import { HikerApiClientModule } from './api/hiker-api-client/hikerApiClient.module';
 import { TasksModule } from './tasks/tasks.module';
+
 @Module({
   imports: [
     ScheduleModule.forRoot(),

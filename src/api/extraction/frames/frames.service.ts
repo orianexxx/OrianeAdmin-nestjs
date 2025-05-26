@@ -24,7 +24,7 @@ export class FramesService implements OnModuleInit {
   ) {
     this.supabase = this.dbService.getClient();
     this.dbBatchSize = this.config.get<number>('DB_BATCH_SIZE', 1000);
-    this.sqsBatchSize = this.config.get<number>('SQS_BATCH', 100);
+    this.sqsBatchSize = this.config.get<number>('SQS_BATCH', 1000);
 
     const queueUrl = this.config.get<string>('AWS_SQS_FRAMES_URL');
     if (!queueUrl) {
@@ -127,16 +127,17 @@ export class FramesService implements OnModuleInit {
     total: number;
     dispatched: number;
   }> {
-    const errors: Array<{ code: string; error: string }> = [];
+    const errors: Array<{ code: string | null; error: string }> = [];
     let totalSent = 0;
-    // 1) count
+
+    // 1) Count ready-for-extraction rows
     const { count, error: countErr } = await this.supabase
       .from('insta_content')
       .select('code', { head: true, count: 'exact' })
       .eq('is_downloaded', true)
       .eq('is_extracted', false);
     if (countErr) {
-      this.logger.error(`count supabase error: ${countErr.message}`);
+      this.logger.error(`Supabase count error: ${countErr.message}`);
       throw new HttpException(
         'Error fetching total count',
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -146,7 +147,8 @@ export class FramesService implements OnModuleInit {
     if (totalToProcess === 0) {
       return { message: 'No new content to extract', total: 0, dispatched: 0 };
     }
-    // 2) paginate thru DB
+
+    // 2) Paginate through table in dbBatchSize chunks
     for (let offset = 0; offset < totalToProcess; offset += this.dbBatchSize) {
       const { data, error } = await this.supabase
         .from('insta_content')
@@ -155,45 +157,57 @@ export class FramesService implements OnModuleInit {
         .eq('is_extracted', false)
         .range(offset, offset + this.dbBatchSize - 1);
       if (error) {
-        this.logger.error(
-          `fetch batch supabase error @${offset}: ${error.message}`,
-        );
+        this.logger.error(`Supabase fetch error @${offset}: ${error.message}`);
         throw new HttpException(
           'Error fetching content batch',
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
       }
       if (!data?.length) break;
-      // 3) chunk into SQS_BATCH
+
       const codes = data.map((r) => r.code);
+
+      // 3) Chunk into SQS_BATCH and send in parallel
+      const sendPromises: Promise<void>[] = [];
       for (let i = 0; i < codes.length; i += this.sqsBatchSize) {
         const chunk = codes.slice(i, i + this.sqsBatchSize);
-        try {
-          await this.awsSqs.sendMessage({
-            items: chunk.map((code) => ({ platform: 'instagram', code })),
-          });
-          totalSent += chunk.length;
-        } catch (err) {
-          const msg = `SQS sendMessage failed for [${chunk.join(',')}]: ${err.message}`;
-          this.logger.error(msg);
-          chunk.forEach((code) => errors.push({ code, error: msg }));
-        }
+        sendPromises.push(
+          (async () => {
+            try {
+              // Send one message containing multiple items
+              await this.awsSqs.sendMessage({
+                items: chunk.map((code) => ({ platform: 'instagram', code })),
+              });
+              totalSent += chunk.length;
+            } catch (err) {
+              const msg = `SQS send failed for [${chunk.join(',')}]: ${err.message}`;
+              this.logger.error(msg);
+              chunk.forEach((code) => errors.push({ code, error: msg }));
+            }
+          })(),
+        );
       }
+
+      // Wait for all SQS sends in this page to complete
+      await Promise.all(sendPromises);
     }
-    // 4) update last_extraction_at
+
+    // 4) Update last_extraction_at timestamp
     const { error: updateErr } = await this.supabase
       .from('global_events')
       .update({ last_extraction_at: new Date().toISOString() })
       .eq('id', 0);
     if (updateErr) {
-      const msg = `update last_extraction_at failed: ${updateErr.message}`;
+      const msg = `Failed to update last_extraction_at: ${updateErr.message}`;
       this.logger.error(msg);
       errors.push({ code: null, error: msg });
     }
-    // 5) record all errors
+
+    // 5) Record any dispatch errors in your errors table
     if (errors.length) {
       await this.insertErrors(errors);
     }
+
     return {
       message: `Extraction started for ${totalSent} items`,
       total: totalToProcess,
