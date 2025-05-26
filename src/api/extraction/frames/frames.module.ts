@@ -17,4 +17,4 @@ import { AwsModule } from 'src/aws/aws.module';
   providers: [FramesExtractionService],
   exports: [FramesExtractionService],
 })
-export class FramesModule {}
+export class FramesExtractionModule {}
