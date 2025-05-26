@@ -49,7 +49,6 @@ export class ContentController {
   async getMonitoredContentCount() {
     return this.contentService.getMonitoredContentCount();
   }
-
   @Get('all/watched/count')
   async getWatchedContentCount(): Promise<number> {
     return this.contentService.getWatchedContentCount();

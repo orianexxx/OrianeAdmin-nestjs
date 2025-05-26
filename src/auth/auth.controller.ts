@@ -13,7 +13,7 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ConfirmForgotPasswordDto } from './dto/confirm-forgot-password.dto';
 import { ConfirmRegistrationDto } from './dto/confirm-registration.dto';
 import { Public } from 'src/decorators/public.decorator';
-
+import { JwtAuthGuard } from 'src/guards/jwt-auth.guard';
 @ApiTags('Authentication')
 @Controller('auth')
 export class AuthController {

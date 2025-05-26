@@ -6,10 +6,10 @@ import { proxyInstagram } from './proxy';
 import * as dotenv from 'dotenv';
 import * as crypto from 'crypto';
 import * as express from 'express';
-import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { ConfigService } from '@nestjs/config';
 import { TimeoutInterceptor } from './interceptors/timeout.interceptor';
 import { HttpExceptionFilter } from './filters/http-exception.filter';
+import { RolesGuard } from './guards/roles.guard';
 
 dotenv.config();
 
@@ -22,8 +22,9 @@ export const AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID || '';
 export const AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY || '';
 export const AWS_SQS_QUEUE_URL = process.env.AWS_SQS_QUEUE_URL || '';
 export const BASE_PATH = process.env.BASE_PATH || '/';
-const CORS_FRONT = process.env.CORS_FRONT || 'http://localhost:3000';
+const CORS_FRONT = process.env.CORS_FRONT || 'http://localhost:5173';
 const CORS_MC = process.env.CORS_MC || 'https://manychat.com';
+const CORS_BACK = process.env.CORS_BACK || 'http://localhost:3000';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -31,12 +32,21 @@ async function bootstrap() {
 
   app.setGlobalPrefix(BASE_PATH.replace(/\/$/, ''));
 
+  const allowedOrigins = [
+    CORS_FRONT.replace(/\/$/, ''),
+    CORS_MC.replace(/\/$/, ''),
+    CORS_BACK.replace(/\/$/, ''),
+  ];
+
   app.enableCors({
     origin: (origin, callback) => {
-      const allowedOrigins = [CORS_FRONT, CORS_MC];
-      if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ''))) {
+      if (!origin) {
+        return callback(null, true);
+      }
+      if (allowedOrigins.includes(origin.replace(/\/$/, ''))) {
         callback(null, true);
       } else {
+        logger.warn(`CORS policy blocked origin: ${origin}`);
         callback(new Error(`CORS policy does not allow origin: ${origin}`));
       }
     },
@@ -56,7 +66,7 @@ async function bootstrap() {
   );
 
   const reflector = app.get(Reflector);
-  app.useGlobalGuards(new JwtAuthGuard(reflector));
+  app.useGlobalGuards(new RolesGuard(reflector));
 
   const configService = app.get(ConfigService);
   app.useGlobalInterceptors(new TimeoutInterceptor(configService));
