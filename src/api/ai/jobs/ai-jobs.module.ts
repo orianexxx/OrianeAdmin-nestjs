@@ -1,36 +1,22 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bull';
-import { DatabaseModule } from '../../../database/database.module';
 import { AwsModule } from '../../../aws/aws.module';
 import { AiJobsController } from './ai-jobs.controller';
-import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { AiJobsService } from './ai-jobs.service';
+import { AiJob } from '../../../entities/ai-jobs.entity';
+import { AiJobsRun } from '../../../entities/ai-jobs-run.entity';
+import { InstaContent } from '../../../entities/content.entity';
+import { AiError } from '../../../entities/ai-errors.entity';
 
 @Module({
   imports: [
-    ConfigModule,
-    DatabaseModule,
+    TypeOrmModule.forFeature([AiJob, AiJobsRun, InstaContent, AiError]),
     AwsModule,
     BullModule.registerQueue({ name: 'aiJobsQueue' }),
   ],
   controllers: [AiJobsController],
-  providers: [
-    /* Override the default AwsSqsService with a fully‐initialized one */
-    {
-      provide: AwsSqsService,
-      useFactory: async (config: ConfigService) => {
-        const queueUrl = config.get<string>('AWS_SSCD_MODEL_URL');
-        if (!queueUrl) {
-          throw new Error('Missing AWS_SSCD_MODEL_URL in environment');
-        }
-        const svc = new AwsSqsService(config, queueUrl);
-        await svc.onModuleInit();
-        return svc;
-      },
-      inject: [ConfigService],
-    },
-    AiJobsService,
-  ],
+  providers: [AiJobsService],
+  exports: [AiJobsService],
 })
 export class AiJobsModule {}

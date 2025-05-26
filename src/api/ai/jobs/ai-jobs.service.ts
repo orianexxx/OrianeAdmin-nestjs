@@ -1,24 +1,50 @@
 import {
   Injectable,
   NotFoundException,
-  HttpException,
-  HttpStatus,
   Logger,
+  InternalServerErrorException,
+  BadRequestException,
+  ConflictException,
+  Inject,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SupabaseService } from '../../../database/supabase.service';
-import type {
-  AiJob,
-  AiJobPost,
-  AiJobRun,
-  AiJobRunPost,
-  AiJobs,
-} from './ai-jobs.interface';
+import { InjectRepository } from '@nestjs/typeorm';
+import {
+  Repository,
+  MoreThanOrEqual,
+  IsNull,
+  Not,
+  In,
+  FindOptionsWhere,
+} from 'typeorm';
 import { AwsSqsService } from '../../../aws/aws.sqs.service';
 import { getSscdLambdaExpCost } from '../../../aws/utils';
 import { MODELS } from '../../../models/models';
+import { sleep } from '../../../utils';
+import { SQS_SSCD_MODEL_SERVICE } from '../../../aws/aws.module';
+import { AiJob } from '../../../entities/ai-jobs.entity';
+import { AiJobsRun } from '../../../entities/ai-jobs-run.entity';
+import { InstaContent } from '../../../entities/content.entity';
+import { AiError } from '../../../entities/ai-errors.entity';
 
-const AI_JOB_RUN_BATCH_SIZE = 1000;
+import {
+  GetAiJobsQueryDto,
+  GetAiJobsResponseDto,
+  UpdateAiJobDto,
+  QueueAiJobDto,
+  MonitoredVideoGroupDto,
+  GetMonitoredVideosResponseDto,
+  AiJobBasicResponseDto,
+} from './dto/ai-jobs.dto';
+import {
+  AiJobsRunBasicResponseDto,
+  GetAiJobRunsResponseDto,
+} from './dto/ai-jobs-run.dto';
+
+const AI_JOB_RUN_SQS_BATCH_SIZE = 1000;
+const AI_JOB_RUN_DB_PAGE_LIMIT = 1000;
+const SQS_RETRY_COUNT = 5;
+const SQS_RETRY_DELAY = 5000;
 
 @Injectable()
 export class AiJobsService {
@@ -26,311 +52,362 @@ export class AiJobsService {
   private readonly debug: boolean;
 
   constructor(
-    private readonly db: SupabaseService,
+    @InjectRepository(AiJob)
+    private readonly aiJobRepository: Repository<AiJob>,
+    @InjectRepository(AiJobsRun)
+    private readonly aiJobsRunRepository: Repository<AiJobsRun>,
+    @InjectRepository(InstaContent)
+    private readonly instaContentRepository: Repository<InstaContent>,
+    @InjectRepository(AiError)
+    private readonly aiErrorRepository: Repository<AiError>,
     private readonly configService: ConfigService,
-    private readonly awsService: AwsSqsService,
+    @Inject(SQS_SSCD_MODEL_SERVICE)
+    private readonly awsSqsService: AwsSqsService,
   ) {
     this.debug = this.configService.get<boolean>('DEBUG') ?? false;
+    this.logger.log('AiJobsService (Direct Translation) instantiated.');
   }
 
-  /**
-   * @description This function gets all AI jobs.
-   * @param offset {number}
-   * @param limit {number}
-   * @param search {string}
-   * @returns {Promise<{ data: AiJobs; total: number }>}
-   */
-  async getAiJobs(
-    offset: number,
-    limit: number,
-    search?: string,
-  ): Promise<{ data: AiJobs; total: number }> {
-    let query = this.db
-      .getClient()
-      .from('ai_jobs')
-      .select('*', { count: 'estimated' })
-      .order('created_at', { ascending: false });
-    if (search) {
-      query = query.ilike('name', `%${search}%`);
+  private async internalCreateNewAiJob(dto: QueueAiJobDto): Promise<AiJob> {
+    const { monitoredVideo, model, useGpu, threshold } = dto;
+
+    if (!MODELS?.includes(model.toUpperCase())) {
+      throw new BadRequestException(`Invalid model: ${model}`);
     }
-    const { count, error: countError } = await query;
-    if (countError) {
-      throw new HttpException(
-        countError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
+
+    const existingJob = await this.aiJobRepository.findOne({
+      where: { monitoredVideo, model, useGpu: useGpu ?? false },
+    });
+    if (existingJob) {
+      throw new ConflictException(
+        `Duplicate job: An AiJob already exists for video ${monitoredVideo} with model ${model} and use_gpu ${useGpu ?? false}`,
       );
     }
-    if (offset >= count) {
-      return { data: [], total: count };
+
+    const content = await this.instaContentRepository.findOne({
+      where: { code: monitoredVideo },
+      select: ['publishDate'],
+    });
+
+    if (!content?.publishDate) {
+      throw new NotFoundException(
+        `InstaContent with code ${monitoredVideo} not found or has no publish date.`,
+      );
     }
-    query = query.range(offset, Math.min(offset + limit - 1, count - 1));
-    const { data, error } = await query;
-    if (error) {
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-    return { data, total: count ?? 0 };
+
+    const newJobPayload: Partial<AiJob> = {
+      monitoredVideo,
+      model,
+      useGpu: useGpu ?? false,
+      publishedDate: content.publishDate,
+      threshold: threshold ?? 0.5,
+    };
+    const aiJob = this.aiJobRepository.create(newJobPayload);
+    return this.aiJobRepository.save(aiJob);
   }
 
-  /**
-   * description This function starts a new AI job: Post the job and runs the first Run.
-   * @param monitoredVideo {string}
-   * @param model {string}
-   * @param useGpu {boolean}
-   * @returns {Promise<AiJob>}
-   */
-  async startJob(
-    monitoredVideo: string,
-    model: string,
-    useGpu: boolean = false,
-  ): Promise<{
-    aiJob: AiJob;
-    aiJobRun: AiJobRun;
+  async startJobWorkflow(dto: QueueAiJobDto): Promise<{
+    aiJob: AiJobBasicResponseDto;
+    aiJobRun: AiJobsRunBasicResponseDto;
   }> {
-    const postAiJobRes = await this.postAiJob(monitoredVideo, model, useGpu);
-    if (
-      (postAiJobRes as any)?.error ||
-      postAiJobRes instanceof Error ||
-      postAiJobRes instanceof HttpException
-    ) {
-      const errorMessage =
-        (postAiJobRes as any)?.error?.message ??
-        (postAiJobRes as unknown as Error).message;
-      throw new HttpException(
-        `Failed to start (POST) the new AI Job for ${monitoredVideo}: ${errorMessage}`,
-        (postAiJobRes as any)?.status ?? HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    const jobId = (postAiJobRes as AiJob)?.id || null;
-    if (!jobId) {
-      throw new HttpException(
-        `Failed to start (POST) the new AI Job for ${monitoredVideo}: No ID returned`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    const runJobRes = await this.runJob(jobId);
+    const aiJobEntity = await this.internalCreateNewAiJob(dto);
+    const aiJobRunEntity = await this.executeJobRunLogic(aiJobEntity.id);
+
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { runs: _jobRuns, ...jobDetails } = aiJobEntity;
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { aiJob: _runAiJob, ...runDetails } = aiJobRunEntity;
+
     return {
-      aiJob: postAiJobRes as AiJob,
-      aiJobRun: runJobRes as AiJobRun,
+      aiJob: jobDetails as AiJobBasicResponseDto,
+      aiJobRun: runDetails as AiJobsRunBasicResponseDto,
     };
   }
 
-  /**
-   * description This function runs a ai-job run.
-   * @param jobId {string}
-   * @returns {Promise<AiJob>}
-   */
-  async runJob(jobId: string): Promise<AiJobRun> {
+  private async executeJobRunLogic(jobId: string): Promise<AiJobsRun> {
     if (
       !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
         jobId,
       )
     ) {
-      throw new Error(`Invalid UUID for jobId: ${jobId}`);
+      throw new BadRequestException(`Invalid UUID for jobId: ${jobId}`);
     }
-    const supabase = this.db.getClient();
-    const { data: aiJobData, error: aiJobError } = await supabase
-      .from('ai_jobs')
-      .select('*')
-      .eq('id', jobId)
-      .maybeSingle();
-    if (aiJobError) throw new Error(aiJobError.message);
-    if (!aiJobData)
-      throw new NotFoundException(`Job with ID ${jobId} not found`);
-    const lastAiJobRun = await this.getLastAiJobRun(jobId);
+
+    const aiJob = await this.aiJobRepository.findOneBy({ id: jobId });
+    if (!aiJob) {
+      throw new NotFoundException(`AiJob with ID ${jobId} not found.`);
+    }
+
+    const lastAiJobRun = await this.getLastAiJobRunForJob(jobId);
     let comparisonsToProcess = 0;
+    let dateToCompareFrom = aiJob.publishedDate;
+
     if (lastAiJobRun) {
-      comparisonsToProcess = lastAiJobRun.comparisons_to_process;
-    } else {
+      // TODO: Original logic for comparisonsToProcess if lastAiJobRun existed:
+      // comparisonsToProcess = lastAiJobRun.comparisonsToProcess;
+      // This is problematic as it might re-process the same amount.
+      // It's better to calculate based on new content since the last run's *actual* progress.
+      this.logger.debug(
+        `Last run found (ID: ${lastAiJobRun.id}). Determining new videos since ${lastAiJobRun.lastPublishedDate || aiJob.publishedDate}.`,
+      );
+      dateToCompareFrom = lastAiJobRun.lastPublishedDate || aiJob.publishedDate;
       const watchedVideosStats =
-        await this.getWatchedVideosStatsByPublishedDate(
-          aiJobData.published_date,
-        );
-      if (watchedVideosStats?.watched_videos === 0) {
-        throw new HttpException(
-          `No newer watched videos found for job ${jobId}`,
-          HttpStatus.NOT_MODIFIED,
-        );
-      }
-      comparisonsToProcess = watchedVideosStats.watched_videos;
+        await this.getWatchedVideosStatsByDate(dateToCompareFrom);
+      comparisonsToProcess = watchedVideosStats.watched_videos_after;
+    } else {
+      const watchedVideosStats = await this.getWatchedVideosStatsByDate(
+        aiJob.publishedDate,
+      );
+      comparisonsToProcess = watchedVideosStats.watched_videos_after;
     }
+
     if (comparisonsToProcess === 0) {
-      throw new HttpException(
-        `No watched videos found for job ${jobId} after ${aiJobData.published_date.toISOString()}`,
-        HttpStatus.NOT_MODIFIED,
+      this.logger.log(
+        `No new videos to process for job ${jobId} since ${dateToCompareFrom.toISOString()}.`,
       );
+      const noNewContentRunData: Partial<AiJobsRun> = {
+        jobId: jobId,
+        aiJob: aiJob,
+        comparisonsToProcess: 0,
+        comparisonsProcessed: 0,
+        state: 'COMPLETED_NO_NEW_CONTENT',
+        startedAt: new Date(),
+        finishedAt: new Date(),
+        lastPublishedDate: dateToCompareFrom,
+      };
+      const runRecord = this.aiJobsRunRepository.create(noNewContentRunData);
+      return this.aiJobsRunRepository.save(runRecord);
     }
-    const aiJobRunPost: AiJobRunPost = {
-      job_id: jobId,
-      comparisons_to_process: comparisonsToProcess,
-      comparisons_processed: 0,
-      comparisons_failed: 0,
-      warnings_count: 0,
-      last_video_code: null,
-      last_published_date: null,
-      started_at: null,
-      finished_at: null,
+
+    const newRunData: Partial<AiJobsRun> = {
+      jobId: jobId,
+      aiJob: aiJob,
+      comparisonsToProcess: comparisonsToProcess,
       state: 'STARTING',
-      estimated_cost: getSscdLambdaExpCost(comparisonsToProcess),
+      estimatedCost: getSscdLambdaExpCost(comparisonsToProcess),
+      startedAt: new Date(),
     };
-    const aiJobRun = await this.postAiJobRun(aiJobRunPost);
-    if (!aiJobRun?.id) {
-      throw new HttpException(
-        `Failed to start (POST) the new AI Job Run for ${jobId}: No ID returned`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    // TODO: processRunJob in background
-    const aiJobRunRes = await this.processRunJob(
-      jobId,
-      aiJobRun.id,
-      aiJobData.model,
-      aiJobData.monitored_video,
-      aiJobData.published_date,
-      comparisonsToProcess,
-      AI_JOB_RUN_BATCH_SIZE,
+    let currentRun = this.aiJobsRunRepository.create(newRunData);
+    currentRun = await this.aiJobsRunRepository.save(currentRun);
+    this.logger.log(
+      `Created AiJobsRun ${currentRun.id} for AiJob ${jobId} with state STARTING.`,
     );
-    if (!aiJobRunRes) {
-      throw new HttpException(
-        `Failed to process the AI Job Run with ID: ${aiJobRun.id}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
+
+    try {
+      const dispatchResult = await this.processAndDispatchRunBatches(
+        currentRun,
+        aiJob,
+        dateToCompareFrom,
+      );
+
+      currentRun.comparisonsProcessed = dispatchResult.dispatchedCount;
+      currentRun.comparisonsFailed =
+        dispatchResult.totalVideosFoundInRun - dispatchResult.dispatchedCount;
+      currentRun.lastVideoCode = dispatchResult.lastProcessedCode;
+      currentRun.lastPublishedDate = dispatchResult.lastProcessedDate;
+      currentRun.finishedAt = new Date();
+
+      if (
+        dispatchResult.dispatchedCount ===
+          dispatchResult.totalVideosFoundInRun &&
+        dispatchResult.totalVideosFoundInRun > 0
+      ) {
+        currentRun.state = 'COMPLETED_DISPATCH';
+      } else if (dispatchResult.totalVideosFoundInRun > 0) {
+        currentRun.state = 'PARTIAL_DISPATCH_ERROR';
+      } else if (
+        comparisonsToProcess > 0 &&
+        dispatchResult.totalVideosFoundInRun === 0
+      ) {
+        currentRun.state = 'ERROR_NO_VIDEOS_FOUND_UNEXPECTEDLY';
+      } else {
+        currentRun.state = 'COMPLETED_NO_VIDEOS_PROCESSED';
+      }
+    } catch (processingError: any) {
+      this.logger.error(
+        `Error during SQS dispatch for run ${currentRun.id}: ${processingError.message}`,
+        processingError.stack,
+      );
+      currentRun.state = 'FAILED';
+      currentRun.finishedAt = new Date();
+      await this.recordErrorForRun(
+        currentRun.id,
+        jobId,
+        'PROCESS_AND_DISPATCH_EXCEPTION',
+        processingError.message,
       );
     }
-    const updatedAiJobRun = await this.updateAiJobRun({
-      ...aiJobRun,
-      comparisons_failed: aiJobRunRes.total - aiJobRunRes.dispatched,
-      last_video_code: aiJobRunRes.lastPublishedCode,
-      last_published_date: aiJobRunRes.lastPublishedDate,
-      started_at: new Date(),
-      state: 'RUNNING',
-    });
-    if (!updatedAiJobRun) {
-      throw new HttpException(
-        `After successfully processing the AI Job Run with ID: ${aiJobRun.id}, failed to update the AI Job Run`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    return updatedAiJobRun;
+
+    return this.aiJobsRunRepository.save(currentRun);
   }
 
-  /**
-   * description This function processes a run job by getting all the videos shortcodes from the last published date
-   * and then sending them to the SQS queue.
-   * @param jobId {string}
-   * @param publishedDate {Date}
-   * @returns {Promise<void>}
-   */
-  async processRunJob(
-    jobId: string,
-    runId: string,
-    model: string,
-    monitoredVideo: string,
-    lastPublishedDate: Date,
-    watchedVideos: number,
-    limit: number,
+  private async processAndDispatchRunBatches(
+    currentRun: AiJobsRun,
+    aiJob: AiJob,
+    thresholdDate: Date,
   ): Promise<{
-    total: number;
-    dispatched: number;
-    lastPublishedDate: Date;
-    lastPublishedCode: string;
+    totalVideosFoundInRun: number;
+    dispatchedCount: number;
+    lastProcessedDate: Date | null;
+    lastProcessedCode: string | null;
   }> {
-    let dispatched = 0;
-    const safeLastPublishedDate =
-      lastPublishedDate instanceof Date
-        ? lastPublishedDate
-        : new Date(lastPublishedDate);
-    let newLastPublishedDate = safeLastPublishedDate;
-    let newLastPublishedCode = '';
-    const iterations = Math.ceil(watchedVideos / limit) + 1;
-    const supabase = this.db.getClient();
-    for (let i = 0; i < iterations; i++) {
-      const { data, error } = await supabase
-        .from('insta_content')
-        .select('code, publish_date')
-        .eq('is_watched', true)
-        .gte('publish_date', safeLastPublishedDate.toISOString())
-        .order('publish_date', { ascending: false })
-        .range(i * limit, (i + 1) * limit - 1);
-      if (error) throw new Error(error.message);
-      if (!data || data.length === 0) {
-        if (i === 0) {
-          throw new HttpException(
-            `No newer watched videos found for job ${jobId} after ${safeLastPublishedDate.toISOString()}`,
-            HttpStatus.NOT_MODIFIED,
+    let dispatchedCount = 0;
+    let totalVideosFoundInRun = 0;
+    let latestDateProcessedInThisRun: Date | null = thresholdDate;
+    let latestCodeProcessedInThisRun: string | null = null;
+
+    this.logger.debug(
+      `Run ${currentRun.id}: Starting video fetch from ${thresholdDate.toISOString()} for job ${aiJob.id}`,
+    );
+
+    let sqsBatch: string[] = [];
+    for await (const page of this.fetchInstaContentForRun(thresholdDate)) {
+      const { codes: videoCodesInPage, lastPublishDateInPage } = page;
+      if (videoCodesInPage.length === 0) continue;
+
+      totalVideosFoundInRun += videoCodesInPage.length;
+      if (
+        lastPublishDateInPage &&
+        (!latestDateProcessedInThisRun ||
+          lastPublishDateInPage > latestDateProcessedInThisRun)
+      ) {
+        latestDateProcessedInThisRun = lastPublishDateInPage;
+      }
+
+      for (const code of videoCodesInPage) {
+        sqsBatch.push(code);
+        if (sqsBatch.length >= AI_JOB_RUN_SQS_BATCH_SIZE) {
+          await this.dispatchSqsBatch(sqsBatch, aiJob, currentRun);
+          dispatchedCount += sqsBatch.length;
+          latestCodeProcessedInThisRun = code;
+
+          currentRun.comparisonsProcessed = dispatchedCount;
+          currentRun.lastVideoCode = latestCodeProcessedInThisRun;
+          currentRun.lastPublishedDate = latestDateProcessedInThisRun;
+          currentRun.state = 'PROCESSING_DISPATCH';
+          await this.aiJobsRunRepository.save(currentRun);
+          sqsBatch = [];
+        }
+      }
+    }
+
+    if (sqsBatch.length > 0) {
+      await this.dispatchSqsBatch(sqsBatch, aiJob, currentRun);
+      dispatchedCount += sqsBatch.length;
+      latestCodeProcessedInThisRun = sqsBatch[sqsBatch.length - 1];
+    }
+
+    this.logger.log(
+      `Run ${currentRun.id}: Found ${totalVideosFoundInRun} videos in total, dispatched ${dispatchedCount} videos.`,
+    );
+
+    return {
+      totalVideosFoundInRun,
+      dispatchedCount,
+      lastProcessedDate: latestDateProcessedInThisRun,
+      lastProcessedCode: latestCodeProcessedInThisRun,
+    };
+  }
+
+  // Helper to fetch InstaContent in batches
+  private async *fetchInstaContentForRun(
+    thresholdDate: Date,
+  ): AsyncGenerator<{ codes: string[]; lastPublishDateInPage: Date | null }> {
+    let offset = 0;
+    const safeThresholdDate =
+      thresholdDate instanceof Date ? thresholdDate : new Date(thresholdDate);
+
+    while (true) {
+      try {
+        const items = await this.instaContentRepository.find({
+          select: ['code', 'publishDate'],
+          where: {
+            isWatched: true,
+            publishDate: MoreThanOrEqual(safeThresholdDate),
+            isExtracted: true,
+          },
+          order: { publishDate: 'ASC' },
+          skip: offset,
+          take: AI_JOB_RUN_DB_PAGE_LIMIT,
+        });
+
+        if (!items || items.length === 0) break;
+
+        const codes = items.map((item) => item.code);
+        const lastPublishDateInPage =
+          items.length > 0 ? items[items.length - 1].publishDate : null;
+        yield { codes, lastPublishDateInPage };
+
+        if (items.length < AI_JOB_RUN_DB_PAGE_LIMIT) break;
+        offset += AI_JOB_RUN_DB_PAGE_LIMIT;
+      } catch (error: any) {
+        this.logger.error(
+          `Error in fetchInstaContentForRun: ${error.message}`,
+          error.stack,
+        );
+        throw new InternalServerErrorException(
+          `Error in fetchInstaContentForRun: ${error.message}`,
+        );
+      }
+    }
+  }
+
+  private async dispatchSqsBatch(
+    batch: string[],
+    job: AiJob,
+    currentRun: AiJobsRun,
+  ): Promise<void> {
+    const messagePayload = this.buildSqsPayload(
+      job.id,
+      currentRun.id,
+      job.monitoredVideo,
+      batch,
+      job.model,
+    );
+    let attempt = 0;
+    while (attempt < SQS_RETRY_COUNT) {
+      try {
+        await this.awsSqsService.sendMessage(messagePayload);
+        if (this.debug) {
+          this.logger.debug(
+            `SQS Batch of ${batch.length} dispatched for job ${job.id}, run ${currentRun.id}`,
           );
         }
-        break;
-      }
-      const parsedData = data.map((item) => ({
-        ...item,
-        publish_date: new Date(item.publish_date),
-      }));
-      const message = this.buildMessage(
-        jobId,
-        runId,
-        monitoredVideo,
-        parsedData.map((item) => item.code),
-        model,
-      );
-      if (message.watched_shortcodes.length === 0) {
-        break;
-      }
-      await this.sendBatch(this.awsService, message);
-      dispatched += message.watched_shortcodes.length || 0;
-      const oldestPublishedDate: { publish_date: Date; code: string } =
-        parsedData.sort(
-          (a, b) => a.publish_date.getTime() - b.publish_date.getTime(),
-        )[0];
-      if (oldestPublishedDate.publish_date > newLastPublishedDate) {
-        newLastPublishedDate = oldestPublishedDate.publish_date;
-        newLastPublishedCode = oldestPublishedDate.code;
-      }
-    }
-    return {
-      total: watchedVideos,
-      dispatched,
-      lastPublishedDate: newLastPublishedDate,
-      lastPublishedCode: newLastPublishedCode,
-    };
-  }
-
-  /**
-   * Private helper method to send a batch of messages to AWS SQS.
-   * @param awsService The AWS SQS service instance.
-   * @param msg The message to send.
-   * @returns A promise that resolves when the message is sent.
-   */
-  private async sendBatch(awsService: AwsSqsService, msg: any): Promise<void> {
-    try {
-      await awsService.sendMessage(msg);
-      if (this.debug) {
-        this.logger.debug(
-          `Sent message batch: ${msg.watched_shortcodes.length}`,
+        return;
+      } catch (error: any) {
+        attempt++;
+        this.logger.error(
+          `Attempt ${attempt} to dispatch SQS batch for job ${job.id}, run ${currentRun.id} failed: ${error.message}`,
         );
+        if (attempt < SQS_RETRY_COUNT) {
+          await sleep(SQS_RETRY_DELAY);
+        } else {
+          const errMsg = `Failed to dispatch SQS batch for job ${job.id}, run ${currentRun.id} after ${SQS_RETRY_COUNT} attempts: ${error.message}`;
+          await this.recordErrorForRun(
+            currentRun.id,
+            job.id,
+            batch.join(','),
+            errMsg,
+          );
+          throw new InternalServerErrorException(errMsg);
+        }
       }
-    } catch (e) {
-      this.logger.error(`Failed to send batch: ${e.message}`);
     }
   }
 
-  /**
-   * Private helper method to build a message for a batch of watched videos.
-   * @param jobId The job ID.
-   * @param monitored The monitored shortcode.
-   * @param batch The batch of watched videos.
-   * @returns The message to send.
-   */
-  private buildMessage(
+  // Helper to build SQS message payload
+  private buildSqsPayload(
     jobId: string,
     runId: string,
-    monitored: string,
-    batch: string[],
+    monitoredShortcode: string,
+    batchCodes: string[],
     model: string,
   ) {
     return {
       job_id: jobId,
       job_run_id: runId,
-      monitored_shortcode: monitored,
-      watched_shortcodes: [...batch],
+      monitored_shortcode: monitoredShortcode,
+      watched_shortcodes: [...batchCodes],
       model: model.toLowerCase(),
       frame_details: true,
       platform: 'instagram',
@@ -338,674 +415,463 @@ export class AiJobsService {
     };
   }
 
-  /**
-   * description This function gets the last AI job run.
-   * @param jobId {string}
-   * @returns {Promise<AiJobRun>}
-   */
-  async getLastAiJobRun(jobId: string): Promise<AiJobRun | null> {
-    const supabase = this.db.getClient();
-    const { data } = await supabase
-      .from('ai_jobs_runs')
-      .select('*')
-      .eq('job_id', jobId)
-      .order('created_at', { ascending: false })
-      .maybeSingle();
-    return data ?? null;
-  }
-
-  /**
-   * description Create a new AiJobRun.
-   * @param aiJobRun {AiJobRunPost}
-   * @returns {Promise<AiJobRun>}
-   */
-  async postAiJobRun(aiJobRun: AiJobRunPost): Promise<AiJobRun> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs_runs')
-      .insert(aiJobRun)
-      .select('*')
-      .single();
-    if (error) {
-      throw new Error(error.message ?? 'Unknown error during postAiJobRun');
-    }
-    return data;
-  }
-
-  /**
-   * description This function updates an AI job run.
-   * @param aiJobRun {AiJobRun}
-   * @returns {Promise<AiJobRun>}
-   */
-  async updateAiJobRun(aiJobRun: AiJobRun): Promise<AiJobRun> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs_runs')
-      .update(aiJobRun)
-      .eq('id', aiJobRun.id)
-      .select()
-      .maybeSingle();
-    if (error) throw new Error(error.message);
-    return data;
-  }
-
-  /**
-   * @description This function creates a new AI job. If a job already exists, it will throw an error.
-   * @param monitoredVideo {string}
-   * @param model {string}
-   * @param useGpu {boolean}
-   * @returns {AiJob | null}
-   */
-  async postAiJob(
-    monitoredVideo: string,
-    model: string,
-    useGpu: boolean,
-  ): Promise<AiJob | { error: Error; status: number }> {
+  private async recordErrorForRun(
+    runId: string,
+    jobId: string | null,
+    watchedVideoCodes: string,
+    errorMessageText: string,
+  ): Promise<void> {
     try {
-      if (!MODELS?.includes(model.toUpperCase())) {
-        throw new HttpException(
-          `Invalid model: ${model}`,
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-      const aiJobExists = await this.verifyAiJob(monitoredVideo, model, useGpu);
-      if (aiJobExists) {
-        throw new HttpException(
-          `Duplicate job: A job already exists for video ${monitoredVideo} with model ${model} and use_gpu ${Boolean(useGpu)}`,
-          HttpStatus.CONFLICT,
-        );
-      }
-      const supabase = this.db.getClient();
-      const { data: publishedDate, error: publishedDateError } = await supabase
-        .from('insta_content')
-        .select('publish_date')
-        .eq('code', monitoredVideo)
-        .maybeSingle();
-      if (publishedDateError) {
-        throw new HttpException(
-          publishedDateError.message,
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      const postAiJob: AiJobPost = {
-        monitored_video: monitoredVideo,
-        published_date: publishedDate.publish_date,
-        model: model,
-        use_gpu: Boolean(useGpu),
-        threshold: 0.5,
+      const errorToSave: Partial<AiError> = {
+        jobRunId: runId,
+        jobId,
+        watchedVideo: watchedVideoCodes,
+        errorMessage: errorMessageText,
       };
-      const { data, error } = await supabase
-        .from('ai_jobs')
-        .insert(postAiJob)
-        .select('*')
-        .single();
-      if (error) throw new Error(error.message);
-      return data;
-    } catch (error) {
-      return {
-        error: error as Error,
-        status:
-          error instanceof HttpException
-            ? error.getStatus()
-            : HttpStatus.INTERNAL_SERVER_ERROR,
-      };
+      const errorRecord = this.aiErrorRepository.create(errorToSave);
+      await this.aiErrorRepository.save(errorRecord);
+    } catch (dbError: any) {
+      this.logger.error(
+        `Failed to record error in ai_errors for run ${runId}, job ${jobId}: ${dbError.message}`,
+        dbError.stack,
+      );
     }
   }
 
-  /**
-   * @description Verifies if an AI job exists by code, model and use_gpu.
-   * @param monitoredVideo {string}
-   * @param model {string}
-   * @param useGpu {boolean}
-   * @returns {Promise<boolean>}
-   */
-  async verifyAiJob(
+  async getAiJobs(queryDto: GetAiJobsQueryDto): Promise<GetAiJobsResponseDto> {
+    const { offset = 0, limit = 10, search } = queryDto;
+    const qb = this.aiJobRepository.createQueryBuilder('ai_job');
+    if (search) {
+      qb.where(
+        'ai_job.monitoredVideo ILIKE :search OR ai_job.model ILIKE :search',
+        { search: `%${search}%` },
+      );
+    }
+    try {
+      const [data, total] = await qb
+        .orderBy('ai_job.createdAt', 'DESC')
+        .skip(offset)
+        .take(limit)
+        .getManyAndCount();
+      const responseData = data.map((job) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { runs: _runs, ...jobDetails } = job;
+        return jobDetails as AiJobBasicResponseDto;
+      });
+      return { data: responseData, total };
+    } catch (error: any) {
+      this.logger.error(
+        `Error fetching AI jobs: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException('Failed to retrieve AI jobs.');
+    }
+  }
+
+  async verifyAiJobExists(
     monitoredVideo: string,
     model: string,
     useGpu: boolean,
   ): Promise<boolean> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs')
-      .select('*')
-      .eq('monitored_video', monitoredVideo)
-      .eq('model', model)
-      .eq('use_gpu', useGpu)
-      .maybeSingle();
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data ? true : false;
+    const count = await this.aiJobRepository.count({
+      where: { monitoredVideo, model, useGpu },
+    });
+    return count > 0;
   }
 
-  /**
-   * @description This function gets an AI job by ID.
-   * @param id {string}
-   * @returns {Promise<AiJob | null>}
-   */
-  async getAiJob(id: string): Promise<AiJob | null> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
-    if (error) {
-      if (error.code === 'PGRST116') {
-        throw new NotFoundException(`Job with ID ${id} not found`);
-      }
-      throw new Error(error.message);
-    }
-    return data;
+  async getAiJobDetails(id: string): Promise<AiJobBasicResponseDto> {
+    const job = await this.aiJobRepository.findOneBy({ id });
+    if (!job) throw new NotFoundException(`AiJob with ID ${id} not found`);
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { runs: _runs, ...jobDetails } = job;
+    return jobDetails as AiJobBasicResponseDto;
   }
 
-  /**
-   * @description This function gets the AI jobs by code.
-   * @param code {string}
-   * @returns {Promise<AiJob | null>}
-   */
-  async getAiJobsByCode(code: string): Promise<AiJobs | null> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs')
-      .select('*')
-      .eq('monitored_video', code);
-    if (error) throw new Error(error.message);
-    return data;
+  async getAiJobsByMonitoredVideoCode(
+    code: string,
+  ): Promise<AiJobBasicResponseDto[]> {
+    const jobs = await this.aiJobRepository.find({
+      where: { monitoredVideo: code },
+    });
+    return jobs.map((job) => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { runs: _runs, ...jobDetails } = job;
+      return jobDetails as AiJobBasicResponseDto;
+    });
   }
 
-  /**
-   * @description This function updates an AI job.
-   * @param job {AiJob}
-   * @returns {AiJob}
-   */
-  async putAiJob(job: AiJob): Promise<AiJob> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs')
-      .update(job)
-      .eq('id', job.id)
-      .select()
-      .maybeSingle();
-    if (error) throw new Error(error.message);
-    if (!data) throw new NotFoundException(`Job with ID ${job.id} not found`);
-    return data;
-  }
-
-  /**
-   * @description This function patches an AI job.
-   * @param id {string}
-   * @param job {Partial<AiJob>}
-   * @returns {AiJob}
-   */
-  async patchAiJob(id: string, job: Partial<AiJob>): Promise<AiJob> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs')
-      .update(job)
-      .eq('id', id)
-      .select()
-      .maybeSingle();
-    if (error) throw new Error(error.message);
-    if (!data) throw new NotFoundException(`Job with ID ${id} not found`);
-    return data;
-  }
-
-  /**
-   * @description This function deletes an AI job.
-   * @param id {string}
-   * @returns {void}
-   */
-  async deleteAiJob(id: string): Promise<void> {
-    const supabase = this.db.getClient();
-    const { error } = await supabase.from('ai_jobs').delete().eq('id', id);
-    if (error) throw new Error(error.message);
-  }
-
-  /**
-   * @description This function gets all runs for an AI job.
-   * @param id {string}
-   * @returns {Promise<AiJobRun[]>}
-   */
-  async getAiJobRuns(id: string): Promise<AiJobRun[]> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs_runs')
-      .select('*')
-      .eq('job_id', id);
-    if (error) throw new Error(error.message);
-    return data;
-  }
-
-  /**
-   * @description This function gets the AI job run by ID.
-   * @param id {string}
-   * @param runId {string}
-   * @returns {Promise<AiJobRun | null>}
-   */
-  async getAiJobRunById(id: string, runId: string): Promise<AiJobRun | null> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs_runs')
-      .select('*')
-      .eq('job_id', id)
-      .eq('id', runId)
-      .maybeSingle();
-    if (error) throw new Error(error.message);
-    return data;
-  }
-
-  /**
-   * @description This function gets the videos to compare stats by shortcode.
-   * @param shortcode {string}
-   * @returns {Promise<{ published_at: Date; total: number; downloaded: number; extracted: number; }>}
-   */
-  async getVideosToCompareStatsByShortcode(shortcode: string): Promise<{
-    published_at: Date;
-    total: number;
-    downloaded: number;
-    extracted: number;
-  }> {
+  async updateAiJobDefinition(
+    id: string,
+    dto: UpdateAiJobDto,
+  ): Promise<AiJobBasicResponseDto> {
+    const job = await this.aiJobRepository.preload({ id, ...dto });
+    if (!job)
+      throw new NotFoundException(`AiJob with ID ${id} not found for update.`);
     try {
-      const supabase = this.db.getClient();
-      const { data: shortcodeData, error: shortcodeError } = await supabase
-        .from('insta_content')
-        .select('publish_date')
-        .eq('is_monitored', true)
-        .eq('code', shortcode)
-        .maybeSingle();
-      if (shortcodeError) {
-        throw new HttpException(
-          `Error fetching shortcode creation date: ${shortcodeError.message}`,
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      if (!shortcodeData) {
-        throw new NotFoundException(`Shortcode ${shortcode} not found`);
-      }
-      const isoPublishDate = new Date(shortcodeData.publish_date).toISOString();
-      const [totalRes, downloadedRes, extractedRes] = await Promise.all([
-        supabase
-          .from('insta_content')
-          .select('*', { count: 'exact' })
-          .eq('is_watched', true)
-          .gte('publish_date', isoPublishDate),
-        supabase
-          .from('insta_content')
-          .select('*', { count: 'exact', head: true })
-          .eq('is_watched', true)
-          .eq('is_downloaded', true)
-          .gte('publish_date', isoPublishDate),
-        supabase
-          .from('insta_content')
-          .select('*', { count: 'exact', head: true })
-          .eq('is_watched', true)
-          .eq('is_downloaded', true)
-          .eq('is_extracted', true)
-          .gte('publish_date', isoPublishDate),
-      ]);
-      if (totalRes.error) {
-        throw new HttpException(
-          `Error counting watched videos: ${totalRes.error.message}`,
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      if (downloadedRes.error) {
-        throw new HttpException(
-          `Error counting downloaded videos: ${downloadedRes.error.message}`,
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      if (extractedRes.error) {
-        throw new HttpException(
-          `Error counting extracted videos: ${extractedRes.error.message}`,
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      return {
-        published_at: shortcodeData.publish_date,
-        total: totalRes.count || 0,
-        downloaded: downloadedRes.count || 0,
-        extracted: extractedRes.count || 0,
-      };
-    } catch (error) {
-      console.error(error);
-      if (error instanceof HttpException) {
-        throw error;
-      }
-      throw new HttpException(
-        `Failed to get watched content statistics: ${error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
-  /**
-   * @description This function gets the watched videos stats by published date.
-   * @param publishedDate {Date}
-   * @returns {Promise<{ published_at: Date; watched_videos: number; extracted: number; }>}
-   */
-  async getWatchedVideosStatsByPublishedDate(publishedDate: Date): Promise<{
-    published_at: Date;
-    watched_videos: number;
-    extracted: number;
-  }> {
-    const supabase = this.db.getClient();
-    const [totalRes, extractedRes] = await Promise.all([
-      supabase
-        .from('insta_content')
-        .select('*', { count: 'exact' })
-        .eq('is_watched', true)
-        .gte('publish_date', publishedDate),
-      supabase
-        .from('insta_content')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_watched', true)
-        .gte('publish_date', publishedDate)
-        .eq('is_extracted', true),
-    ]);
-    if (totalRes.error) {
-      throw new HttpException(
-        `Error counting watched videos: ${totalRes.error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    if (extractedRes.error) {
-      throw new HttpException(
-        `Error counting extracted videos: ${extractedRes.error.message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    return {
-      published_at: publishedDate,
-      watched_videos: totalRes.count || 0,
-      extracted: extractedRes.count || 0,
-    };
-  }
-
-  /**
-   * @description This function gets the monitored videos by usernames.
-   * @param offset {number}
-   * @param limit {number}
-   * @param search {string}
-   * @returns {Promise<{ data: { username: string; video_codes: { code: string; is_extracted: boolean; }[]; }[]; total: number }>}
-   */
-  async getMonitoredVideosByUsernamesOrCodes(
-    offset: number,
-    limit: number,
-    search?: string,
-  ): Promise<{
-    data: {
-      username: string;
-      video_codes: { code: string; is_extracted: boolean }[];
-    }[];
-    total: number;
-  }> {
-    const supabase = this.db.getClient();
-    let query = supabase
-      .from('insta_content')
-      .select('id, username, code, is_extracted')
-      .eq('is_monitored', true);
-    if (search) {
-      query = query.or(`username.ilike.%${search}%,code.ilike.%${search}%`);
-    }
-    query = query.range(offset, offset + limit - 1);
-    const { data: videosData, error: videosError } = await query;
-    if (videosError) {
-      throw new HttpException(
-        videosError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    const groupedVideos = Object.values(
-      videosData.reduce(
-        (acc, { id, username, code, is_extracted }) => {
-          if (!acc[username]) {
-            acc[username] = { id, username, video_codes: [] };
-          }
-          acc[username].video_codes.push({
-            code,
-            is_extracted,
-          });
-          return acc;
-        },
-        {} as Record<
-          string,
-          {
-            id: string;
-            username: string;
-            video_codes: {
-              code: string;
-              is_extracted: boolean;
-            }[];
-          }
-        >,
-      ),
-    );
-    const { data: count, error: countError } = await supabase.rpc(
-      'count_distinct_usernames_monitored',
-    );
-    if (countError) {
-      throw new HttpException(
-        countError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    return {
-      data: groupedVideos,
-      total: count,
-    };
-  }
-
-  /**
-   * @description This function gets the published date for an AI job.
-   * @param id {string}
-   * @returns {Promise<Date>}
-   */
-  async getPublishedDate(id: string): Promise<Date> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs')
-      .select('published_date')
-      .eq('id', id)
-      .maybeSingle();
-    if (error) throw new Error(error.message);
-    return data.published_date;
-  }
-
-  /** Updates the threshold for an AI job
-   * @param id {string}
-   * @param threshold {number}
-   * @returns {Promise<void>}
-   */
-  async updateThreshold(id: string, threshold: number): Promise<boolean> {
-    try {
-      const supabase = this.db.getClient();
-      const { error } = await supabase
-        .from('ai_jobs')
-        .update({ threshold })
-        .eq('id', id);
-      if (error) {
-        throw new HttpException(
-          error.message,
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      return true;
-    } catch (error) {
+      const savedJob = await this.aiJobRepository.save(job);
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { runs: _runs, ...jobDetails } = savedJob;
+      return jobDetails as AiJobBasicResponseDto;
+    } catch (error: any) {
       this.logger.error(
-        `Failed to update threshold for job ${id}: ${error.message}`,
+        `Error updating AiJob definition ${id}: ${error.message}`,
+        error.stack,
       );
-      return false;
+      throw new InternalServerErrorException(
+        'Failed to update AiJob definition.',
+      );
     }
   }
 
-  /** Get threshold by JobId
-   * @param id {string}
-   * @returns {Promise<number>}
-   */
-  async getThreshold(id: string): Promise<number> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs')
-      .select('threshold')
-      .eq('id', id)
-      .maybeSingle();
-    if (error) {
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+  async patchAiJobDefinition(
+    id: string,
+    dto: Partial<UpdateAiJobDto>,
+  ): Promise<AiJobBasicResponseDto> {
+    const job = await this.aiJobRepository.findOneBy({ id });
+    if (!job)
+      throw new NotFoundException(`AiJob with ID ${id} not found for patch.`);
+    this.aiJobRepository.merge(job, dto);
+    try {
+      const savedJob = await this.aiJobRepository.save(job);
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { runs: _runs, ...jobDetails } = savedJob;
+      return jobDetails as AiJobBasicResponseDto;
+    } catch (error: any) {
+      this.logger.error(
+        `Error patching AiJob definition ${id}: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to patch AiJob definition.',
+      );
     }
-    return data.threshold;
   }
 
-  /** Get all jobs thresholds
-   * @returns {Promise<Record<string, number>>}
-   */
-  async getAllThresholds(): Promise<Record<string, number>> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs')
-      .select('id, threshold')
-      .not('threshold', 'is', null);
-    if (error) {
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+  async deleteAiJob(id: string): Promise<void> {
+    const result = await this.aiJobRepository.delete(id);
+    if (result.affected === 0)
+      throw new NotFoundException(
+        `AiJob with ID ${id} not found for deletion.`,
+      );
+  }
+
+  async getLastAiJobRunForJob(jobId: string): Promise<AiJobsRun | null> {
+    return this.aiJobsRunRepository.findOne({
+      where: { jobId },
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async getAllRunsForJob(
+    jobId: string,
+    queryDto: GetAiJobsQueryDto,
+  ): Promise<GetAiJobRunsResponseDto> {
+    await this.getAiJobDetails(jobId);
+    const { offset = 0, limit = 10 } = queryDto;
+    const [data, totalInJob] = await this.aiJobsRunRepository.findAndCount({
+      where: { jobId },
+      order: { createdAt: 'DESC' },
+      skip: offset,
+      take: limit,
+    });
+    const responseData = data.map((run) => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { aiJob: _aiJob, ...runDetails } = run;
+      return runDetails as AiJobsRunBasicResponseDto;
+    });
+    return { data: responseData, totalInJob };
+  }
+
+  async getSpecificAiJobRun(
+    jobId: string,
+    runId: string,
+  ): Promise<AiJobsRunBasicResponseDto> {
+    const run = await this.aiJobsRunRepository.findOne({
+      where: { id: runId, jobId },
+    });
+    if (!run)
+      throw new NotFoundException(
+        `AiJobsRun with ID ${runId} for job ${jobId} not found.`,
+      );
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { aiJob: _aiJob, ...runDetails } = run;
+    return runDetails as AiJobsRunBasicResponseDto;
+  }
+
+  async getVideosToCompareStatsByMonitoredVideo(shortcode: string): Promise<{
+    published_at: Date;
+    total_watched_after: number;
+    downloaded_after: number;
+    extracted_after: number;
+  }> {
+    const monitoredContent = await this.instaContentRepository.findOne({
+      where: { code: shortcode, isMonitored: true },
+      select: ['publishDate'],
+    });
+    if (!monitoredContent?.publishDate)
+      throw new NotFoundException(
+        `Monitored InstaContent with code ${shortcode} not found or has no publish date.`,
+      );
+
+    const referenceDate = monitoredContent.publishDate;
+    const whereClause: FindOptionsWhere<InstaContent> = {
+      isWatched: true,
+      publishDate: MoreThanOrEqual(referenceDate),
+    };
+
+    const total_watched_after = await this.instaContentRepository.count({
+      where: whereClause,
+    });
+    const downloaded_after = await this.instaContentRepository.count({
+      where: { ...whereClause, isDownloaded: true },
+    });
+    const extracted_after = await this.instaContentRepository.count({
+      where: { ...whereClause, isDownloaded: true, isExtracted: true },
+    });
+
+    return {
+      published_at: referenceDate,
+      total_watched_after,
+      downloaded_after,
+      extracted_after,
+    };
+  }
+
+  async getWatchedVideosStatsByDate(publishedDateInput: Date): Promise<{
+    query_date: Date;
+    watched_videos_after: number;
+    extracted_videos_after: number;
+  }> {
+    const dateToCompare =
+      publishedDateInput instanceof Date
+        ? publishedDateInput
+        : new Date(publishedDateInput);
+    const whereClause: FindOptionsWhere<InstaContent> = {
+      isWatched: true,
+      publishDate: MoreThanOrEqual(dateToCompare),
+    };
+
+    const watched_videos_after = await this.instaContentRepository.count({
+      where: whereClause,
+    });
+    const extracted_videos_after = await this.instaContentRepository.count({
+      where: { ...whereClause, isExtracted: true },
+    });
+
+    return {
+      query_date: dateToCompare,
+      watched_videos_after,
+      extracted_videos_after,
+    };
+  }
+
+  async getMonitoredContentGroupedByUser(
+    queryDto: GetAiJobsQueryDto,
+  ): Promise<GetMonitoredVideosResponseDto> {
+    const { offset = 0, limit = 10, search } = queryDto;
+
+    const distinctUsernamesQb = this.instaContentRepository
+      .createQueryBuilder('ic')
+      .select('DISTINCT ic.username', 'username')
+      .where('ic.isMonitored = :isMonitored', { isMonitored: true });
+
+    if (search) {
+      distinctUsernamesQb.andWhere('ic.username ILIKE :search', {
+        search: `%${search}%`,
+      });
     }
-    return data.reduce((acc, job) => {
-      acc[job.id] = job.threshold;
+
+    const totalUsernames = await distinctUsernamesQb.getCount();
+
+    if (totalUsernames === 0) {
+      return { data: [], total: 0 };
+    }
+    const pagedUsernamesResult = await distinctUsernamesQb
+      .orderBy('username', 'ASC')
+      .offset(offset)
+      .limit(limit)
+      .getRawMany();
+
+    const usernamesForPage = pagedUsernamesResult.map((u) => u.username);
+
+    if (usernamesForPage.length === 0) {
+      // TODO: This case should ideally not be hit if totalUsernames > 0 and offset/limit are valid,
+      // but it's a good safeguard.
+      return { data: [], total: totalUsernames };
+    }
+
+    const videosData = await this.instaContentRepository.find({
+      select: ['username', 'code', 'isExtracted'],
+      where: {
+        isMonitored: true,
+        username: In(usernamesForPage),
+      },
+      order: { username: 'ASC', createdAt: 'DESC' },
+    });
+
+    const groupedResult: MonitoredVideoGroupDto[] = [];
+    let currentUserGroup: MonitoredVideoGroupDto | null = null;
+    for (const video of videosData) {
+      if (currentUserGroup?.username !== video.username) {
+        currentUserGroup = { username: video.username, video_codes: [] };
+        groupedResult.push(currentUserGroup);
+      }
+      currentUserGroup.video_codes.push({
+        code: video.code,
+        is_extracted: video.isExtracted,
+      });
+    }
+    return { data: groupedResult, total: totalUsernames };
+  }
+
+  async getJobDefinitionPublishedDate(jobId: string): Promise<Date> {
+    const job = await this.aiJobRepository.findOne({
+      where: { id: jobId },
+      select: ['publishedDate'],
+    });
+    if (!job?.publishedDate)
+      throw new NotFoundException(
+        `AiJob with ID ${jobId} not found or has no published date.`,
+      );
+    return job.publishedDate;
+  }
+
+  async updateJobThreshold(
+    id: string,
+    dto: UpdateAiJobDto,
+  ): Promise<AiJobBasicResponseDto> {
+    const job = await this.aiJobRepository.findOneBy({ id });
+    if (!job) throw new NotFoundException(`AiJob with ID ${id} not found.`);
+    if (
+      dto.threshold === undefined &&
+      dto.model === undefined &&
+      dto.useGpu === undefined
+    ) {
+      throw new BadRequestException(
+        'At least one field (threshold, model, useGpu) must be provided for update.',
+      );
+    }
+    if (dto.threshold !== undefined) job.threshold = dto.threshold;
+    if (dto.model !== undefined) job.model = dto.model;
+    if (dto.useGpu !== undefined) job.useGpu = dto.useGpu;
+    try {
+      const savedJob = await this.aiJobRepository.save(job);
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { runs: _runs, ...jobDetails } = savedJob;
+      return jobDetails as AiJobBasicResponseDto;
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to update job ${id}: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException('Failed to update job.');
+    }
+  }
+
+  async getJobThresholdValue(jobId: string): Promise<number> {
+    const job = await this.aiJobRepository.findOne({
+      where: { id: jobId },
+      select: ['threshold'],
+    });
+    if (!job || typeof job.threshold !== 'number')
+      throw new NotFoundException(
+        `AiJob with ID ${jobId} not found or has no threshold.`,
+      );
+    return job.threshold;
+  }
+
+  async getAllActiveJobsThresholds(): Promise<Record<string, number>> {
+    const jobs = await this.aiJobRepository.find({
+      select: ['id', 'threshold'],
+      where: { threshold: Not(IsNull()) },
+    });
+    return jobs.reduce((acc, job) => {
+      if (typeof job.threshold === 'number') {
+        acc[job.id] = job.threshold;
+      }
       return acc;
     }, {});
   }
 
-  /** Get estimated cost for an AI job
-   * @param id {string}
-   * @returns {Promise<number>}
-   */
-  async getJobEstimatedCost(id: string): Promise<number> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs_runs')
-      .select('estimated_cost')
-      .eq('job_id', id);
-    if (error) {
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-    if (!data) {
-      throw new HttpException(
-        `No estimated cost found for job ${id}`,
-        HttpStatus.NOT_FOUND,
+  async getAggregatedEstimatedCostForJob(jobId: string): Promise<number> {
+    await this.getAiJobDetails(jobId);
+    const result = await this.aiJobsRunRepository
+      .createQueryBuilder('run')
+      .select('SUM(run.estimatedCost)', 'totalCost')
+      .where('run.jobId = :jobId', { jobId })
+      .andWhere('run.estimatedCost IS NOT NULL')
+      .getRawOne();
+    return parseFloat(result?.totalCost) || 0;
+  }
+
+  async getSpecificJobRunEstimatedCost(runId: string): Promise<number> {
+    const run = await this.aiJobsRunRepository.findOne({
+      where: { id: runId },
+      select: ['estimatedCost'],
+    });
+    if (!run || typeof run.estimatedCost !== 'number')
+      throw new NotFoundException(
+        `AiJobsRun with ID ${runId} not found or has no estimated cost.`,
       );
-    }
-    return (
-      data
-        ?.map((run) => run.estimated_cost)
-        .reduce((acc, curr) => acc + curr, 0) ?? 0
-    );
+    return run.estimatedCost;
   }
 
-  /** Get estimated cost for an AI job run
-   * @param id {string}
-   * @returns {Promise<number>}
-   */
-  async getJobRunEstimatedCost(id: string): Promise<number> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs_runs')
-      .select('estimated_cost')
-      .eq('id', id)
-      .maybeSingle();
-    if (error) {
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-    return data.estimated_cost;
-  }
-
-  /** Get estimated cost by number of comparisons
-   * @param comparisons {number}
-   * @returns {Promise<number>}
-   */
-  async getEstimatedCostByComparisons(comparisons: number): Promise<number> {
+  calculateEstimatedCostByComparisons(comparisons: number): number {
+    if (comparisons < 0)
+      throw new BadRequestException(
+        'Number of comparisons cannot be negative.',
+      );
     return getSscdLambdaExpCost(comparisons);
   }
 
-  /** Get new contents for an AI job
-   * @param id {string}
-   * @returns {Promise<{ total: number; downloaded: number; extracted: number }>}
-   */
-  async getNewContents(
-    id: string,
+  async getNewContentStatsRelativeToJobDate(
+    jobId: string,
   ): Promise<{ total: number; downloaded: number; extracted: number }> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs')
-      .select('published_date')
-      .eq('id', id)
-      .maybeSingle();
-    if (error) {
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-    const { count: total, error: totalError } = await supabase
-      .from('insta_content')
-      .select('*', { count: 'exact', head: true })
-      .gte('publish_date', data.published_date);
-    if (totalError) {
-      throw new HttpException(
-        totalError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
+    const job = await this.aiJobRepository.findOne({
+      where: { id: jobId },
+      select: ['publishedDate'],
+    });
+    if (!job?.publishedDate)
+      throw new NotFoundException(
+        `AiJob with ID ${jobId} not found or has no published date.`,
       );
-    }
-    const { count: downloaded, error: downloadedError } = await supabase
-      .from('insta_content')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_downloaded', true)
-      .gte('publish_date', data.published_date);
-    if (downloadedError) {
-      throw new HttpException(
-        downloadedError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    const { count: extracted, error: extractedError } = await supabase
-      .from('insta_content')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_extracted', true)
-      .gte('publish_date', data.published_date);
-    if (extractedError) {
-      throw new HttpException(
-        extractedError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    return {
-      total,
-      downloaded,
-      extracted,
-    };
+    const referenceDate = job.publishedDate;
+    const baseConditions = (
+      extraWhere: FindOptionsWhere<InstaContent> = {},
+    ) => ({
+      where: {
+        publishDate: MoreThanOrEqual(referenceDate),
+        isWatched: true,
+        ...extraWhere,
+      },
+    });
+    const total = await this.instaContentRepository.count(baseConditions());
+    const downloaded = await this.instaContentRepository.count(
+      baseConditions({ isDownloaded: true }),
+    );
+    const extracted = await this.instaContentRepository.count(
+      baseConditions({ isExtracted: true, isDownloaded: true }),
+    );
+    return { total, downloaded, extracted };
   }
 
-  /** Get monitored content username for an AI job
-   * @param id {string}
-   * @returns {Promise<string>}
-   */
-  async getMonitoredContentUsername(id: string): Promise<string> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_jobs')
-      .select('monitored_video')
-      .eq('id', id)
-      .maybeSingle();
-    if (error) {
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-    const { data: contentData, error: contentError } = await supabase
-      .from('insta_content')
-      .select('username')
-      .eq('code', data.monitored_video)
-      .maybeSingle();
-    if (contentError) {
-      throw new HttpException(
-        contentError.message,
-        HttpStatus.INTERNAL_SERVER_ERROR,
+  async getUsernameOfMonitoredVideoForJob(jobId: string): Promise<string> {
+    const job = await this.aiJobRepository.findOne({
+      where: { id: jobId },
+      select: ['monitoredVideo'],
+    });
+    if (!job?.monitoredVideo)
+      throw new NotFoundException(
+        `AiJob with ID ${jobId} not found or has no monitored video code.`,
       );
-    }
-    return contentData.username;
+    const content = await this.instaContentRepository.findOne({
+      where: { code: job.monitoredVideo },
+      select: ['username'],
+    });
+    if (!content?.username)
+      throw new NotFoundException(
+        `InstaContent with code ${job.monitoredVideo} (from job ${jobId}) not found or has no username.`,
+      );
+    return content.username;
   }
 }

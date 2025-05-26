@@ -5,6 +5,7 @@ import {
   CognitoUserAttribute,
   CognitoUserPool,
 } from 'amazon-cognito-identity-js';
+import * as AWS from 'aws-sdk';
 
 @Injectable()
 export class AwsCognitoService {
@@ -70,14 +71,13 @@ export class AwsCognitoService {
     });
   }
 
-  async logoutUser(email: string): Promise<void> {
-    const userData = {
-      Username: email,
-      Pool: this.userPool,
-    };
-
-    const cognitoUser = new CognitoUser(userData);
-    cognitoUser.signOut();
+  async logoutUser(accessToken: string): Promise<void> {
+    const client = new AWS.CognitoIdentityServiceProvider();
+    await client
+      .globalSignOut({
+        AccessToken: accessToken,
+      })
+      .promise();
   }
 
   async forgotPassword(email: string): Promise<any> {
@@ -98,6 +98,25 @@ export class AwsCognitoService {
         },
       });
     });
+  }
+
+  async refreshToken(refreshToken: string): Promise<any> {
+    const client = new AWS.CognitoIdentityServiceProvider();
+    const response = await client
+      .initiateAuth({
+        AuthFlow: 'REFRESH_TOKEN_AUTH',
+        ClientId: process.env.COGNITO_CLIENT_ID,
+        AuthParameters: {
+          REFRESH_TOKEN: refreshToken,
+        },
+      })
+      .promise();
+
+    return {
+      accessToken: response.AuthenticationResult.AccessToken,
+      idToken: response.AuthenticationResult.IdToken,
+      refreshToken: response.AuthenticationResult.RefreshToken || refreshToken,
+    };
   }
 
   async confirmForgotPassword(

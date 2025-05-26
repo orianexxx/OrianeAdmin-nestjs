@@ -1,10 +1,49 @@
 import { Module, Global } from '@nestjs/common';
-import { AwsCognitoService } from '../aws/aws.cognito.service';
-import { SupabaseService } from './supabase.service';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { DatabaseService } from './database.service';
+import { OrianeUser } from 'src/entities/oriane-user.entity';
+import { InstaProfile } from 'src/entities/insta-profiles.entity';
+import { InstaContent } from 'src/entities/content.entity';
+import { GlobalEvent } from 'src/entities/global-events.entity';
+import { ExtractionError } from 'src/entities/extraction-errors.entity';
+import { AiError } from 'src/entities/ai-errors.entity';
+import { AiWarning } from 'src/entities/ai-warnings.entity';
+import { AiJob } from 'src/entities/ai-jobs.entity';
+import { AiJobsRun } from 'src/entities/ai-jobs-run.entity';
+import { AiResult } from 'src/entities/ai-results.entity';
 
 @Global()
 @Module({
-  providers: [AwsCognitoService, SupabaseService],
-  exports: [AwsCognitoService, SupabaseService],
+  imports: [
+    ConfigModule.forRoot(),
+    TypeOrmModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        type: 'postgres',
+        host: configService.get<string>('DB_HOST'),
+        port: +configService.get<number>('DB_PORT'),
+        username: configService.get<string>('DB_USER'),
+        password: configService.get<string>('DB_PASSWORD'),
+        database: configService.get<string>('DB_NAME'),
+        entities: [
+          OrianeUser,
+          InstaProfile,
+          InstaContent,
+          GlobalEvent,
+          ExtractionError,
+          AiError,
+          AiWarning,
+          AiJob,
+          AiJobsRun,
+          AiResult,
+        ],
+        synchronize: false,
+      }),
+    }),
+  ],
+  providers: [DatabaseService],
+  exports: [DatabaseService, TypeOrmModule],
 })
 export class DatabaseModule {}

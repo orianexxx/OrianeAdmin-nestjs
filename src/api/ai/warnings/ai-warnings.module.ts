@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 import { AiWarningsController } from './ai-warnings.controller';
 import { AiWarningsService } from './ai-warnings.service';
-import { DatabaseModule } from '../../../database/database.module';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AiWarning } from '../../../entities/ai-warnings.entity';
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [TypeOrmModule.forFeature([AiWarning])],
   controllers: [AiWarningsController],
   providers: [AiWarningsService],
+  exports: [AiWarningsService],
 })
 export class AiWarningsModule {}

@@ -1,10 +1,18 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  HttpException,
+  HttpStatus,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
 import {
   BedrockRuntimeClient,
   InvokeModelCommand,
+  InvokeModelCommandInput,
+  InvokeModelCommandOutput,
 } from '@aws-sdk/client-bedrock-runtime';
 import { AwsOsService } from '../../aws/aws.os.service';
 
@@ -15,23 +23,79 @@ export class OpenSearchService {
   private readonly textModelId: string;
   private readonly embDim: number;
   private readonly region: string;
+  private bedrockClient: BedrockRuntimeClient;
 
   constructor(
-    private readonly config: ConfigService,
-    private readonly os: AwsOsService,
+    private readonly configService: ConfigService,
+    private readonly awsOsService: AwsOsService,
   ) {
-    this.region = this.config.get<string>('AWS_REGION') || 'us-east-1';
+    this.region = this.configService.get<string>('AWS_REGION') || 'us-east-1';
     this.imageModelId =
-      this.config.get<string>('IMAGE_MODEL_ID') ||
+      this.configService.get<string>('IMAGE_MODEL_ID') ||
       'amazon.titan-embed-image-v1';
     this.textModelId =
-      this.config.get<string>('TEXT_MODEL_ID') ||
+      this.configService.get<string>('TEXT_MODEL_ID') ||
       'amazon.titan-embed-text-v2:0';
-    this.embDim = Number(this.config.get<string>('EMB_DIM') || '1024');
+    this.embDim = Number(this.configService.get<string>('EMB_DIM') || '1024');
+
+    this.bedrockClient = new BedrockRuntimeClient({
+      region: this.region,
+      credentials: defaultProvider(),
+    });
+    this.logger.log(
+      'OpenSearchService instantiated and BedrockRuntimeClient initialized.',
+    );
   }
 
   /**
-   * Fetches an image, embeds it via Bedrock, and returns top-k similar videos.
+   * Helper to invoke Bedrock model and parse response.
+   */
+  private async invokeBedrockModel(
+    modelId: string,
+    body: Record<string, any>,
+  ): Promise<number[]> {
+    const commandInput: InvokeModelCommandInput = {
+      modelId,
+      contentType: 'application/json',
+      accept: 'application/json',
+      body: JSON.stringify(body),
+    };
+
+    try {
+      const command = new InvokeModelCommand(commandInput);
+      const rawResponse: InvokeModelCommandOutput =
+        await this.bedrockClient.send(command);
+
+      const bodyText = new TextDecoder().decode(rawResponse.body);
+      const parsedResponse = JSON.parse(bodyText);
+
+      if (
+        !parsedResponse.embedding ||
+        !Array.isArray(parsedResponse.embedding)
+      ) {
+        this.logger.error(
+          'Bedrock InvokeModel response missing or invalid embedding array:',
+          parsedResponse,
+        );
+        throw new InternalServerErrorException(
+          'Failed to get valid embedding from Bedrock model.',
+        );
+      }
+      return parsedResponse.embedding as number[];
+    } catch (error: any) {
+      this.logger.error(
+        `Error invoking Bedrock model ${modelId}: ${error.message}`,
+        error.stack,
+      );
+      if (error instanceof HttpException) throw error;
+      throw new InternalServerErrorException(
+        `Bedrock model invocation failed for ${modelId}: ${error.message}`,
+      );
+    }
+  }
+
+  /**
+   * Fetches an image from a URL, embeds it via Bedrock, and returns top-k similar videos from OpenSearch.
    */
   async searchVideosByImage(
     imageUrl: string,
@@ -39,199 +103,225 @@ export class OpenSearchService {
     numCandidates: number = 100,
     platform?: string,
   ): Promise<Array<{ code: string; score: number }>> {
+    this.logger.debug(`Searching videos by image URL: ${imageUrl}`);
     // 1) Fetch & encode image
-    const resp = await axios.get(imageUrl, { responseType: 'arraybuffer' });
-    const imgB64 = Buffer.from(resp.data).toString('base64');
+    let imgB64: string;
+    try {
+      const response = await axios.get(imageUrl, {
+        responseType: 'arraybuffer',
+      });
+      imgB64 = Buffer.from(response.data).toString('base64');
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to fetch or encode image from URL ${imageUrl}: ${error.message}`,
+        error.stack,
+      );
+      throw new HttpException(
+        'Failed to fetch image from URL.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
 
-    // 2) Embed via Bedrock
-    const bedrock = new BedrockRuntimeClient({
-      region: this.region,
-      credentials: defaultProvider(),
+    // 2) Embed via Bedrock using the centralized client
+    const embedding = await this.invokeBedrockModel(this.imageModelId, {
+      inputImage: imgB64,
+      embeddingConfig: { outputEmbeddingLength: this.embDim },
     });
-    const cmd = new InvokeModelCommand({
-      modelId: this.imageModelId,
-      contentType: 'application/json',
-      accept: 'application/json',
-      body: JSON.stringify({
-        inputImage: imgB64,
-        embeddingConfig: { outputEmbeddingLength: this.embDim },
-      }),
-    });
-    const raw = await bedrock.send(cmd);
-    const bodyBytes = await new Response(raw.body as any).arrayBuffer();
-    const bodyText = new TextDecoder().decode(bodyBytes);
-    const parsed = JSON.parse(bodyText);
-    const embedding = parsed.embedding as number[];
 
-    // 3) k-NN search
-    return this.os.searchSimilarFrames(embedding, k, numCandidates, platform);
+    // 3) k-NN search via AwsOsService
+    this.logger.debug(
+      `Performing k-NN search with ${embedding.length}-dim vector, k=${k}, numCandidates=${numCandidates}`,
+    );
+    return this.awsOsService.searchSimilarFrames(
+      embedding,
+      k,
+      numCandidates,
+      platform,
+    );
   }
 
   /**
-   * Embed an image given a Base64 string of its bytes
+   * Embeds an image provided as a Base64 string.
    */
-  async embedFromBase64(b64: string): Promise<number[]> {
-    const client = new BedrockRuntimeClient({
-      region: this.region,
-      credentials: defaultProvider(),
+  async embedImageFromBase64(b64: string): Promise<number[]> {
+    this.logger.debug('Embedding image from Base64 string.');
+    return this.invokeBedrockModel(this.imageModelId, {
+      inputImage: b64,
+      embeddingConfig: { outputEmbeddingLength: this.embDim },
     });
-    const cmd = new InvokeModelCommand({
-      modelId: this.imageModelId,
-      contentType: 'application/json',
-      accept: 'application/json',
-      body: JSON.stringify({
-        inputImage: b64,
-        embeddingConfig: { outputEmbeddingLength: this.embDim },
-      }),
-    });
-
-    const resp = await client.send(cmd);
-    // resp.body is a stream/Uint8Array; convert and parse:
-    const text = await new Response(resp.body as any).text();
-    const json = JSON.parse(text);
-    return json.embedding as number[];
   }
 
   /**
-   * Convenience: fetch a public URL, encode, and embed
+   * Convenience method: fetches an image from a public URL, encodes it to Base64, and then embeds it.
    */
-  async embedFromUrl(url: string): Promise<number[]> {
-    const resp = await axios.get<ArrayBuffer>(url, {
-      responseType: 'arraybuffer',
-    });
-    const b64 = Buffer.from(resp.data).toString('base64');
-    return this.embedFromBase64(b64);
+  async embedImageFromUrl(url: string): Promise<number[]> {
+    this.logger.debug(`Embedding image from URL: ${url}`);
+    let imgB64: string;
+    try {
+      const response = await axios.get<ArrayBuffer>(url, {
+        responseType: 'arraybuffer',
+      });
+      imgB64 = Buffer.from(response.data).toString('base64');
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to fetch image for embedding from URL ${url}: ${error.message}`,
+        error.stack,
+      );
+      throw new HttpException(
+        'Failed to fetch image from URL for embedding.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    return this.embedImageFromBase64(imgB64);
   }
 
   /**
-   * Convenience: embed a Node Buffer or Uint8Array directly
+   * Convenience method: embeds an image from a Node.js Buffer or Uint8Array directly.
    */
-  async embedFromBuffer(buf: Buffer | Uint8Array): Promise<number[]> {
+  async embedImageFromBuffer(buf: Buffer | Uint8Array): Promise<number[]> {
+    this.logger.debug('Embedding image from buffer.');
     const b64 = Buffer.isBuffer(buf)
       ? buf.toString('base64')
       : Buffer.from(buf).toString('base64');
-    return this.embedFromBase64(b64);
+    return this.embedImageFromBase64(b64);
   }
 
+  /**
+   * Searches for similar videos in OpenSearch using an image provided as a Base64 string.
+   */
   async searchSimilarVideosFromBase64(
     b64: string,
     k = 10,
     numCandidates = 100,
     platform?: string,
   ): Promise<Array<{ code: string; score: number }>> {
-    const vector = await this.embedFromBase64(b64);
-    return this.os.searchSimilarVideos(vector, k, numCandidates, platform);
+    this.logger.debug('Searching similar videos from Base64 image string.');
+    const vector = await this.embedImageFromBase64(b64);
+    return this.awsOsService.searchSimilarVideos(
+      vector,
+      k,
+      numCandidates,
+      platform,
+    );
   }
 
   /**
-   * Embed a text string using amazon.titan-embed-text-v2:0
+   * Embeds a text string.
    */
-  async embedFromText(text: string): Promise<number[]> {
-    const client = new BedrockRuntimeClient({
-      region: this.region,
-      credentials: defaultProvider(),
-    });
-
-    const cmd = new InvokeModelCommand({
-      modelId: this.textModelId, // amazon.titan-embed-text-v2:0
-      contentType: 'application/json',
-      accept: 'application/json',
-      body: JSON.stringify({
-        inputText: text,
-        dimensions: this.embDim, // 512
-        normalize: true, // enforce unit-norm
+  async embedText(text: string): Promise<number[]> {
+    this.logger.debug(
+      `Embedding text (first 50 chars): "${text.substring(0, 50)}..."`,
+    );
+    return this.invokeBedrockModel(this.textModelId, {
+      inputText: text,
+      // TODO: 'dimensions' and 'normalize' might be specific to certain Titan text models.
+      // The v1 text model for embeddings usually doesn't take these.
+      // If using amazon.titan-embed-text-v1, these might not be needed or supported.
+      // For amazon.titan-embed-text-v2, 'dimensions' and 'normalize' are valid.
+      // Let's assume v2 as per your config.
+      ...(this.textModelId.includes('-v2') && {
+        dimensions: this.embDim,
+        normalize: true,
       }),
     });
-
-    const raw = await client.send(cmd);
-    const bodyText = await new Response(raw.body as any).text();
-    const { embedding } = JSON.parse(bodyText);
-    return embedding as number[];
   }
 
+  /**
+   * Performs a hybrid search in OpenSearch using both text query and its vector embedding.
+   */
   async searchVideosHybrid(
-    q: string,
+    queryText: string,
     size = 10,
-    numCandidates = 100,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _numCandidates = 100,
   ): Promise<Array<{ code: string; score: number }>> {
-    // 1) get your text embedding
-    const queryVector = await this.embedFromText(q);
-    console.log(JSON.stringify(queryVector));
+    this.logger.debug(`Performing hybrid search for query: "${queryText}"`);
+    // 1) Get text embedding
+    const queryVector = await this.embedText(queryText);
 
-    // 2) text-only search
-    const textHits = await this.os.search<{ code: string; score: number }>(
-      'videos',
-      {
-        size,
-        query: {
-          multi_match: {
-            query: q,
-            fields: ['code.text^3', 'platform.text', 'video_id'],
+    // 2) Text-only (keyword) search via AwsOsService
+    const textSearchQueryBody = {
+      size,
+      query: {
+        multi_match: {
+          query: queryText,
+          fields: ['code.text^3', 'platform.text', 'video_id'],
+        },
+      },
+      _source: ['code'],
+    };
+    this.logger.debug('Performing text-only part of hybrid search...');
+    const textHits = await this.awsOsService.search<{
+      code: string;
+      score: number;
+    }>('videos', textSearchQueryBody);
+
+    // 3) Vector (k-NN) search via AwsOsService
+    const vectorSearchQueryBody = {
+      size,
+      _source: ['code'],
+      query: {
+        knn: {
+          [this.configService.get<string>('OPENSEARCH_VECTOR_FIELD_NAME') ||
+          'vector']: {
+            vector: queryVector,
+            k: size,
           },
         },
-        _source: ['code'],
       },
-    );
+      // DO: If using the standard k-NN query format directly:
+      // "knn": {
+      //   "field": this.configService.get<string>('OPENSEARCH_VECTOR_FIELD_NAME') || 'vector',
+      //   "query_vector": queryVector,
+      //   "k": size,
+      //   "num_candidates": numCandidates // This might be an index setting or part of the search method in AwsOsService
+      // }
+    };
+    this.logger.debug('Performing vector (k-NN) part of hybrid search...');
+    const vecHits = await this.awsOsService.search<{
+      code: string;
+      score: number;
+    }>('videos', vectorSearchQueryBody);
 
-    // 3) vector (k-NN) search
-    const vecHits = await this.os.search<{ code: string; score: number }>(
-      'videos',
-      {
-        size,
-        knn: {
-          field: 'vector',
-          query_vector: queryVector,
-          k: size,
-          num_candidates: numCandidates,
-        },
-        _source: ['code'],
-      },
-    );
-
-    // 4) merge & re-rank client-side
-    const α = 0.5; // weight for text vs vector
+    // 4) Merge & re-rank client-side (Reciprocal Rank Fusion or simple weighted sum)
+    const alpha = 0.5;
     const scores = new Map<string, number>();
 
-    // give higher-ranked docs more weight
+    this.logger.debug(
+      `Text hits: ${textHits.length}, Vector hits: ${vecHits.length} before re-ranking.`,
+    );
     textHits.forEach((hit, i) => {
-      scores.set(hit.code, α * (size - i));
+      scores.set(hit.code, (scores.get(hit.code) || 0) + alpha * (1 / (i + 1)));
     });
     vecHits.forEach((hit, i) => {
-      const prev = scores.get(hit.code) || 0;
-      scores.set(hit.code, prev + (1 - α) * (size - i));
+      scores.set(
+        hit.code,
+        (scores.get(hit.code) || 0) + (1 - alpha) * (1 / (i + 1)),
+      );
     });
 
-    // build final sorted list
-    return Array.from(scores.entries())
-      .sort(([, a], [, b]) => b - a)
+    const rerankedResults = Array.from(scores.entries())
+      .sort(([, scoreA], [, scoreB]) => scoreB - scoreA)
       .slice(0, size)
       .map(([code, score]) => ({ code, score }));
+
+    this.logger.debug(
+      `Hybrid search re-ranked results count: ${rerankedResults.length}`,
+    );
+    return rerankedResults;
   }
 
   /**
-   * Embed both text + image via the multi-modal image model
+   * Embeds both text and image using a multi-modal Bedrock model (e.g., Titan Image Embed V1).
    */
-  async embedFromMultiModal(text: string, b64: string): Promise<number[]> {
-    const client = new BedrockRuntimeClient({
-      region: this.region,
-      credentials: defaultProvider(),
+  async embedMultiModal(text: string, b64Image: string): Promise<number[]> {
+    this.logger.debug(
+      `Embedding multi-modally (text and image). Text starts: "${text.substring(0, 30)}"`,
+    );
+    return this.invokeBedrockModel(this.imageModelId, {
+      inputText: text,
+      inputImage: b64Image,
+      embeddingConfig: { outputEmbeddingLength: this.embDim },
     });
-
-    const cmd = new InvokeModelCommand({
-      modelId: this.imageModelId, // amazon.titan-embed-image-v1
-      contentType: 'application/json',
-      accept: 'application/json',
-      body: JSON.stringify({
-        inputText: text,
-        inputImage: b64,
-        // embeddingConfig if your image model supports it:
-        embeddingConfig: { outputEmbeddingLength: this.embDim },
-      }),
-    });
-
-    const raw = await client.send(cmd);
-    const bodyText = await new Response(raw.body as any).text();
-    const { embedding } = JSON.parse(bodyText);
-    return embedding as number[];
   }
 }
