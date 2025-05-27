@@ -63,9 +63,9 @@ export class AwsS3Service implements OnModuleInit {
     extension: string = 'mp4',
   ): Promise<Buffer> {
     const key = `${platform}/${code}/video.${extension}`;
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const bucket = this.configService.get<string>('AWS_S3_VIDEOS_BUCKET');
     if (!bucket) {
-      throw new Error('Missing AWS_S3_BUCKET configuration.');
+      throw new Error('Missing AWS_S3_VIDEOS_BUCKET configuration.');
     }
     try {
       const command = new GetObjectCommand({
@@ -100,9 +100,9 @@ export class AwsS3Service implements OnModuleInit {
     extension: string = 'jpg',
   ): Promise<Buffer> {
     const key = `${platform}/${code}/image.${extension}`;
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const bucket = this.configService.get<string>('AWS_S3_VIDEOS_BUCKET');
     if (!bucket) {
-      throw new Error('Missing AWS_S3_BUCKET configuration.');
+      throw new Error('Missing AWS_S3_VIDEOS_BUCKET configuration.');
     }
     try {
       const command = new GetObjectCommand({
@@ -131,9 +131,9 @@ export class AwsS3Service implements OnModuleInit {
     key: string,
     expiresIn: number = 3600,
   ): Promise<string> {
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const bucket = this.configService.get<string>('AWS_S3_VIDEOS_BUCKET');
     if (!bucket) {
-      throw new Error('Missing AWS_S3_BUCKET configuration.');
+      throw new Error('Missing AWS_S3_VIDEOS_BUCKET configuration.');
     }
     try {
       const command = new GetObjectCommand({
@@ -162,9 +162,9 @@ export class AwsS3Service implements OnModuleInit {
     key: string,
     contentType: string,
   ): Promise<string> {
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const bucket = this.configService.get<string>('AWS_S3_VIDEOS_BUCKET');
     if (!bucket) {
-      throw new Error('Missing AWS_S3_BUCKET configuration.');
+      throw new Error('Missing AWS_S3_VIDEOS_BUCKET configuration.');
     }
     const { PutObjectCommand } = await import('@aws-sdk/client-s3');
     const command = new PutObjectCommand({

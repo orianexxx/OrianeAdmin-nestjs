@@ -7,8 +7,6 @@ import { AwsCognitoService } from './aws.cognito.service';
 
 export const SQS_CONTENT_SERVICE = 'SQS_CONTENT_SERVICE';
 export const SQS_SSCD_MODEL_SERVICE = 'SQS_SSCD_MODEL_SERVICE';
-export const SQS_EMBEDDINGS_SERVICE = 'SQS_EMBEDDINGS_SERVICE';
-export const SQS_FRAMES_SERVICE = 'SQS_FRAMES_SERVICE';
 
 @Module({
   imports: [ConfigModule],
@@ -16,8 +14,11 @@ export const SQS_FRAMES_SERVICE = 'SQS_FRAMES_SERVICE';
     {
       provide: SQS_CONTENT_SERVICE,
       useFactory: async (configService: ConfigService) => {
-        const queueUrl = configService.get<string>('AWS_SQS_CONTENT_URL');
-        if (!queueUrl) throw new Error('Missing AWS_SQS_CONTENT_URL');
+        const queueUrl = configService.get<string>(
+          'AWS_SQS_INSTA_CONTENT_COLLECTOR_URL',
+        );
+        if (!queueUrl)
+          throw new Error('Missing AWS_SQS_INSTA_CONTENT_COLLECTOR_URL');
         const service = new AwsSqsService(configService, queueUrl);
         await service.onModuleInit();
         return service;
@@ -27,30 +28,8 @@ export const SQS_FRAMES_SERVICE = 'SQS_FRAMES_SERVICE';
     {
       provide: SQS_SSCD_MODEL_SERVICE,
       useFactory: async (configService: ConfigService) => {
-        const queueUrl = configService.get<string>('AWS_SSCD_MODEL_URL');
-        if (!queueUrl) throw new Error('Missing AWS_SSCD_MODEL_URL');
-        const service = new AwsSqsService(configService, queueUrl);
-        await service.onModuleInit();
-        return service;
-      },
-      inject: [ConfigService],
-    },
-    {
-      provide: SQS_EMBEDDINGS_SERVICE,
-      useFactory: async (configService: ConfigService) => {
-        const queueUrl = configService.get<string>('AWS_SQS_EMBEDDINGS_URL');
-        if (!queueUrl) throw new Error('Missing AWS_SQS_EMBEDDINGS_URL');
-        const service = new AwsSqsService(configService, queueUrl);
-        await service.onModuleInit();
-        return service;
-      },
-      inject: [ConfigService],
-    },
-    {
-      provide: SQS_FRAMES_SERVICE,
-      useFactory: async (configService: ConfigService) => {
-        const queueUrl = configService.get<string>('AWS_SQS_FRAMES_URL');
-        if (!queueUrl) throw new Error('Missing AWS_SQS_FRAMES_URL');
+        const queueUrl = configService.get<string>('AWS_SQS_SSCD_MODEL_URL');
+        if (!queueUrl) throw new Error('Missing AWS_SQS_SSCD_MODEL_URL');
         const service = new AwsSqsService(configService, queueUrl);
         await service.onModuleInit();
         return service;
@@ -64,8 +43,6 @@ export const SQS_FRAMES_SERVICE = 'SQS_FRAMES_SERVICE';
   exports: [
     SQS_CONTENT_SERVICE,
     SQS_SSCD_MODEL_SERVICE,
-    SQS_EMBEDDINGS_SERVICE,
-    SQS_FRAMES_SERVICE,
     AwsS3Service,
     AwsOsService,
     AwsCognitoService,
