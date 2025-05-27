@@ -20,7 +20,7 @@ export class ExtractionController {
     private readonly awsOsService: AwsOsService,
   ) {}
 
-  @Post('extraction/run/all')
+  @Post('run/all')
   @ApiOperation({
     summary:
       'Trigger cropping, scene detection, frame extraction, and embeddings for all eligible content.',
@@ -41,7 +41,7 @@ export class ExtractionController {
     return await this.extractionService.extractAllVideos();
   }
 
-  @Post('extraction/run/:code')
+  @Post('run/:code')
   @ApiOperation({
     summary:
       'Trigger cropping, scene detection, frame extraction, and embeddings for a single content item by its code.',
@@ -68,7 +68,7 @@ export class ExtractionController {
     return await this.extractionService.extractVideoByCode(code);
   }
 
-  @Get('extraction/progress')
+  @Get('progress')
   @ApiOperation({
     summary:
       'Get overall content extraction progress (download, frames, embeddings).',
@@ -83,7 +83,7 @@ export class ExtractionController {
     return await this.extractionService.getExtractionProgress();
   }
 
-  @Get('extraction/last-extraction-timestamp')
+  @Get('last-extraction-timestamp')
   @ApiOperation({
     summary:
       'Get the timestamp of the last completed frame extraction process.',
@@ -99,7 +99,7 @@ export class ExtractionController {
     return await this.extractionService.getLastExtractionTimestamp();
   }
 
-  @Get('verify-extraction/frames/:code')
+  @Get('verify-frames/:code')
   @ApiOperation({
     summary:
       'Verify if frames for a specific content item (by code) have been extracted.',
@@ -122,7 +122,7 @@ export class ExtractionController {
     return await this.extractionService.verifyFramesExtractionByCode(code);
   }
 
-  @Get('verify-extraction/embeddings/:code')
+  @Get('verify-embeddings/:code')
   @ApiOperation({
     summary: 'Verify if a specific video (by code) has already been embedded.',
   })
@@ -146,7 +146,7 @@ export class ExtractionController {
     return this.extractionService.checkEmbeddingStatus(code);
   }
 
-  @Get('verify-extraction/embeddings/count/videos')
+  @Get('verify-embeddings/count/videos')
   @ApiOperation({ summary: 'Get a count of videos from AwsOsService.' })
   @ApiResponse({
     status: 200,
