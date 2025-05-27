@@ -70,7 +70,6 @@ export class AiResultsService {
         'SELECT search_ai_matches($1, $2, $3, $4, $5) as result',
         [offset, limit, search || '', sortBy || 'created_at', order || 'desc'],
       );
-      
       if (result?.length > 0 && result[0].result) {
         const parsedResult = result[0].result as {
           total: number;
