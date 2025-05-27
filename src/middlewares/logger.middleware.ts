@@ -12,9 +12,6 @@ export class LoggerMiddleware implements NestMiddleware {
       `Incoming Request: ${method} ${originalUrl} - IP: ${ip} - UserAgent: ${userAgent}`,
     );
 
-    // WARNING: Logging request body can expose sensitive data.
-    // TODO: In a production environment, sanitize or omit sensitive fields from req.body before logging.
-    // For example, you might have a helper function: const sanitizedBody = sanitize(req.body);
     if (
       process.env.NODE_ENV === 'development' &&
       Object.keys(req.body).length > 0
