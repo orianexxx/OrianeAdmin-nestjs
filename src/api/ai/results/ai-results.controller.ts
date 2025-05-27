@@ -55,7 +55,7 @@ export class AiResultsController {
     queryDto: GetAiResultsQueryDto,
   ): Promise<PaginatedAiResultsResponseDto> {
     const { offset, limit, order, sortBy, search } = queryDto;
-    return this.aiResultsService.getAiResults(
+    return await this.aiResultsService.getAiResults(
       offset,
       limit,
       order,

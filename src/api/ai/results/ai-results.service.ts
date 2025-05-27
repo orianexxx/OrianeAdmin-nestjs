@@ -33,12 +33,18 @@ export class AiResultsService {
   ): Promise<{ data: AiResult[]; total: number }> {
     try {
       const result = await this.databaseService.executeQuery(
-        'SELECT total, rows FROM search_ai_results($1, $2, $3, $4, $5)',
-        [offset, limit, search || '', order || 'desc', sortBy || 'created_at'],
+        'SELECT search_ai_results($1, $2, $3, $4, $5) as result',
+        [search || '', limit, offset, sortBy || 'createdAt', order || 'desc'],
       );
-      if (result && result.length > 0) {
-        const parsed = result[0] as { total: number; rows: AiResult[] };
-        return { data: parsed.rows || [], total: parsed.total || 0 };
+      if (result?.length > 0 && result[0].result) {
+        const parsedResult = result[0].result as {
+          total: number;
+          rows: AiResult[];
+        };
+        return {
+          data: parsedResult.rows || [],
+          total: parsedResult.total || 0,
+        };
       }
       return { data: [], total: 0 };
     } catch (error) {
@@ -61,12 +67,19 @@ export class AiResultsService {
   ): Promise<{ data: AiResult[]; total: number }> {
     try {
       const result = await this.databaseService.executeQuery(
-        'SELECT total, rows FROM search_ai_matches($1, $2, $3, $4, $5)',
-        [offset, limit, search || '', order || 'desc', sortBy || 'created_at'],
+        'SELECT search_ai_matches($1, $2, $3, $4, $5) as result',
+        [offset, limit, search || '', sortBy || 'created_at', order || 'desc'],
       );
-      if (result && result.length > 0) {
-        const parsed = result[0] as { total: number; rows: AiResult[] };
-        return { data: parsed.rows || [], total: parsed.total || 0 };
+      
+      if (result?.length > 0 && result[0].result) {
+        const parsedResult = result[0].result as {
+          total: number;
+          rows: AiResult[];
+        };
+        return {
+          data: parsedResult.rows || [],
+          total: parsedResult.total || 0,
+        };
       }
       return { data: [], total: 0 };
     } catch (error) {
