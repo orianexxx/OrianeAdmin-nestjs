@@ -22,6 +22,7 @@ import {
 } from './dto/add-monitored-content.dto';
 import { MediaFetchByIdDto, MediaFetchByCodeDto } from './dto/media-fetch.dto';
 import { GetFramesImageDto } from './dto/get-frames-image.dto';
+
 @Injectable()
 export class ContentService {
   private readonly logger = new Logger(ContentService.name);

@@ -1,277 +1,565 @@
-// import {
-//   Injectable,
-//   OnModuleInit,
-//   HttpException,
-//   HttpStatus,
-//   Logger,
-// } from '@nestjs/common';
-// import { ConfigService } from '@nestjs/config';
-// import { AwsSqsService } from '../../aws/aws.sqs.service';
-// import { SupabaseService } from '../../database/supabase.service';
-// import { SupabaseClient } from '@supabase/supabase-js';
+import {
+  Injectable,
+  HttpException,
+  Logger,
+  InternalServerErrorException,
+  NotFoundException,
+  Inject,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, FindOptionsWhere } from 'typeorm';
+import { AwsSqsService } from '../../aws/aws.sqs.service';
+import { InstaContent } from '../../entities/content.entity';
+import { GlobalEvent } from '../../entities/global-events.entity';
+import { DatabaseService } from '../../database/database.service';
+import { SQS_EMBEDDINGS_SERVICE, SQS_FRAMES_SERVICE } from 'src/aws/aws.module';
 
-// @Injectable()
-// export class ExtractionService implements OnModuleInit {
-//   private readonly logger = new Logger(ExtractionService.name);
-//   private readonly supabase: SupabaseClient;
-//   private readonly awsSqs: AwsSqsService;
-//   private readonly dbBatchSize: number;
-//   private readonly sqsBatchSize: number;
+const BATCH_SIZE_EMBED_ALL = 1000;
+const BATCH_SIZE_FRAMES_EXTRACTION = 1000;
 
-//   constructor(
-//     private readonly dbService: SupabaseService,
-//     private readonly config: ConfigService,
-//   ) {
-//     this.supabase = this.dbService.getClient();
-//     this.dbBatchSize = this.config.get<number>('DB_BATCH_SIZE', 1000);
-//     this.sqsBatchSize = this.config.get<number>('SQS_BATCH', 100);
+@Injectable()
+export class ExtractionService {
+  private readonly logger = new Logger(ExtractionService.name);
+  private readonly GLOBAL_EVENT_ID = 0;
+  private readonly imageModelId: string;
+  private readonly textModelId: string;
+  private readonly embDim: number;
+  private readonly region: string;
+  private readonly embeddingsQueueUrl: string;
+  private readonly framesQueueUrl: string;
 
-//     const queueUrl = this.config.get<string>('AWS_SQS_FRAMES_URL');
-//     if (!queueUrl) {
-//       throw new Error('Missing AWS_SQS_EXTRACT_URL in environment');
-//     }
-//     this.awsSqs = new AwsSqsService(this.config, queueUrl);
-//   }
+  constructor(
+    @InjectRepository(InstaContent)
+    private readonly instaContentRepository: Repository<InstaContent>,
+    @InjectRepository(GlobalEvent)
+    private readonly globalEventRepository: Repository<GlobalEvent>,
+    @Inject(SQS_EMBEDDINGS_SERVICE)
+    private readonly embeddingsSqsService: AwsSqsService,
+    @Inject(SQS_FRAMES_SERVICE)
+    private readonly framesSqsService: AwsSqsService,
+    private readonly configService: ConfigService,
+    private readonly databaseService: DatabaseService,
+  ) {
+    this.region = this.configService.get<string>('AWS_REGION') || 'us-east-1';
+    this.imageModelId =
+      this.configService.get<string>('IMAGE_MODEL_ID') ||
+      'amazon.titan-embed-image-v1';
+    this.textModelId =
+      this.configService.get<string>('TEXT_MODEL_ID') ||
+      'amazon.titan-embed-text-v2:0';
+    this.embDim = Number(this.configService.get<string>('EMB_DIM') || '1024');
 
-//   async onModuleInit() {
-//     await this.awsSqs.onModuleInit();
-//   }
+    this.embeddingsQueueUrl = this.configService.get<string>(
+      'AWS_SQS_EMBEDDINGS_URL',
+    );
+    this.framesQueueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
 
-//   /**
-//    * Verify a code exists in insta_content.
-//    */
-//   async verifyCodeExists(code: string): Promise<boolean> {
-//     try {
-//       const { data, error } = await this.supabase
-//         .from('insta_content')
-//         .select('code', { head: true, count: 'exact' })
-//         .eq('code', code);
-//       if (error) {
-//         this.logger.error(`verifyCodeExists supabase error: ${error.message}`);
-//         throw error;
-//       }
-//       return (data as any)?.length === 1;
-//     } catch (err) {
-//       await this.recordError(code, `verifyCodeExists error: ${err.message}`);
-//       throw new HttpException(
-//         'Error verifying code existence',
-//         HttpStatus.INTERNAL_SERVER_ERROR,
-//       );
-//     }
-//   }
+    if (!this.embeddingsQueueUrl) {
+      this.logger.error(
+        'Missing AWS_SQS_EMBEDDINGS_URL in environment. Embeddings SQS calls will fail.',
+      );
+    }
+    if (!this.framesQueueUrl) {
+      this.logger.error(
+        'Missing AWS_SQS_FRAMES_URL in environment. Frames SQS calls will fail.',
+      );
+    }
+    this.logger.log('ExtractionService instantiated.');
+  }
 
-//   /**
-//    * Verify a code has already been extracted.
-//    */
-//   async verifyExtractionByCode(code: string): Promise<boolean> {
-//     try {
-//       const { data, error } = await this.supabase
-//         .from('insta_content')
-//         .select('is_extracted')
-//         .eq('code', code)
-//         .maybeSingle();
-//       if (error) {
-//         this.logger.error(
-//           `verifyExtractionByCode supabase error: ${error.message}`,
-//         );
-//         throw error;
-//       }
-//       return data?.is_extracted === true;
-//     } catch (err) {
-//       await this.recordError(
-//         code,
-//         `verifyExtractionByCode error: ${err.message}`,
-//       );
-//       throw new HttpException(
-//         'Error verifying extraction status',
-//         HttpStatus.INTERNAL_SERVER_ERROR,
-//       );
-//     }
-//   }
+  /* ───────── Common Helpers ─────────────────────────────────────────── */
 
-//   /**
-//    * Send a single code to SQS for extraction.
-//    */
-//   async extractVideosByCode(
-//     code: string,
-//     platform = 'instagram',
-//   ): Promise<{ status: string; message: string }> {
-//     const errors: Array<{ code: string; error: string }> = [];
-//     try {
-//       if (!(await this.verifyCodeExists(code))) {
-//         throw new HttpException('Code not found', HttpStatus.NOT_FOUND);
-//       }
+  /** Checks if the shortcode exists in `insta_content`. */
+  private async codeExists(code: string): Promise<boolean> {
+    try {
+      const count = await this.instaContentRepository.countBy({ code });
+      return count > 0;
+    } catch (error: any) {
+      this.logger.error(
+        `Error in codeExists for code ${code}: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        `Error checking existence for code ${code}.`,
+      );
+    }
+  }
 
-//       await this.awsSqs.sendMessage({ items: [{ platform, code }] });
-//       return { status: 'success', message: `Extraction started for ${code}` };
-//     } catch (err) {
-//       const msg =
-//         err instanceof HttpException
-//           ? (err.getResponse() as string)
-//           : `extractVideosByCode error: ${err.message}`;
-//       this.logger.error(msg);
-//       errors.push({ code, error: msg });
-//       await this.insertErrors(errors);
-//       throw new HttpException(
-//         'Error dispatching extraction job',
-//         HttpStatus.INTERNAL_SERVER_ERROR,
-//       );
-//     }
-//   }
+  /* ───────── Embeddings Methods ─────────────────────────────────────── */
 
-//   /**
-//    * Fetches all rows needing extraction and dispatches them in SQSBATCH‐sized messages.
-//    */
-//   async extractAllVideos(): Promise<{
-//     message: string;
-//     total: number;
-//     dispatched: number;
-//   }> {
-//     const errors: Array<{ code: string; error: string }> = [];
-//     let totalSent = 0;
-//     // 1) count
-//     const { count, error: countErr } = await this.supabase
-//       .from('insta_content')
-//       .select('code', { head: true, count: 'exact' })
-//       .eq('is_downloaded', true)
-//       .eq('is_extracted', false);
-//     if (countErr) {
-//       this.logger.error(`count supabase error: ${countErr.message}`);
-//       throw new HttpException(
-//         'Error fetching total count',
-//         HttpStatus.INTERNAL_SERVER_ERROR,
-//       );
-//     }
-//     const totalToProcess = count ?? 0;
-//     if (totalToProcess === 0) {
-//       return { message: 'No new content to extract', total: 0, dispatched: 0 };
-//     }
-//     // 2) paginate thru DB
-//     for (let offset = 0; offset < totalToProcess; offset += this.dbBatchSize) {
-//       const { data, error } = await this.supabase
-//         .from('insta_content')
-//         .select('code')
-//         .eq('is_downloaded', true)
-//         .eq('is_extracted', false)
-//         .range(offset, offset + this.dbBatchSize - 1);
-//       if (error) {
-//         this.logger.error(
-//           `fetch batch supabase error @${offset}: ${error.message}`,
-//         );
-//         throw new HttpException(
-//           'Error fetching content batch',
-//           HttpStatus.INTERNAL_SERVER_ERROR,
-//         );
-//       }
-//       if (!data?.length) break;
-//       // 3) chunk into SQS_BATCH
-//       const codes = data.map((r) => r.code);
-//       for (let i = 0; i < codes.length; i += this.sqsBatchSize) {
-//         const chunk = codes.slice(i, i + this.sqsBatchSize);
-//         try {
-//           await this.awsSqs.sendMessage({
-//             items: chunk.map((code) => ({ platform: 'instagram', code })),
-//           });
-//           totalSent += chunk.length;
-//         } catch (err) {
-//           const msg = `SQS sendMessage failed for [${chunk.join(',')}]: ${err.message}`;
-//           this.logger.error(msg);
-//           chunk.forEach((code) => errors.push({ code, error: msg }));
-//         }
-//       }
-//     }
-//     // 4) update last_extraction_at
-//     const { error: updateErr } = await this.supabase
-//       .from('global_events')
-//       .update({ last_extraction_at: new Date().toISOString() })
-//       .eq('id', 0);
-//     if (updateErr) {
-//       const msg = `update last_extraction_at failed: ${updateErr.message}`;
-//       this.logger.error(msg);
-//       errors.push({ code: null, error: msg });
-//     }
-//     // 5) record all errors
-//     if (errors.length) {
-//       await this.insertErrors(errors);
-//     }
-//     return {
-//       message: `Extraction started for ${totalSent} items`,
-//       total: totalToProcess,
-//       dispatched: totalSent,
-//     };
-//   }
+  /** Checks if this video has already been **embedded**. */
+  private async alreadyEmbedded(code: string): Promise<boolean> {
+    try {
+      const content = await this.instaContentRepository.findOne({
+        where: { code },
+        select: ['isEmbedded'],
+      });
+      return content?.isEmbedded === true;
+    } catch (error: any) {
+      this.logger.error(
+        `Error in alreadyEmbedded for code ${code}: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        `Error checking embedding status for code ${code}.`,
+      );
+    }
+  }
 
-//   /**
-//    * Inserts one or more rows into extraction_errors.
-//    */
-//   private async insertErrors(
-//     errors: Array<{ code: string | null; error: string }>,
-//   ): Promise<void> {
-//     try {
-//       await this.supabase.from('extraction_errors').insert(
-//         errors.map((e) => ({
-//           code: e.code,
-//           error: e.error,
-//           created_at: new Date().toISOString(),
-//         })),
-//       );
-//     } catch (err) {
-//       this.logger.error(`Failed to persist extraction_errors: ${err.message}`);
-//       // don't throw further, we don't want to block the main flow
-//     }
-//   }
+  async checkEmbeddingStatus(
+    code: string,
+  ): Promise<{ code: string; isEmbedded: boolean; exists: boolean }> {
+    try {
+      if (!(await this.codeExists(code))) {
+        return { code, isEmbedded: false, exists: false };
+      }
+      const isEmbedded = await this.alreadyEmbedded(code);
+      return { code, isEmbedded, exists: true };
+    } catch (err: any) {
+      this.logger.error(
+        `checkEmbeddingStatus(${code}) failed: ${err.message}`,
+        err.stack,
+      );
+      if (err instanceof HttpException) throw err;
+      throw new InternalServerErrorException(
+        'An error occurred while checking embedding status.',
+      );
+    }
+  }
 
-//   /**
-//    * Convenience wrapper to record a single error immediately.
-//    */
-//   private async recordError(code: string, message: string): Promise<void> {
-//     await this.insertErrors([{ code, error: message }]);
-//   }
+  async embedByCode(
+    code: string,
+    platform = 'instagram',
+  ): Promise<{ status: string; message: string }> {
+    try {
+      if (!this.embeddingsQueueUrl) {
+        throw new InternalServerErrorException(
+          'Embeddings SQS queue URL is not configured for this service.',
+        );
+      }
 
-//   /**
-//    * Fetch extraction progress via RPC.
-//    */
-//   async getExtractionProgress() {
-//     try {
-//       const { data, error } = await this.supabase.rpc('extraction_progress');
-//       if (error) throw error;
-//       const { total, downloaded, extracted, embedded } = data as any;
-//       const pct = (n: number) =>
-//         total > 0 ? Math.round((n / total) * 10000) / 100 : 0;
-//       return {
-//         total,
-//         downloaded,
-//         extracted,
-//         embedded,
-//         download_progress: pct(downloaded),
-//         extraction_progress: pct(extracted),
-//         embeddings_progress: pct(embedded),
-//       };
-//     } catch (err) {
-//       this.logger.error(`getExtractionProgress error: ${err.message}`);
-//       throw new HttpException(
-//         'Error fetching extraction progress',
-//         HttpStatus.INTERNAL_SERVER_ERROR,
-//       );
-//     }
-//   }
+      if (!(await this.codeExists(code))) {
+        throw new NotFoundException(`Content with code ${code} not found.`);
+      }
+      if (await this.alreadyEmbedded(code)) {
+        return {
+          status: 'skipped',
+          message: `Content with code ${code} has already been embedded.`,
+        };
+      }
+      await this.embeddingsSqsService.sendMessage({ platform, code });
 
-//   /**
-//    * Get the last extraction timestamp.
-//    */
-//   async getLastExtractionTimestamp(): Promise<string | null> {
-//     const { data, error } = await this.supabase
-//       .from('global_events')
-//       .select('last_extraction_at')
-//       .eq('id', 0)
-//       .single();
-//     if (error) {
-//       this.logger.error(`getLastExtractionTimestamp error: ${error.message}`);
-//       throw new HttpException(
-//         'Error fetching last extraction timestamp',
-//         HttpStatus.INTERNAL_SERVER_ERROR,
-//       );
-//     }
-//     return data?.last_extraction_at ?? null;
-//   }
-// }
+      return {
+        status: 'success',
+        message: `Embedding process initiated for content code: ${code}`,
+      };
+    } catch (err: any) {
+      this.logger.error(
+        `embedByCode(${code}) failed: ${err.message}`,
+        err.stack,
+      );
+      if (err instanceof HttpException) throw err;
+      throw new InternalServerErrorException(
+        'An error occurred while trying to start the embedding process.',
+      );
+    }
+  }
+
+  async embedAll(): Promise<{
+    totalEligible: number;
+    dispatched: number;
+    message: string;
+  }> {
+    if (!this.embeddingsQueueUrl) {
+      throw new InternalServerErrorException(
+        'Embeddings SQS queue URL is not configured for this service.',
+      );
+    }
+
+    const commonConditions: FindOptionsWhere<InstaContent> = {
+      isDownloaded: true,
+      isExtracted: true,
+      isEmbedded: false,
+    };
+
+    let totalEligible = 0;
+    try {
+      totalEligible = await this.instaContentRepository.count({
+        where: commonConditions,
+      });
+    } catch (countError: any) {
+      this.logger.error(
+        `embedAll: Failed to count unembedded content: ${countError.message}`,
+        countError.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to count content for embedding.',
+      );
+    }
+
+    if (totalEligible === 0) {
+      return {
+        totalEligible: 0,
+        dispatched: 0,
+        message: 'No new content to embed.',
+      };
+    }
+
+    this.logger.log(
+      `embedAll: Found ${totalEligible} items eligible for embedding.`,
+    );
+    let dispatchedCount = 0;
+    let itemsProcessedInLoop = 0;
+
+    for (let offset = 0; ; offset += BATCH_SIZE_EMBED_ALL) {
+      let batchData: InstaContent[];
+      try {
+        batchData = await this.instaContentRepository.find({
+          where: commonConditions,
+          select: ['code'],
+          order: { createdAt: 'ASC' },
+          skip: offset,
+          take: BATCH_SIZE_EMBED_ALL,
+        });
+      } catch (error: any) {
+        this.logger.error(
+          `embedAll: Database query failed at offset ${offset}: ${error.message}`,
+          error.stack,
+        );
+        throw new InternalServerErrorException(
+          'Database query failed during batch processing for embedAll.',
+        );
+      }
+
+      if (batchData.length === 0) {
+        this.logger.log(
+          `embedAll: No more items found at offset ${offset}. Loop finished.`,
+        );
+        break;
+      }
+      itemsProcessedInLoop += batchData.length;
+      const dispatchPromises = batchData.map(async (row) => {
+        try {
+          await this.embeddingsSqsService.sendMessage({
+            platform: 'instagram',
+            code: row.code,
+          });
+          return true;
+        } catch (err: any) {
+          this.logger.error(
+            `embedAll: Failed SQS send for ${row.code}: ${err.message}`,
+            err.stack,
+          );
+          return false;
+        }
+      });
+
+      const results = await Promise.all(dispatchPromises);
+      dispatchedCount += results.filter((success) => success).length;
+
+      if (
+        offset + BATCH_SIZE_EMBED_ALL >= totalEligible &&
+        batchData.length < BATCH_SIZE_EMBED_ALL
+      ) {
+        this.logger.log(
+          `embedAll: Processed up to estimated total or last batch was small. Items fetched in loop: ${itemsProcessedInLoop}`,
+        );
+        break;
+      }
+      if (itemsProcessedInLoop >= totalEligible && totalEligible > 0) {
+        this.logger.log(
+          `embedAll: Processed items count reached or exceeded initial totalEligible. Items fetched in loop: ${itemsProcessedInLoop}`,
+        );
+        break;
+      }
+    }
+
+    return {
+      totalEligible: totalEligible,
+      dispatched: dispatchedCount,
+      message: `Embedding SQS messages queued for ${dispatchedCount} out of ${itemsProcessedInLoop} fetched videos (initial eligible count: ${totalEligible}).`,
+    };
+  }
+
+  /* ───────── Frames Methods ────────────────────────────────────────── */
+
+  async verifyExtractionByCode(code: string): Promise<boolean> {
+    try {
+      const content = await this.instaContentRepository.findOne({
+        where: { code },
+        select: ['isExtracted'],
+      });
+      if (!content) {
+        this.logger.warn(
+          `verifyExtractionByCode: Content with code ${code} not found.`,
+        );
+        return false;
+      }
+      return content.isExtracted === true;
+    } catch (error: any) {
+      this.logger.error(
+        `Error verifying extraction for code ${code}: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        `Error verifying extraction status for ${code}.`,
+      );
+    }
+  }
+
+  async extractFramesByCode(
+    code: string,
+    platform = 'instagram',
+  ): Promise<{ status: string; message: string }> {
+    try {
+      if (!(await this.codeExists(code))) {
+        throw new NotFoundException(
+          `Content with code ${code} does not exist in the database.`,
+        );
+      }
+      await this.framesSqsService.sendMessage({ shortcode: code, platform });
+      return {
+        status: 'success',
+        message: `Frame extraction process initiated for code: ${code}`,
+      };
+    } catch (error: any) {
+      this.logger.error(
+        `Error initiating frame extraction for code ${code}: ${error.message}`,
+        error.stack,
+      );
+      if (error instanceof HttpException) throw error;
+      throw new InternalServerErrorException(
+        'Error initiating frame extraction by code.',
+      );
+    }
+  }
+
+  async extractAllFrames(): Promise<{
+    message: string;
+    totalEligible: number;
+    dispatched: number;
+  }> {
+    const commonConditions: FindOptionsWhere<InstaContent> = {
+      isDownloaded: true,
+      isExtracted: false,
+    };
+
+    let totalEligible = 0;
+    try {
+      totalEligible = await this.instaContentRepository.count({
+        where: commonConditions,
+      });
+    } catch (countError: any) {
+      this.logger.error(
+        `extractAllFrames: Failed to count eligible content: ${countError.message}`,
+        countError.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to count content for frame extraction.',
+      );
+    }
+
+    if (totalEligible === 0) {
+      return {
+        message: 'No new content to extract frames from.',
+        totalEligible: 0,
+        dispatched: 0,
+      };
+    }
+
+    this.logger.log(
+      `extractAllFrames: Found ${totalEligible} items eligible for frame extraction.`,
+    );
+    let successfullyDispatchedCount = 0;
+    let itemsFetchedForDispatch = 0;
+
+    for (let offset = 0; ; offset += BATCH_SIZE_FRAMES_EXTRACTION) {
+      let batchData: InstaContent[];
+      try {
+        batchData = await this.instaContentRepository.find({
+          where: commonConditions,
+          select: ['code'],
+          order: { createdAt: 'ASC' },
+          skip: offset,
+          take: BATCH_SIZE_FRAMES_EXTRACTION,
+        });
+      } catch (error: any) {
+        this.logger.error(
+          `extractAllFrames: Database query for batch failed at offset ${offset}: ${error.message}`,
+          error.stack,
+        );
+        throw new InternalServerErrorException(
+          'Database query failed during batch processing for extractAllFrames.',
+        );
+      }
+
+      if (batchData.length === 0) {
+        this.logger.log(
+          `extractAllFrames: No more items found at offset ${offset}. Loop finished.`,
+        );
+        break;
+      }
+      itemsFetchedForDispatch += batchData.length;
+
+      const dispatchPromises = batchData.map(async (row) => {
+        try {
+          await this.framesSqsService.sendMessage({
+            shortcode: row.code,
+            platform: 'instagram',
+          });
+          return true;
+        } catch (err: any) {
+          this.logger.error(
+            `extractAllFrames: Failed SQS send for ${row.code}: ${err.message}`,
+            err.stack,
+          );
+          return false;
+        }
+      });
+
+      const results = await Promise.all(dispatchPromises);
+      successfullyDispatchedCount += results.filter(
+        (success) => success,
+      ).length;
+
+      if (itemsFetchedForDispatch >= totalEligible) {
+        this.logger.log(
+          `extractAllFrames: Processed items count reached or exceeded initial totalEligible. Items fetched: ${itemsFetchedForDispatch}`,
+        );
+        break;
+      }
+    }
+
+    try {
+      await this.updateLastExtractionTimestamp();
+    } catch (tsError: any) {
+      this.logger.error(
+        `extractAllFrames: Failed to update last_extraction_at timestamp, but dispatching might have proceeded: ${tsError.message}`,
+      );
+    }
+
+    return {
+      message: `Frame extraction SQS messages queued for ${successfullyDispatchedCount} out of ${itemsFetchedForDispatch} fetched content items (initial eligible: ${totalEligible}).`,
+      totalEligible: totalEligible,
+      dispatched: successfullyDispatchedCount,
+    };
+  }
+
+  async getExtractionProgress(): Promise<{
+    total: number;
+    downloaded: number;
+    extracted: number;
+    embedded: number;
+    downloadProgress: number;
+    extractionProgress: number;
+    embeddingsProgress: number;
+  }> {
+    try {
+      const result = await this.databaseService.executeQuery(
+        'SELECT total, downloaded, extracted, embedded FROM extraction_progress()',
+        [],
+      );
+      if (result && result.length > 0) {
+        const data = result[0];
+        if (
+          data.total === undefined ||
+          data.downloaded === undefined ||
+          data.extracted === undefined ||
+          data.embedded === undefined
+        ) {
+          this.logger.error(
+            'RPC extraction_progress returned unexpected data structure:',
+            data,
+          );
+          throw new InternalServerErrorException(
+            'Extraction progress RPC returned invalid data.',
+          );
+        }
+
+        const calculatePercentage = (value: number, total: number) =>
+          total > 0 ? parseFloat(((value / total) * 100).toFixed(2)) : 0;
+
+        return {
+          total: data.total,
+          downloaded: data.downloaded,
+          extracted: data.extracted,
+          embedded: data.embedded,
+          downloadProgress: calculatePercentage(data.downloaded, data.total),
+          extractionProgress: calculatePercentage(data.extracted, data.total),
+          embeddingsProgress: calculatePercentage(data.embedded, data.total),
+        };
+      }
+      this.logger.warn('RPC extraction_progress returned no data.');
+      throw new InternalServerErrorException(
+        'No data returned from extraction progress function.',
+      );
+    } catch (error: any) {
+      this.logger.error(
+        `Error calling extraction_progress RPC: ${error.message}`,
+        error.stack,
+      );
+      if (error instanceof HttpException) throw error;
+      throw new InternalServerErrorException(
+        'Failed to get extraction progress.',
+      );
+    }
+  }
+
+  async getLastExtractionTimestamp(): Promise<string | null> {
+    try {
+      const globalEvent = await this.globalEventRepository.findOneBy({
+        id: this.GLOBAL_EVENT_ID,
+      });
+      if (!globalEvent?.lastExtractionAt) {
+        this.logger.warn(
+          'Last extraction timestamp not found in global_events or is null.',
+        );
+        return null;
+      }
+      return globalEvent.lastExtractionAt.toISOString();
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to get last extraction timestamp: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to get last extraction timestamp.',
+      );
+    }
+  }
+
+  private async updateLastExtractionTimestamp(): Promise<void> {
+    try {
+      let globalEvent = await this.globalEventRepository.findOneBy({
+        id: this.GLOBAL_EVENT_ID,
+      });
+      const now = new Date();
+
+      if (!globalEvent) {
+        this.logger.log(
+          `Global event for last_extraction_at (ID ${this.GLOBAL_EVENT_ID}) not found, creating new one.`,
+        );
+        globalEvent = this.globalEventRepository.create({
+          id: this.GLOBAL_EVENT_ID,
+          lastExtractionAt: now,
+        });
+      } else {
+        globalEvent.lastExtractionAt = now;
+      }
+
+      await this.globalEventRepository.save(globalEvent);
+      this.logger.log(
+        `Successfully updated last_extraction_at timestamp to ${now.toISOString()}`,
+      );
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to update last_extraction_at timestamp: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to update last extraction timestamp.',
+      );
+    }
+  }
+}

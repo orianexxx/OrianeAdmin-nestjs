@@ -15,10 +15,10 @@ import {
 } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
-import { RegisterDto } from './dto/register.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ConfirmForgotPasswordDto } from './dto/confirm-forgot-password.dto';
-import { ConfirmRegistrationDto } from './dto/confirm-registration.dto';
+// import { RegisterDto } from './dto/register.dto';
+// import { ConfirmRegistrationDto } from './dto/confirm-registration.dto';
 import { Public } from 'src/decorators/public.decorator';
 @ApiTags('Authentication')
 @Controller('auth')
@@ -48,28 +48,28 @@ export class AuthController {
     return this.authService.login(body.email, body.password);
   }
 
-  @Public()
-  @Post('signup')
-  @ApiOperation({ summary: 'User registration' })
-  @ApiBody({ type: RegisterDto })
-  @ApiResponse({
-    status: HttpStatus.CREATED,
-    description: 'User registration initiated.',
-  })
-  @ApiResponse({
-    status: HttpStatus.BAD_REQUEST,
-    description: 'Invalid input.',
-  })
-  @ApiResponse({
-    status: HttpStatus.CONFLICT,
-    description: 'User with this email already exists.',
-  })
-  async register(@Body() body: RegisterDto) {
-    if (!body.email || !body.password) {
-      throw new BadRequestException('Email and password are required');
-    }
-    return this.authService.register(body.email, body.password);
-  }
+  // @Public()
+  // @Post('signup')
+  // @ApiOperation({ summary: 'User registration' })
+  // @ApiBody({ type: RegisterDto })
+  // @ApiResponse({
+  //   status: HttpStatus.CREATED,
+  //   description: 'User registration initiated.',
+  // })
+  // @ApiResponse({
+  //   status: HttpStatus.BAD_REQUEST,
+  //   description: 'Invalid input.',
+  // })
+  // @ApiResponse({
+  //   status: HttpStatus.CONFLICT,
+  //   description: 'User with this email already exists.',
+  // })
+  // async register(@Body() body: RegisterDto) {
+  //   if (!body.email || !body.password) {
+  //     throw new BadRequestException('Email and password are required');
+  //   }
+  //   return this.authService.register(body.email, body.password);
+  // }
 
   @Post('logout')
   @ApiBearerAuth()
@@ -112,12 +112,13 @@ export class AuthController {
       body.newPassword,
     );
   }
-  @Public()
-  @Post('confirm-registration')
-  async confirmRegistration(@Body() body: ConfirmRegistrationDto) {
-    if (!body.email || !body.code) {
-      throw new BadRequestException('Email and code are required');
-    }
-    return this.authService.confirmRegistration(body.email, body.code);
-  }
+
+  // @Public()
+  // @Post('confirm-registration')
+  // async confirmRegistration(@Body() body: ConfirmRegistrationDto) {
+  //   if (!body.email || !body.code) {
+  //     throw new BadRequestException('Email and code are required');
+  //   }
+  //   return this.authService.confirmRegistration(body.email, body.code);
+  // }
 }

@@ -13,9 +13,9 @@ import {
   GetMediaCommentsParamsDto,
 } from './dto/hiker-api-query.dto';
 
-@ApiTags('Hiker API Client (Instagram Scrapper)')
+@ApiTags('Instagram Collector')
 @ApiBearerAuth()
-@Controller('hiker-api')
+@Controller('instagram-collector')
 export class HikerController {
   private readonly logger = new Logger(HikerController.name);
 

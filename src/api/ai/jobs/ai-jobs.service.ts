@@ -742,18 +742,10 @@ export class AiJobsService {
   ): Promise<AiJobBasicResponseDto> {
     const job = await this.aiJobRepository.findOneBy({ id });
     if (!job) throw new NotFoundException(`AiJob with ID ${id} not found.`);
-    if (
-      dto.threshold === undefined &&
-      dto.model === undefined &&
-      dto.useGpu === undefined
-    ) {
-      throw new BadRequestException(
-        'At least one field (threshold, model, useGpu) must be provided for update.',
-      );
+    if (dto.threshold === undefined) {
+      throw new BadRequestException('Threshold must be provided for update.');
     }
-    if (dto.threshold !== undefined) job.threshold = dto.threshold;
-    if (dto.model !== undefined) job.model = dto.model;
-    if (dto.useGpu !== undefined) job.useGpu = dto.useGpu;
+    job.threshold = dto.threshold;
     try {
       const savedJob = await this.aiJobRepository.save(job);
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
