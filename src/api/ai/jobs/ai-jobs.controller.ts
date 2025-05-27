@@ -114,7 +114,7 @@ export class AiJobsController {
     return this.aiJobsService.getAiJobDetails(id);
   }
 
-  @Get('by-monitored-code/:code')
+  @Get('code/:code')
   @ApiOperation({ summary: 'Get AI job definitions by monitored video code' })
   @ApiParam({ name: 'code', description: 'Monitored video code', type: String })
   @ApiResponse({
@@ -258,10 +258,10 @@ export class AiJobsController {
   async getVideosToCompareStatsByMonitoredVideo(
     @Param('shortcode') shortcode: string,
   ): Promise<{
-    published_at: Date;
-    total_watched_after: number;
-    downloaded_after: number;
-    extracted_after: number;
+    publishedAt: Date;
+    total: number;
+    downloaded: number;
+    extracted: number;
   }> {
     return await this.aiJobsService.getVideosToCompareStatsByMonitoredVideo(
       shortcode,

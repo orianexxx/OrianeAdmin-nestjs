@@ -153,12 +153,12 @@ export class AiJobsService {
       dateToCompareFrom = lastAiJobRun.lastPublishedDate || aiJob.publishedDate;
       const watchedVideosStats =
         await this.getWatchedVideosStatsByDate(dateToCompareFrom);
-      comparisonsToProcess = watchedVideosStats.watched_videos_after;
+      comparisonsToProcess = watchedVideosStats.watchedVideosAfter;
     } else {
       const watchedVideosStats = await this.getWatchedVideosStatsByDate(
         aiJob.publishedDate,
       );
-      comparisonsToProcess = watchedVideosStats.watched_videos_after;
+      comparisonsToProcess = watchedVideosStats.watchedVideosAfter;
     }
 
     if (comparisonsToProcess === 0) {
@@ -599,10 +599,10 @@ export class AiJobsService {
   }
 
   async getVideosToCompareStatsByMonitoredVideo(shortcode: string): Promise<{
-    published_at: Date;
-    total_watched_after: number;
-    downloaded_after: number;
-    extracted_after: number;
+    publishedAt: Date;
+    total: number;
+    downloaded: number;
+    extracted: number;
   }> {
     const monitoredContent = await this.instaContentRepository.findOne({
       where: { code: shortcode, isMonitored: true },
@@ -619,28 +619,28 @@ export class AiJobsService {
       publishDate: MoreThanOrEqual(referenceDate),
     };
 
-    const total_watched_after = await this.instaContentRepository.count({
+    const total = await this.instaContentRepository.count({
       where: whereClause,
     });
-    const downloaded_after = await this.instaContentRepository.count({
+    const downloaded = await this.instaContentRepository.count({
       where: { ...whereClause, isDownloaded: true },
     });
-    const extracted_after = await this.instaContentRepository.count({
+    const extracted = await this.instaContentRepository.count({
       where: { ...whereClause, isDownloaded: true, isExtracted: true },
     });
 
     return {
-      published_at: referenceDate,
-      total_watched_after,
-      downloaded_after,
-      extracted_after,
+      publishedAt: referenceDate,
+      total,
+      downloaded,
+      extracted,
     };
   }
 
   async getWatchedVideosStatsByDate(publishedDateInput: Date): Promise<{
-    query_date: Date;
-    watched_videos_after: number;
-    extracted_videos_after: number;
+    queryDate: Date;
+    watchedVideosAfter: number;
+    extractedVideosAfter: number;
   }> {
     const dateToCompare =
       publishedDateInput instanceof Date
@@ -651,17 +651,17 @@ export class AiJobsService {
       publishDate: MoreThanOrEqual(dateToCompare),
     };
 
-    const watched_videos_after = await this.instaContentRepository.count({
+    const watchedVideosAfter = await this.instaContentRepository.count({
       where: whereClause,
     });
-    const extracted_videos_after = await this.instaContentRepository.count({
+    const extractedVideosAfter = await this.instaContentRepository.count({
       where: { ...whereClause, isExtracted: true },
     });
 
     return {
-      query_date: dateToCompare,
-      watched_videos_after,
-      extracted_videos_after,
+      queryDate: dateToCompare,
+      watchedVideosAfter,
+      extractedVideosAfter,
     };
   }
 
