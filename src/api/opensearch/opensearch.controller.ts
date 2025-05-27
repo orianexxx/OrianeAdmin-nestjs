@@ -7,104 +7,183 @@ import {
   Post,
   Query,
   Body,
+  Logger,
+  ValidationPipe,
 } from '@nestjs/common';
-import { ApiTags, ApiQuery, ApiBody } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiParam,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { AwsOsService } from '../../aws/aws.os.service';
 import { OpenSearchService } from './opensearch.service';
+import {
+  SearchVideosHybridQueryDto,
+  SearchVideosByUrlQueryDto,
+  SearchVideosByBase64BodyDto,
+  SearchVideosByBase64QueryDto,
+} from './dto/opensearch-query.dto';
 
 @ApiTags('OpenSearch')
+@ApiBearerAuth()
 @Controller('opensearch')
 export class OpenSearchController {
+  private readonly logger = new Logger(OpenSearchController.name);
+
   constructor(
-    private readonly oss: OpenSearchService,
-    private readonly os: AwsOsService,
+    private readonly openSearchService: OpenSearchService,
+    private readonly awsOsService: AwsOsService,
   ) {}
 
-  /** Literal text search over videos */
-  @Get('embeddings/search/videos')
-  @ApiQuery({ name: 'q', required: true })
-  @ApiQuery({ name: 'size', required: false })
-  @ApiQuery({ name: 'num_candidates', required: false })
-  async searchVideos(
-    @Query('q') q: string,
-    @Query('size') size = '10',
-    num_candidates = '100',
+  /** Literal text search (hybrid) over videos */
+  @Get('search/videos/hybrid')
+  @ApiOperation({
+    summary: 'Perform a hybrid (text + vector) search for videos.',
+  })
+  @ApiResponse({ status: 200, description: 'Hybrid search results.' })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad request (e.g., missing query parameter).',
+  })
+  async searchVideosHybrid(
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    queryDto: SearchVideosHybridQueryDto,
   ) {
-    return this.oss.searchVideosHybrid(q, Number(size), Number(num_candidates));
+    this.logger.log(
+      `Hybrid search request for query: "${queryDto.q}", size: ${queryDto.size}, num_candidates: ${queryDto.num_candidates}`,
+    );
+    return this.openSearchService.searchVideosHybrid(
+      queryDto.q,
+      queryDto.size,
+      queryDto.num_candidates,
+    );
   }
 
-  /** Retrieve all frame vectors for a video */
-  @Get('embeddings/search/frames/:videoOsId')
-  async framesForVideo(@Param('videoOsId') videoOsId: string) {
-    const body = { query: { term: { video_id: videoOsId } }, size: 10000 };
-    return this.os.search('video_frames', body);
+  /** Retrieve all frame vectors for a video from OpenSearch */
+  @Get('frames/:videoOsId')
+  @ApiOperation({
+    summary:
+      'Retrieve all frame vectors for a specific video ID from OpenSearch.',
+  })
+  @ApiParam({
+    name: 'videoOsId',
+    description: 'The OpenSearch document ID for the video.',
+    type: String,
+  })
+  @ApiResponse({ status: 200, description: 'Frame vectors for the video.' })
+  @ApiResponse({
+    status: 404,
+    description: 'Video ID not found in OpenSearch.',
+  })
+  async getFramesForVideo(@Param('videoOsId') videoOsId: string) {
+    this.logger.log(`Request to get frames for videoOsId: ${videoOsId}`);
+    const queryBody = { query: { term: { video_id: videoOsId } }, size: 10000 };
+    return this.awsOsService.search('video_frames', queryBody);
   }
 
   /** Visual k-NN search by image URL */
-  @Get('embeddings/search/videos/visual')
-  @ApiQuery({ name: 'url', required: true, description: 'Public image URL' })
-  @ApiQuery({ name: 'k', required: false, description: 'Results (default 10)' })
-  @ApiQuery({
-    name: 'numCandidates',
-    required: false,
-    description: 'Search candidates (default 100)',
+  @Get('search/videos/by-image-url')
+  @ApiOperation({
+    summary: 'Perform a visual k-NN search for videos using an image URL.',
   })
-  @ApiQuery({
-    name: 'platform',
-    required: false,
-    description: 'Filter by platform',
+  @ApiResponse({ status: 200, description: 'Visual search results.' })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad request (e.g., invalid URL or parameters).',
   })
-  async searchVideosByUrl(
-    @Query('url') url: string,
-    @Query('k') k = '10',
-    @Query('numCandidates') numCandidates = '100',
-    @Query('platform') platform?: string,
+  async searchVideosByImageUrl(
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    queryDto: SearchVideosByUrlQueryDto,
   ) {
+    this.logger.log(
+      `Visual search by URL request: ${queryDto.url}, k: ${queryDto.k}, numCandidates: ${queryDto.numCandidates}, platform: ${queryDto.platform}`,
+    );
     try {
-      return this.oss.searchVideosByImage(
-        url,
-        Number(k),
-        Number(numCandidates),
-        platform,
+      return this.openSearchService.searchVideosByImage(
+        queryDto.url,
+        queryDto.k,
+        queryDto.numCandidates,
+        queryDto.platform,
       );
-    } catch (e) {
-      throw new HttpException(e.message, e.status || HttpStatus.BAD_REQUEST);
+    } catch (e: any) {
+      // TODO: Service should throw NestJS HttpExceptions, but as a fallback:
+      this.logger.error(
+        `Error in searchVideosByImageUrl: ${e.message}`,
+        e.stack,
+      );
+      throw new HttpException(
+        e.message || 'Error processing visual search by URL',
+        e.status || HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
   }
 
   /** Visual k-NN search by Base64 image payload */
-  @Post('embeddings/search/videos/visual')
-  @ApiBody({
-    schema: {
-      type: 'object',
-      properties: {
-        b64: { type: 'string', description: 'Base64 image payload' },
-      },
-    },
+  @Post('search/videos/by-image-base64')
+  @ApiOperation({
+    summary:
+      'Perform a visual k-NN search for videos using a Base64 encoded image.',
   })
-  async searchVideosByBase64(
-    @Body('b64') b64: string,
-    @Query('k') k = '10',
-    @Query('numCandidates') numCandidates = '100',
-    @Query('platform') platform?: string,
+  @ApiResponse({ status: 200, description: 'Visual search results.' })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad request (e.g., missing or invalid b64 data).',
+  })
+  async searchVideosByImageBase64(
+    @Body(ValidationPipe) bodyDto: SearchVideosByBase64BodyDto,
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    queryDto: SearchVideosByBase64QueryDto,
   ) {
-    if (!b64) {
-      throw new HttpException('Missing b64 image data', HttpStatus.BAD_REQUEST);
-    }
+    this.logger.log(
+      `Visual search by Base64 image request, k: ${queryDto.k}, numCandidates: ${queryDto.numCandidates}, platform: ${queryDto.platform}`,
+    );
     try {
-      return this.oss.searchSimilarVideosFromBase64(
-        b64,
-        Number(k),
-        Number(numCandidates),
-        platform,
+      return this.openSearchService.searchSimilarVideosFromBase64(
+        bodyDto.b64,
+        queryDto.k,
+        queryDto.numCandidates,
+        queryDto.platform,
       );
-    } catch (e) {
-      throw new HttpException(e.message, e.status || HttpStatus.BAD_REQUEST);
+    } catch (e: any) {
+      this.logger.error(
+        `Error in searchVideosByImageBase64: ${e.message}`,
+        e.stack,
+      );
+      throw new HttpException(
+        e.message || 'Error processing visual search by Base64',
+        e.status || HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
   }
 
-  @Get('helper/convert-text-to-embeds/:text')
-  async converTextToEmbeds(@Param('text') text: string) {
-    return await this.oss.embedFromText(text);
+  @Get('utils/embed-text/:text')
+  @ApiOperation({
+    summary: 'Utility to get embedding for a given text string.',
+  })
+  @ApiParam({ name: 'text', description: 'Text to embed.', type: String })
+  @ApiResponse({ status: 200, description: 'Text embedding vector.' })
+  async getEmbeddingForText(@Param('text') text: string) {
+    this.logger.log(`Request to embed text: "${text.substring(0, 50)}..."`);
+    return await this.openSearchService.embedText(text);
   }
 }

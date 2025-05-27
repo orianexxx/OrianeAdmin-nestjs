@@ -1,25 +1,36 @@
-import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { AwsSqsService } from '../../aws/aws.sqs.service';
-import { SupabaseService } from '../../database/supabase.service';
+import {
+  Injectable,
+  HttpException,
+  Logger,
+  InternalServerErrorException,
+  NotFoundException,
+  Inject,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import {
+  Repository,
+  Brackets,
+  MoreThanOrEqual,
+  FindOptionsWhere,
+} from 'typeorm';
+import { SQS_CONTENT_SERVICE } from 'src/aws/aws.module';
+import { OrianeUser } from '../../entities/oriane-user.entity';
+import { GlobalEvent } from '../../entities/global-events.entity';
+import { AwsSqsService } from 'src/aws/aws.sqs.service';
 
 @Injectable()
 export class AcquisitionService {
   private readonly logger = new Logger(AcquisitionService.name);
+  private readonly GLOBAL_EVENT_ID = 0;
 
   constructor(
-    private readonly db: SupabaseService,
-    private readonly configService: ConfigService,
+    @InjectRepository(OrianeUser)
+    private readonly orianeUserRepository: Repository<OrianeUser>,
+    @InjectRepository(GlobalEvent)
+    private readonly globalEventRepository: Repository<GlobalEvent>,
+    @Inject(SQS_CONTENT_SERVICE) private readonly awsSqsService: AwsSqsService,
   ) {}
 
-  /**
-   * Run acquisition
-   * @description This function runs the acquisition by fetching the users from the database
-   *   (and counting them first) and then sending them—page by page—to SQS,
-   *   with per‑message error handling.
-   * @param debug  If true, emit detailed debug logs
-   * @returns {total: number, dispatched: number, success: boolean, message: string}
-   */
   async runAcquisition(debug = false): Promise<{
     total: number;
     dispatched: number;
@@ -29,147 +40,168 @@ export class AcquisitionService {
   }> {
     const limit = 1000;
     let dispatchedUsernames = 0;
-    // 1) Init SQS
-    const queueUrl = this.configService.get<string>('AWS_SQS_CONTENT_URL');
-    if (!queueUrl)
-      throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
-    const awsService = new AwsSqsService(this.configService, queueUrl);
-    await awsService.onModuleInit();
-    // 2) Build date‐cutoff
+    let errorCount = 0;
+
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    if (debug) this.logger.debug(`cutoff = ${today.toISOString()}`);
-    // 3) Count total
-    const countQuery = this.db
-      .getClient()
-      .from('oriane_users')
-      .select('username', { count: 'exact', head: true })
-      .eq('is_watched', true)
-      .eq('is_deactivated', false)
-      .eq('state_error', false)
-      .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`);
-    if (debug) this.logger.debug(`running count query…`);
-    const { count: totalUsers, error: countErr } = await countQuery;
-    if (countErr) {
-      this.logger.error(`Count failed: ${countErr.message}`);
-      throw new HttpException(
-        'Failed to count watched users',
-        HttpStatus.INTERNAL_SERVER_ERROR,
+    if (debug)
+      this.logger.debug(
+        `Acquisition run: Cutoff date = ${today.toISOString()}`,
+      );
+
+    const baseQueryConditions = (qb: any) => {
+      qb.where('user.isWatched = :isWatched', { isWatched: true })
+        .andWhere('user.isDeactivated = :isDeactivated', {
+          isDeactivated: false,
+        })
+        .andWhere('user.stateError = :stateError', { stateError: false })
+        .andWhere(
+          new Brackets((subQb) => {
+            subQb
+              .where('user.lastFetched IS NULL')
+              .orWhere('user.lastFetched < :today', { today });
+          }),
+        );
+    };
+
+    let totalUsers = 0;
+    try {
+      const countQueryBuilder =
+        this.orianeUserRepository.createQueryBuilder('user');
+      baseQueryConditions(countQueryBuilder);
+      totalUsers = await countQueryBuilder.getCount();
+      if (debug)
+        this.logger.debug(
+          `Acquisition run: Total users to process = ${totalUsers}`,
+        );
+    } catch (countErr: any) {
+      this.logger.error(
+        `Acquisition run: Count failed: ${countErr.message}`,
+        countErr.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to count watched users for acquisition.',
       );
     }
-    if (debug) this.logger.debug(`totalUsers = ${totalUsers}`);
-    // 4) Page through everyone
-    for (let offset = 0; offset < (totalUsers ?? 0); offset += limit) {
-      if (debug) this.logger.debug(`fetching users offset=${offset}`);
-      const { data: users, error: fetchErr } = await this.db
-        .getClient()
-        .from('oriane_users')
-        .select('username')
-        .eq('is_watched', true)
-        .eq('is_deactivated', false)
-        .eq('state_error', false)
-        .or(`last_fetched.is.null,last_fetched.lt.${today.toISOString()}`)
-        .range(offset, offset + limit - 1);
-      if (fetchErr) {
-        this.logger.error(
-          `Fetch failed at offset ${offset}: ${fetchErr.message}`,
+
+    if (totalUsers === 0) {
+      this.logger.log('Acquisition run: No users to process.');
+      await this.updateLastAcquisitionTimestamp();
+      return {
+        total: 0,
+        dispatched: 0,
+        errors: 0,
+        success: true,
+        message: 'No users needed processing for this global acquisition run.',
+      };
+    }
+
+    for (let offset = 0; offset < totalUsers; offset += limit) {
+      if (debug)
+        this.logger.debug(
+          `Acquisition run: Fetching users offset=${offset}, limit=${limit}`,
         );
+      let usersToDispatch: OrianeUser[];
+      try {
+        const pageQueryBuilder =
+          this.orianeUserRepository.createQueryBuilder('user');
+        baseQueryConditions(pageQueryBuilder);
+        usersToDispatch = await pageQueryBuilder
+          .select(['user.username'])
+          .orderBy('user.username', 'ASC')
+          .skip(offset)
+          .take(limit)
+          .getMany();
+      } catch (fetchErr: any) {
+        this.logger.error(
+          `Acquisition run: Fetch failed at offset ${offset}: ${fetchErr.message}`,
+          fetchErr.stack,
+        );
+        errorCount += limit;
         continue;
       }
-      if (!users?.length) {
+
+      if (!usersToDispatch?.length) {
         if (debug)
-          this.logger.debug(`o users at offset ${offset}, done paging`);
+          this.logger.debug(
+            `Acquisition run: No users at offset ${offset}, done paging.`,
+          );
         break;
       }
-      if (debug) this.logger.debug(`got ${users.length} users`);
-      for (const { username } of users) {
-        if (!username) continue;
-        if (debug) this.logger.debug(`sending for ${username}`);
-        try {
-          await awsService.sendMessage({ username });
-          dispatchedUsernames++;
-          if (debug) this.logger.debug(`successfully sent ${username}`);
-        } catch (err: any) {
-          this.logger.error(
-            `Failed to send message for ${username}: ${err.message || err}`,
+      if (debug)
+        this.logger.debug(
+          `Acquisition run: Got ${usersToDispatch.length} users for this page.`,
+        );
+
+      for (const user of usersToDispatch) {
+        if (!user.username) continue;
+        if (debug)
+          this.logger.debug(
+            `Acquisition run: Sending SQS message for ${user.username}`,
           );
+        try {
+          await this.awsSqsService.sendMessage({ username: user.username });
+          dispatchedUsernames++;
+          if (debug)
+            this.logger.debug(
+              `Acquisition run: Successfully sent ${user.username}`,
+            );
+        } catch (sqsErr: any) {
+          this.logger.error(
+            `Acquisition run: Failed to send SQS message for ${user.username}: ${sqsErr.message || sqsErr}`,
+            sqsErr.stack,
+          );
+          errorCount++;
         }
       }
     }
-    // 6) Stamp global_events.last_acquisition_at
-    await this.updateWatchedContentTimestamp();
-    // 7) Return
-    const total = totalUsers || 0;
-    const dispatched = dispatchedUsernames;
-    const success = total > 0 && dispatched > 0;
+
+    await this.updateLastAcquisitionTimestamp();
+
+    const success =
+      totalUsers > 0 && dispatchedUsernames > 0 && errorCount === 0;
     return {
-      total,
-      dispatched,
-      errors: total - dispatched,
+      total: totalUsers,
+      dispatched: dispatchedUsernames,
+      errors: errorCount,
       success,
       message: success
-        ? `Successfully dispatched ${dispatched} out of ${total} users for content update`
-        : `Dispatched ${dispatched} out of ${total} users (check logs for failures)`,
+        ? `Successfully dispatched ${dispatchedUsernames} out of ${totalUsers} users for content update.`
+        : `Dispatched ${dispatchedUsernames} out of ${totalUsers} users. Errors: ${errorCount}. Check logs.`,
     };
   }
 
-  /**
-   * Run acquisition by username
-   * @param username
-   * @description This function runs the acquisition by fetching the user from the database and sending them to the queue.
-   * It also updates the timestamp of the watched users updates.
-   * @returns {status: string, message: string}
-   */
   async runAcquisitionByUsername(username: string): Promise<{
     success: boolean;
     message: string;
   }> {
     try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const { data: user, error: userError } = await this.db
-        .getClient()
-        .from('oriane_users')
-        .select('username')
-        .eq('username', username)
-        .single();
-      if (userError || !user) {
-        throw new HttpException(
-          `User not found: ${username}`,
-          HttpStatus.NOT_FOUND,
-        );
+      const user = await this.orianeUserRepository.findOneBy({ username });
+      if (!user) {
+        throw new NotFoundException(`User not found: ${username}`);
       }
-      const queueUrl = this.configService.get<string>('AWS_SQS_CONTENT_URL');
-      if (!queueUrl) {
-        throw new Error('Missing AWS_SQS_CONTENT_URL in environment');
-      }
-      const awsService = new AwsSqsService(this.configService, queueUrl);
-      await awsService.onModuleInit();
-      await awsService.sendMessage({ username }).catch((err) => {
-        this.logger.error(
-          `Failed to send message for ${username}: ${err.message}`,
-        );
-      });
+
+      await this.awsSqsService.sendMessage({ username });
+
+      this.logger.log(
+        `Content update SQS message triggered for user ${username}`,
+      );
       return {
         success: true,
         message: `Content update triggered for ${username}`,
       };
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(
-        `Error updating watched users content: ${error.message}`,
+        `Error running acquisition for user ${username}: ${error.message}`,
+        error.stack,
       );
-      return {
-        success: false,
-        message: `Failed to run update watched user content for ${username}`,
-      };
+      if (error instanceof HttpException) throw error;
+      throw new InternalServerErrorException(
+        `Failed to run acquisition for ${username}`,
+      );
     }
   }
 
-  /**
-   * Get the progress of the acquisition
-   * @description This function gets the progress of the acquisition by fetching the total number of watched users and the number of users fetched today.
-   * @returns {total: number, fetched: number, progress: number}
-   */
   async getAcquisitionProgress(): Promise<{
     total: number;
     fetched: number;
@@ -177,86 +209,91 @@ export class AcquisitionService {
   }> {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
-    const tomorrowStart = new Date(todayStart);
-    tomorrowStart.setDate(todayStart.getDate() + 1);
-    const { count: total, error: totalError } = await this.db
-      .getClient()
-      .from('oriane_users')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_watched', true)
-      .eq('is_deactivated', false)
-      .eq('state_error', false);
-    if (totalError) {
-      throw new HttpException(
-        'Error fetching total watched users',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    const { count: fetchedToday, error: todayError } = await this.db
-      .getClient()
-      .from('oriane_users')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_watched', true)
-      .eq('is_deactivated', false)
-      .eq('state_error', false)
-      .gte('last_fetched', todayStart.toISOString())
-      .lt('last_fetched', tomorrowStart.toISOString());
-    if (todayError) {
-      throw new HttpException(
-        'Error fetching today-fetched users',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    const progress = Math.round((fetchedToday / total) * 100 * 100) / 100;
-    return {
-      total,
-      fetched: fetchedToday,
-      progress,
+
+    const commonConditions: FindOptionsWhere<OrianeUser> = {
+      isWatched: true,
+      isDeactivated: false,
+      stateError: false,
     };
-  }
 
-  /**
-   * Get the last acquisition timestamp
-   * @description This function gets the last acquisition timestamp from the database.
-   * @returns {string}
-   */
-  async getLastAcquisitionTimestamp(): Promise<string> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('global_events')
-      .select('last_acquisition_at')
-      .eq('id', 0)
-      .single();
-    if (error) {
-      throw new HttpException(
-        'Failed to get last content collector timestamp',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    return data?.last_acquisition_at || null;
-  }
-
-  /**
-   * Update the watched content timestamp
-   * @description This function updates the watched content timestamp in the database.
-   * @returns {status: string, message: string, data?: any[]}
-   */
-  private async updateWatchedContentTimestamp(): Promise<void> {
-    const supabase = this.db.getClient();
-    const { error } = await supabase
-      .from('global_events')
-      .update({ last_acquisition_at: new Date().toISOString() })
-      .eq('id', 0)
-      .single();
-    if (error) {
+    try {
+      const total = await this.orianeUserRepository.count({
+        where: commonConditions,
+      });
+      const fetchedToday = await this.orianeUserRepository.count({
+        where: {
+          ...commonConditions,
+          lastFetched: MoreThanOrEqual(todayStart),
+        },
+      });
+      const progress =
+        total > 0 ? parseFloat(((fetchedToday / total) * 100).toFixed(2)) : 0;
+      return { total, fetched: fetchedToday, progress };
+    } catch (error: any) {
       this.logger.error(
-        `❌ Failed to update watched_users_updates timestamp: ${error.message}`,
+        `Error fetching acquisition progress: ${error.message}`,
+        error.stack,
       );
-      throw new HttpException(
-        'Failed to update last execution timestamp',
-        HttpStatus.INTERNAL_SERVER_ERROR,
+      throw new InternalServerErrorException(
+        'Failed to fetch acquisition progress.',
       );
     }
-    this.logger.log(`🕒 Successfully updated watched_users_updates timestamp`);
+  }
+
+  async getLastAcquisitionTimestamp(): Promise<string | null> {
+    try {
+      const globalEvent = await this.globalEventRepository.findOneBy({
+        id: this.GLOBAL_EVENT_ID,
+      });
+      if (!globalEvent?.lastAcquisitionAt) {
+        this.logger.warn(
+          'Last acquisition timestamp not found in global_events or is null.',
+        );
+        return null;
+      }
+      return globalEvent.lastAcquisitionAt.toISOString();
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to get last acquisition timestamp: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to get last acquisition timestamp.',
+      );
+    }
+  }
+
+  private async updateLastAcquisitionTimestamp(): Promise<void> {
+    try {
+      let globalEvent = await this.globalEventRepository.findOneBy({
+        id: this.GLOBAL_EVENT_ID,
+      });
+      const now = new Date();
+
+      if (!globalEvent) {
+        this.logger.log(
+          `Global event for last_acquisition_at (ID ${this.GLOBAL_EVENT_ID}) not found, creating new one.`,
+        );
+        globalEvent = this.globalEventRepository.create({
+          id: this.GLOBAL_EVENT_ID,
+          lastAcquisitionAt: now,
+        });
+      } else {
+        globalEvent.lastAcquisitionAt = now;
+      }
+
+      await this.globalEventRepository.save(globalEvent);
+      this.logger.log(
+        `Successfully updated last_acquisition_at timestamp to ${now.toISOString()}`,
+      );
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to update last_acquisition_at timestamp: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to update last global acquisition timestamp.',
+      );
+    }
   }
 }

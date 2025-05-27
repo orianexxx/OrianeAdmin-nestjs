@@ -1,15 +1,28 @@
 import {
   Injectable,
   NotFoundException,
-  HttpException,
-  HttpStatus,
+  InternalServerErrorException,
+  Logger,
 } from '@nestjs/common';
-import { SupabaseService } from '../../../database/supabase.service';
-import type { AiResult, AiResultPost, AiResults } from './ai-results.interface';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { AiResult } from '../../../entities/ai-results.entity';
+import { DatabaseService } from '../../../database/database.service';
+
+type AiResultPostPayload = Omit<
+  AiResult,
+  'id' | 'createdAt' | 'aiJob' | 'aiJobsRun'
+>;
 
 @Injectable()
 export class AiResultsService {
-  constructor(private readonly db: SupabaseService) {}
+  private readonly logger = new Logger(AiResultsService.name);
+
+  constructor(
+    @InjectRepository(AiResult)
+    private readonly aiResultRepository: Repository<AiResult>,
+    private readonly databaseService: DatabaseService,
+  ) {}
 
   async getAiResults(
     offset: number,
@@ -17,19 +30,32 @@ export class AiResultsService {
     order?: 'asc' | 'desc' | null,
     sortBy?: string | null,
     search?: string | null,
-  ): Promise<{ data: AiResults; total: number }> {
-    const { data, error } = await this.db.getClient().rpc('search_ai_results', {
-      p_offset: offset,
-      p_limit: limit,
-      p_search: search || '',
-      p_order: order || 'desc',
-      p_sort: sortBy || 'created_at',
-    });
-    if (error) {
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+  ): Promise<{ data: AiResult[]; total: number }> {
+    try {
+      const result = await this.databaseService.executeQuery(
+        'SELECT search_ai_results($1, $2, $3, $4, $5) as result',
+        [search || '', limit, offset, sortBy || 'createdAt', order || 'desc'],
+      );
+      if (result?.length > 0 && result[0].result) {
+        const parsedResult = result[0].result as {
+          total: number;
+          rows: AiResult[];
+        };
+        return {
+          data: parsedResult.rows || [],
+          total: parsedResult.total || 0,
+        };
+      }
+      return { data: [], total: 0 };
+    } catch (error) {
+      this.logger.error(
+        `Error calling search_ai_results RPC: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to retrieve AI results via RPC.',
+      );
     }
-    const parsed = data as { total: number; rows: AiResults };
-    return { data: parsed.rows || [], total: parsed.total || 0 };
   }
 
   async getAiMatches(
@@ -38,94 +64,120 @@ export class AiResultsService {
     order?: 'asc' | 'desc' | null,
     sortBy?: string | null,
     search?: string | null,
-  ): Promise<{ data: AiResults; total: number }> {
-    const { data, error } = await this.db.getClient().rpc('search_ai_matches', {
-      p_offset: offset,
-      p_limit: limit,
-      p_search: search || '',
-      p_order: order || 'desc',
-      p_sort: sortBy || 'created_at',
-    });
-    if (error) {
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+  ): Promise<{ data: AiResult[]; total: number }> {
+    try {
+      const result = await this.databaseService.executeQuery(
+        'SELECT search_ai_matches($1, $2, $3, $4, $5) as result',
+        [offset, limit, search || '', sortBy || 'created_at', order || 'desc'],
+      );
+      if (result?.length > 0 && result[0].result) {
+        const parsedResult = result[0].result as {
+          total: number;
+          rows: AiResult[];
+        };
+        return {
+          data: parsedResult.rows || [],
+          total: parsedResult.total || 0,
+        };
+      }
+      return { data: [], total: 0 };
+    } catch (error) {
+      this.logger.error(
+        `Error calling search_ai_matches RPC: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to retrieve AI matches via RPC.',
+      );
     }
-    const parsed = data as { total: number; rows: AiResults };
-    return { data: parsed.rows || [], total: parsed.total || 0 };
   }
 
-  async getAiMatchesByJobId(
+  async getAiMatchesCountByJobId(
     jobId: string,
     threshold: number,
   ): Promise<{ matches: number }> {
-    const { data, error } = await this.db
-      .getClient()
-      .rpc('count_high_similarity_for_job', {
-        job_id_param: jobId,
-        threshold_param: threshold,
-      });
-    if (error) {
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-    return { matches: data };
-  }
-
-  async getAiResult(id: string): Promise<AiResult | null> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_results')
-      .select('*')
-      .eq('id', id)
-      .single();
-    if (error) {
-      if (error.code === 'PGRST116') {
-        throw new NotFoundException(`Result with ID ${id} not found`);
+    try {
+      const result = await this.databaseService.executeQuery(
+        'SELECT count_high_similarity_for_job($1, $2) as match_count',
+        [jobId, threshold],
+      );
+      if (
+        result &&
+        result.length > 0 &&
+        typeof result[0].match_count === 'number'
+      ) {
+        return { matches: result[0].match_count };
       }
-      throw new Error(error.message);
+      this.logger.warn(
+        `RPC count_high_similarity_for_job for job ${jobId} returned unexpected data or no count.`,
+      );
+      return { matches: 0 };
+    } catch (error) {
+      this.logger.error(
+        `Error calling count_high_similarity_for_job RPC for job ${jobId}: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to retrieve AI matches count for job via RPC.',
+      );
     }
-    return data;
   }
 
-  async postAiResult(job: AiResultPost): Promise<AiResult | null> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_results')
-      .insert(job)
-      .select()
-      .single();
-    if (error) throw new Error(error.message);
-    return data;
+  async getAiResultById(id: string): Promise<AiResult> {
+    const result = await this.aiResultRepository.findOneBy({ id });
+    if (!result) {
+      throw new NotFoundException(`AI Result with ID ${id} not found.`);
+    }
+    return result;
   }
 
-  async putAiResult(job: AiResult): Promise<AiResult> {
-    const supabase = this.db.getClient();
-    const { data, error } = await supabase
-      .from('ai_results')
-      .update(job)
-      .eq('id', job.id)
-      .select()
-      .single();
-    if (error) throw new Error(error.message);
-    if (!data)
-      throw new NotFoundException(`Result with ID ${job.id} not found`);
-    return data;
+  async createAiResult(payload: AiResultPostPayload): Promise<AiResult> {
+    try {
+      const newResult = this.aiResultRepository.create(
+        payload as Partial<AiResult>,
+      );
+      return await this.aiResultRepository.save(newResult);
+    } catch (error) {
+      this.logger.error(
+        `Error creating AI Result: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException('Failed to create AI Result.');
+    }
+  }
+
+  async updateAiResult(
+    id: string,
+    payload: Partial<AiResultPostPayload>,
+  ): Promise<AiResult> {
+    const resultToUpdate = await this.aiResultRepository.preload({
+      id: id,
+      ...payload,
+    });
+
+    if (!resultToUpdate) {
+      throw new NotFoundException(
+        `AI Result with ID ${id} not found for update.`,
+      );
+    }
+
+    try {
+      return await this.aiResultRepository.save(resultToUpdate);
+    } catch (error) {
+      this.logger.error(
+        `Error updating AI Result ${id}: ${error.message}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException('Failed to update AI Result.');
+    }
   }
 
   async deleteAiResult(id: string): Promise<void> {
-    const supabase = this.db.getClient();
-    const { error } = await supabase.from('ai_results').delete().eq('id', id);
-    if (error) throw new Error(error.message);
-  }
-
-  async postAiMatchesMistake(
-    id: string,
-  ): Promise<{ message: string; success: boolean }> {
-    const supabase = this.db.getClient();
-    const { error } = await supabase
-      .from('mistaken_matches')
-      .insert({ ai_result_id: id });
-    if (error) {
-      return { message: error.message, success: false };
+    const result = await this.aiResultRepository.delete(id);
+    if (result.affected === 0) {
+      throw new NotFoundException(
+        `AI Result with ID ${id} not found for deletion.`,
+      );
     }
-    return { message: 'Match marked as mistake', success: true };
   }
 }

@@ -1,12 +1,20 @@
 import { Module } from '@nestjs/common';
 import { ContentController } from './content.controller';
 import { ContentService } from './content.service';
-import { DatabaseModule } from '../../database/database.module';
-import { TasksModule } from '../../tasks/tasks.module';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { InstaContent } from 'src/entities/content.entity';
+import { OrianeUser } from 'src/entities/oriane-user.entity';
+import { AwsModule } from 'src/aws/aws.module';
+import { HikerApiClientModule } from '../hiker-api-client/hiker-api-client.module';
 
 @Module({
-  imports: [DatabaseModule, TasksModule],
+  imports: [
+    TypeOrmModule.forFeature([InstaContent, OrianeUser]),
+    AwsModule,
+    HikerApiClientModule,
+  ],
   controllers: [ContentController],
   providers: [ContentService],
+  exports: [ContentService],
 })
 export class ContentModule {}
