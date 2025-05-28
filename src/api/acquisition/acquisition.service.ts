@@ -31,7 +31,7 @@ export class AcquisitionService {
     @Inject(SQS_CONTENT_SERVICE) private readonly awsSqsService: AwsSqsService,
   ) {}
 
-  async runAcquisition(debug = false): Promise<{
+  async runAcquisition(debug = true): Promise<{
     total: number;
     dispatched: number;
     errors: number;
@@ -54,7 +54,6 @@ export class AcquisitionService {
         .andWhere('user.isDeactivated = :isDeactivated', {
           isDeactivated: false,
         })
-        .andWhere('user.stateError = :stateError', { stateError: false })
         .andWhere(
           new Brackets((subQb) => {
             subQb
@@ -62,6 +61,7 @@ export class AcquisitionService {
               .orWhere('user.lastFetched < :today', { today });
           }),
         );
+      //  .andWhere('user.stateError = :stateError', { stateError: false })
     };
 
     let totalUsers = 0;
@@ -158,8 +158,7 @@ export class AcquisitionService {
 
     await this.updateLastAcquisitionTimestamp();
 
-    const success =
-      totalUsers > 0 && dispatchedUsernames > 0 && errorCount === 0;
+    const success = totalUsers > 0 && dispatchedUsernames > 0;
     return {
       total: totalUsers,
       dispatched: dispatchedUsernames,

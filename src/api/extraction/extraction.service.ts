@@ -4,67 +4,38 @@ import {
   Logger,
   InternalServerErrorException,
   NotFoundException,
-  Inject,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, FindOptionsWhere } from 'typeorm';
-import { AwsSqsService } from '../../aws/aws.sqs.service';
 import { InstaContent } from '../../entities/content.entity';
 import { GlobalEvent } from '../../entities/global-events.entity';
 import { DatabaseService } from '../../database/database.service';
-import { SQS_EMBEDDINGS_SERVICE, SQS_FRAMES_SERVICE } from 'src/aws/aws.module';
 
-const BATCH_SIZE_EMBED_ALL = 1000;
-const BATCH_SIZE_FRAMES_EXTRACTION = 1000;
+const BATCH_SIZE_VIDEO_EXTRACTION = 1000;
 
 @Injectable()
 export class ExtractionService {
   private readonly logger = new Logger(ExtractionService.name);
   private readonly GLOBAL_EVENT_ID = 0;
-  private readonly imageModelId: string;
-  private readonly textModelId: string;
-  private readonly embDim: number;
-  private readonly region: string;
-  private readonly embeddingsQueueUrl: string;
-  private readonly framesQueueUrl: string;
 
   constructor(
     @InjectRepository(InstaContent)
     private readonly instaContentRepository: Repository<InstaContent>,
     @InjectRepository(GlobalEvent)
     private readonly globalEventRepository: Repository<GlobalEvent>,
-    @Inject(SQS_EMBEDDINGS_SERVICE)
-    private readonly embeddingsSqsService: AwsSqsService,
-    @Inject(SQS_FRAMES_SERVICE)
-    private readonly framesSqsService: AwsSqsService,
     private readonly configService: ConfigService,
     private readonly databaseService: DatabaseService,
   ) {
-    this.region = this.configService.get<string>('AWS_REGION') || 'us-east-1';
-    this.imageModelId =
-      this.configService.get<string>('IMAGE_MODEL_ID') ||
-      'amazon.titan-embed-image-v1';
-    this.textModelId =
-      this.configService.get<string>('TEXT_MODEL_ID') ||
-      'amazon.titan-embed-text-v2:0';
-    this.embDim = Number(this.configService.get<string>('EMB_DIM') || '1024');
+    // this.region = this.configService.get<string>('AWS_REGION') || 'us-east-1';
+    // this.imageModelId =
+    //   this.configService.get<string>('IMAGE_MODEL_ID') ||
+    //   'amazon.titan-embed-image-v1';
+    // this.textModelId =
+    //   this.configService.get<string>('TEXT_MODEL_ID') ||
+    //   'amazon.titan-embed-text-v2:0';
+    // this.embDim = Number(this.configService.get<string>('EMB_DIM') || '1024');
 
-    this.embeddingsQueueUrl = this.configService.get<string>(
-      'AWS_SQS_EMBEDDINGS_URL',
-    );
-    this.framesQueueUrl = this.configService.get<string>('AWS_SQS_FRAMES_URL');
-
-    if (!this.embeddingsQueueUrl) {
-      this.logger.error(
-        'Missing AWS_SQS_EMBEDDINGS_URL in environment. Embeddings SQS calls will fail.',
-      );
-    }
-    if (!this.framesQueueUrl) {
-      this.logger.error(
-        'Missing AWS_SQS_FRAMES_URL in environment. Frames SQS calls will fail.',
-      );
-    }
     this.logger.log('ExtractionService instantiated.');
   }
 
@@ -128,163 +99,9 @@ export class ExtractionService {
     }
   }
 
-  async embedByCode(
-    code: string,
-    platform = 'instagram',
-  ): Promise<{ status: string; message: string }> {
-    try {
-      if (!this.embeddingsQueueUrl) {
-        throw new InternalServerErrorException(
-          'Embeddings SQS queue URL is not configured for this service.',
-        );
-      }
+  /* ───────── Extraction Methods ────────────────────────────────────────── */
 
-      if (!(await this.codeExists(code))) {
-        throw new NotFoundException(`Content with code ${code} not found.`);
-      }
-      if (await this.alreadyEmbedded(code)) {
-        return {
-          status: 'skipped',
-          message: `Content with code ${code} has already been embedded.`,
-        };
-      }
-      await this.embeddingsSqsService.sendMessage({ platform, code });
-
-      return {
-        status: 'success',
-        message: `Embedding process initiated for content code: ${code}`,
-      };
-    } catch (err: any) {
-      this.logger.error(
-        `embedByCode(${code}) failed: ${err.message}`,
-        err.stack,
-      );
-      if (err instanceof HttpException) throw err;
-      throw new InternalServerErrorException(
-        'An error occurred while trying to start the embedding process.',
-      );
-    }
-  }
-
-  async embedAll(): Promise<{
-    totalEligible: number;
-    dispatched: number;
-    message: string;
-  }> {
-    if (!this.embeddingsQueueUrl) {
-      throw new InternalServerErrorException(
-        'Embeddings SQS queue URL is not configured for this service.',
-      );
-    }
-
-    const commonConditions: FindOptionsWhere<InstaContent> = {
-      isDownloaded: true,
-      isExtracted: true,
-      isEmbedded: false,
-    };
-
-    let totalEligible = 0;
-    try {
-      totalEligible = await this.instaContentRepository.count({
-        where: commonConditions,
-      });
-    } catch (countError: any) {
-      this.logger.error(
-        `embedAll: Failed to count unembedded content: ${countError.message}`,
-        countError.stack,
-      );
-      throw new InternalServerErrorException(
-        'Failed to count content for embedding.',
-      );
-    }
-
-    if (totalEligible === 0) {
-      return {
-        totalEligible: 0,
-        dispatched: 0,
-        message: 'No new content to embed.',
-      };
-    }
-
-    this.logger.log(
-      `embedAll: Found ${totalEligible} items eligible for embedding.`,
-    );
-    let dispatchedCount = 0;
-    let itemsProcessedInLoop = 0;
-
-    for (let offset = 0; ; offset += BATCH_SIZE_EMBED_ALL) {
-      let batchData: InstaContent[];
-      try {
-        batchData = await this.instaContentRepository.find({
-          where: commonConditions,
-          select: ['code'],
-          order: { createdAt: 'ASC' },
-          skip: offset,
-          take: BATCH_SIZE_EMBED_ALL,
-        });
-      } catch (error: any) {
-        this.logger.error(
-          `embedAll: Database query failed at offset ${offset}: ${error.message}`,
-          error.stack,
-        );
-        throw new InternalServerErrorException(
-          'Database query failed during batch processing for embedAll.',
-        );
-      }
-
-      if (batchData.length === 0) {
-        this.logger.log(
-          `embedAll: No more items found at offset ${offset}. Loop finished.`,
-        );
-        break;
-      }
-      itemsProcessedInLoop += batchData.length;
-      const dispatchPromises = batchData.map(async (row) => {
-        try {
-          await this.embeddingsSqsService.sendMessage({
-            platform: 'instagram',
-            code: row.code,
-          });
-          return true;
-        } catch (err: any) {
-          this.logger.error(
-            `embedAll: Failed SQS send for ${row.code}: ${err.message}`,
-            err.stack,
-          );
-          return false;
-        }
-      });
-
-      const results = await Promise.all(dispatchPromises);
-      dispatchedCount += results.filter((success) => success).length;
-
-      if (
-        offset + BATCH_SIZE_EMBED_ALL >= totalEligible &&
-        batchData.length < BATCH_SIZE_EMBED_ALL
-      ) {
-        this.logger.log(
-          `embedAll: Processed up to estimated total or last batch was small. Items fetched in loop: ${itemsProcessedInLoop}`,
-        );
-        break;
-      }
-      if (itemsProcessedInLoop >= totalEligible && totalEligible > 0) {
-        this.logger.log(
-          `embedAll: Processed items count reached or exceeded initial totalEligible. Items fetched in loop: ${itemsProcessedInLoop}`,
-        );
-        break;
-      }
-    }
-
-    return {
-      totalEligible: totalEligible,
-      dispatched: dispatchedCount,
-      message: `Embedding SQS messages queued for ${dispatchedCount} out of ${itemsProcessedInLoop} fetched videos (initial eligible count: ${totalEligible}).`,
-    };
-  }
-
-  /* ───────── Frames Methods ────────────────────────────────────────── */
-
-  async verifyExtractionByCode(code: string): Promise<boolean> {
+  async verifyFramesExtractionByCode(code: string): Promise<boolean> {
     try {
       const content = await this.instaContentRepository.findOne({
         where: { code },
@@ -306,144 +123,6 @@ export class ExtractionService {
         `Error verifying extraction status for ${code}.`,
       );
     }
-  }
-
-  async extractFramesByCode(
-    code: string,
-    platform = 'instagram',
-  ): Promise<{ status: string; message: string }> {
-    try {
-      if (!(await this.codeExists(code))) {
-        throw new NotFoundException(
-          `Content with code ${code} does not exist in the database.`,
-        );
-      }
-      await this.framesSqsService.sendMessage({ shortcode: code, platform });
-      return {
-        status: 'success',
-        message: `Frame extraction process initiated for code: ${code}`,
-      };
-    } catch (error: any) {
-      this.logger.error(
-        `Error initiating frame extraction for code ${code}: ${error.message}`,
-        error.stack,
-      );
-      if (error instanceof HttpException) throw error;
-      throw new InternalServerErrorException(
-        'Error initiating frame extraction by code.',
-      );
-    }
-  }
-
-  async extractAllFrames(): Promise<{
-    message: string;
-    totalEligible: number;
-    dispatched: number;
-  }> {
-    const commonConditions: FindOptionsWhere<InstaContent> = {
-      isDownloaded: true,
-      isExtracted: false,
-    };
-
-    let totalEligible = 0;
-    try {
-      totalEligible = await this.instaContentRepository.count({
-        where: commonConditions,
-      });
-    } catch (countError: any) {
-      this.logger.error(
-        `extractAllFrames: Failed to count eligible content: ${countError.message}`,
-        countError.stack,
-      );
-      throw new InternalServerErrorException(
-        'Failed to count content for frame extraction.',
-      );
-    }
-
-    if (totalEligible === 0) {
-      return {
-        message: 'No new content to extract frames from.',
-        totalEligible: 0,
-        dispatched: 0,
-      };
-    }
-
-    this.logger.log(
-      `extractAllFrames: Found ${totalEligible} items eligible for frame extraction.`,
-    );
-    let successfullyDispatchedCount = 0;
-    let itemsFetchedForDispatch = 0;
-
-    for (let offset = 0; ; offset += BATCH_SIZE_FRAMES_EXTRACTION) {
-      let batchData: InstaContent[];
-      try {
-        batchData = await this.instaContentRepository.find({
-          where: commonConditions,
-          select: ['code'],
-          order: { createdAt: 'ASC' },
-          skip: offset,
-          take: BATCH_SIZE_FRAMES_EXTRACTION,
-        });
-      } catch (error: any) {
-        this.logger.error(
-          `extractAllFrames: Database query for batch failed at offset ${offset}: ${error.message}`,
-          error.stack,
-        );
-        throw new InternalServerErrorException(
-          'Database query failed during batch processing for extractAllFrames.',
-        );
-      }
-
-      if (batchData.length === 0) {
-        this.logger.log(
-          `extractAllFrames: No more items found at offset ${offset}. Loop finished.`,
-        );
-        break;
-      }
-      itemsFetchedForDispatch += batchData.length;
-
-      const dispatchPromises = batchData.map(async (row) => {
-        try {
-          await this.framesSqsService.sendMessage({
-            shortcode: row.code,
-            platform: 'instagram',
-          });
-          return true;
-        } catch (err: any) {
-          this.logger.error(
-            `extractAllFrames: Failed SQS send for ${row.code}: ${err.message}`,
-            err.stack,
-          );
-          return false;
-        }
-      });
-
-      const results = await Promise.all(dispatchPromises);
-      successfullyDispatchedCount += results.filter(
-        (success) => success,
-      ).length;
-
-      if (itemsFetchedForDispatch >= totalEligible) {
-        this.logger.log(
-          `extractAllFrames: Processed items count reached or exceeded initial totalEligible. Items fetched: ${itemsFetchedForDispatch}`,
-        );
-        break;
-      }
-    }
-
-    try {
-      await this.updateLastExtractionTimestamp();
-    } catch (tsError: any) {
-      this.logger.error(
-        `extractAllFrames: Failed to update last_extraction_at timestamp, but dispatching might have proceeded: ${tsError.message}`,
-      );
-    }
-
-    return {
-      message: `Frame extraction SQS messages queued for ${successfullyDispatchedCount} out of ${itemsFetchedForDispatch} fetched content items (initial eligible: ${totalEligible}).`,
-      totalEligible: totalEligible,
-      dispatched: successfullyDispatchedCount,
-    };
   }
 
   async getExtractionProgress(): Promise<{
@@ -561,5 +240,147 @@ export class ExtractionService {
         'Failed to update last extraction timestamp.',
       );
     }
+  }
+
+  // TODO: Change SQS messages for AWS Batch calls
+
+  async extractVideoByCode(
+    code: string,
+    // platform = 'instagram',
+  ): Promise<{ status: string; message: string }> {
+    try {
+      if (!(await this.codeExists(code))) {
+        throw new NotFoundException(
+          `Content with code ${code} does not exist in the database.`,
+        );
+      }
+      // await this.framesSqsService.sendMessage({ shortcode: code, platform });
+      return {
+        status: 'success',
+        message: `Frame extraction process initiated for code: ${code}`,
+      };
+    } catch (error: any) {
+      this.logger.error(
+        `Error initiating frame extraction for code ${code}: ${error.message}`,
+        error.stack,
+      );
+      if (error instanceof HttpException) throw error;
+      throw new InternalServerErrorException(
+        'Error initiating frame extraction by code.',
+      );
+    }
+  }
+
+  // TODO: Change SQS messages for AWS Batch calls
+
+  async extractAllVideos(): Promise<{
+    message: string;
+    totalEligible: number;
+    dispatched: number;
+  }> {
+    const commonConditions: FindOptionsWhere<InstaContent> = {
+      isDownloaded: true,
+      isExtracted: false,
+    };
+
+    let totalEligible = 0;
+    try {
+      totalEligible = await this.instaContentRepository.count({
+        where: commonConditions,
+      });
+    } catch (countError: any) {
+      this.logger.error(
+        `extractAllFrames: Failed to count eligible content: ${countError.message}`,
+        countError.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to count content for frame extraction.',
+      );
+    }
+
+    if (totalEligible === 0) {
+      return {
+        message: 'No new content to extract frames from.',
+        totalEligible: 0,
+        dispatched: 0,
+      };
+    }
+
+    this.logger.log(
+      `extractAllFrames: Found ${totalEligible} items eligible for frame extraction.`,
+    );
+    let successfullyDispatchedCount = 0;
+    let itemsFetchedForDispatch = 0;
+
+    for (let offset = 0; ; offset += BATCH_SIZE_VIDEO_EXTRACTION) {
+      let batchData: InstaContent[];
+      try {
+        batchData = await this.instaContentRepository.find({
+          where: commonConditions,
+          select: ['code'],
+          order: { createdAt: 'ASC' },
+          skip: offset,
+          take: BATCH_SIZE_VIDEO_EXTRACTION,
+        });
+      } catch (error: any) {
+        this.logger.error(
+          `extractAllFrames: Database query for batch failed at offset ${offset}: ${error.message}`,
+          error.stack,
+        );
+        throw new InternalServerErrorException(
+          'Database query failed during batch processing for extractAllFrames.',
+        );
+      }
+
+      if (batchData.length === 0) {
+        this.logger.log(
+          `extractAllFrames: No more items found at offset ${offset}. Loop finished.`,
+        );
+        break;
+      }
+      itemsFetchedForDispatch += batchData.length;
+
+      const dispatchPromises = batchData.map(async (row) => {
+        try {
+          // await this.framesSqsService.sendMessage({
+          //   shortcode: row.code,
+          //   platform: 'instagram',
+          // });
+          return true;
+        } catch (err: any) {
+          this.logger.error(
+            `extractAllFrames: Failed SQS send for ${row.code}: ${err.message}`,
+            err.stack,
+          );
+          return false;
+        }
+      });
+
+      const results = await Promise.all(dispatchPromises);
+      successfullyDispatchedCount += results.filter(
+        (success) => success,
+      ).length;
+
+      if (itemsFetchedForDispatch >= totalEligible) {
+        this.logger.log(
+          `extractAllFrames: Processed items count reached or exceeded initial totalEligible. Items fetched: ${itemsFetchedForDispatch}`,
+        );
+        break;
+      }
+    }
+
+    try {
+      await this.updateLastExtractionTimestamp();
+    } catch (tsError: any) {
+      this.logger.error(
+        `extractAllFrames: Failed to update last_extraction_at timestamp, but dispatching might have proceeded: ${tsError.message}`,
+      );
+    }
+
+    return {
+      message: `Frame extraction SQS messages queued for ${successfullyDispatchedCount} out of ${itemsFetchedForDispatch} fetched content items (initial eligible: ${totalEligible}).`,
+      totalEligible: totalEligible,
+      dispatched: successfullyDispatchedCount,
+    };
   }
 }

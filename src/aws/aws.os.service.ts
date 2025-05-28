@@ -17,9 +17,9 @@ export class AwsOsService implements OnModuleInit {
   constructor(private readonly config: ConfigService) {}
 
   async onModuleInit() {
-    const endpoint = this.config.get<string>('AWS_OS_ENDPOINT')!;
+    const endpoint = this.config.get<string>('AWS_OPENSEARCH_URL')!;
     const region = this.config.get<string>('AWS_REGION') || 'us-east-1';
-    if (!endpoint) throw new Error('Missing AWS_OS_ENDPOINT');
+    if (!endpoint) throw new Error('Missing AWS_OPENSEARCH_URL');
 
     // log who we are
     const sts = new AWS.STS();

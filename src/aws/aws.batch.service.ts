@@ -9,7 +9,7 @@ import { Injectable } from '@nestjs/common';
 export class BatchService {
   private client = new BatchClient({ region: 'us-east-1' });
 
-  async submitCropJob(videoCode: string): Promise<string> {
+  async submitSingleExtractionJob(videoCode: string): Promise<string> {
     const cmd = new SubmitJobCommand({
       jobName: `crop-${videoCode}`,
       jobQueue: 'gpu-job-queue',

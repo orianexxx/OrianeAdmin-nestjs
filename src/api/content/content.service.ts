@@ -278,7 +278,7 @@ export class ContentService {
     }
 
     const rawUrl: string = content.imageUrl;
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const bucket = this.configService.get<string>('AWS_S3_VIDEOS_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
 
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
@@ -330,7 +330,7 @@ export class ContentService {
     }
 
     const rawUrl: string = content.imageUrl;
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const bucket = this.configService.get<string>('AWS_S3_VIDEOS_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
 
@@ -363,7 +363,7 @@ export class ContentService {
     }
 
     const rawUrl: string = content.imageUrl;
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const bucket = this.configService.get<string>('AWS_S3_VIDEOS_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
 
@@ -396,7 +396,7 @@ export class ContentService {
     }
 
     const rawUrl: string = content.videoUrl;
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const bucket = this.configService.get<string>('AWS_S3_VIDEOS_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
 
@@ -429,7 +429,7 @@ export class ContentService {
     }
 
     const rawUrl: string = content.videoUrl;
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const bucket = this.configService.get<string>('AWS_S3_VIDEOS_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
 
@@ -464,7 +464,7 @@ export class ContentService {
     }
 
     const rawUrl: string = content.videoUrl;
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const bucket = this.configService.get<string>('AWS_S3_VIDEOS_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
 
@@ -495,7 +495,7 @@ export class ContentService {
     }
 
     const rawUrl: string = content.videoUrl;
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const bucket = this.configService.get<string>('AWS_S3_VIDEOS_BUCKET');
     const region = this.configService.get<string>('AWS_REGION');
     const expectedPrefix = `https://${bucket}.s3.${region}.amazonaws.com/`;
 
