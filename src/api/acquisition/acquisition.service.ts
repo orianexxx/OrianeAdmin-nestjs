@@ -61,6 +61,7 @@ export class AcquisitionService {
               .orWhere('user.lastFetched < :today', { today });
           }),
         );
+      //  .andWhere('user.stateError = :stateError', { stateError: false })
     };
 
     let totalUsers = 0;

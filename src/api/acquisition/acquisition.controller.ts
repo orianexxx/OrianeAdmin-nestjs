@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Logger } from '@nestjs/common';
+import { Controller, Get, Post, Param, Logger } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
@@ -16,11 +16,7 @@ export class AcquisitionController {
 
   constructor(private readonly acquisitionService: AcquisitionService) {}
 
-  // TODO: It's generally better for operations that trigger a process and modify state
-  // to be POST rather than GET, even if they don't take a body.
-  // However, I will keep GET to match your original structure for now.
-  // Consider changing to @Post() if appropriate for your API design.
-  @Get('run-acquisition')
+  @Post('run-acquisition')
   @ApiOperation({ summary: 'Trigger the main user acquisition process' })
   @ApiResponse({
     status: 200,
@@ -35,8 +31,7 @@ export class AcquisitionController {
     return this.acquisitionService.runAcquisition();
   }
 
-  // TODO: Similarly, this could be a POST request.
-  @Get('run-acquisition/:username')
+  @Post('run-acquisition/:username')
   @ApiOperation({
     summary: 'Trigger acquisition process for a specific username',
   })

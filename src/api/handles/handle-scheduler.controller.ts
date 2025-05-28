@@ -29,7 +29,7 @@ export class HandleSchedulerController {
     private readonly handleSchedulerService: HandleSchedulerService,
   ) {}
 
-  @Post('run-user-processing')
+  @Post('run-user')
   @ApiOperation({ summary: 'Process a single user by their username.' })
   @ApiBody({ type: RunUserScrapingDto })
   @ApiResponse({
