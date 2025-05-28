@@ -54,7 +54,6 @@ export class AcquisitionService {
         .andWhere('user.isDeactivated = :isDeactivated', {
           isDeactivated: false,
         })
-        .andWhere('user.stateError = :stateError', { stateError: false })
         .andWhere(
           new Brackets((subQb) => {
             subQb
