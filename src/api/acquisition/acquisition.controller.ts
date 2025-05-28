@@ -32,7 +32,7 @@ export class AcquisitionController {
   })
   async runAcquisition() {
     this.logger.log('Received request to run main acquisition process.');
-    return await this.acquisitionService.runAcquisition();
+    return this.acquisitionService.runAcquisition();
   }
 
   // TODO: Similarly, this could be a POST request.
