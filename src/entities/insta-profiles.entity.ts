@@ -1,6 +1,5 @@
 import {
   Entity,
-  PrimaryColumn,
   Column,
   ManyToOne,
   JoinColumn,
@@ -8,13 +7,14 @@ import {
   Index,
   CreateDateColumn,
   UpdateDateColumn,
+  PrimaryGeneratedColumn,
 } from 'typeorm';
 import { InstaContent } from './content.entity';
 import { OrianeUser } from './oriane-user.entity';
 
 @Entity('insta_profiles')
 export class InstaProfile {
-  @PrimaryColumn('uuid')
+  @PrimaryGeneratedColumn('uuid')
   id: string;
 
   @Index('insta_profiles_username_key', { unique: true })

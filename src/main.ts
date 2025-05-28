@@ -6,8 +6,6 @@ import { proxyInstagram } from './proxy';
 import * as dotenv from 'dotenv';
 import * as crypto from 'crypto';
 import * as express from 'express';
-import { ConfigService } from '@nestjs/config';
-import { TimeoutInterceptor } from './interceptors/timeout.interceptor';
 import { HttpExceptionFilter } from './filters/http-exception.filter';
 import { RolesGuard } from './guards/roles.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -23,9 +21,8 @@ export const AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID || '';
 export const AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY || '';
 export const AWS_SQS_QUEUE_URL = process.env.AWS_SQS_QUEUE_URL || '';
 export const BASE_PATH = process.env.BASE_PATH || '/';
-const CORS_FRONT = process.env.CORS_FRONT || 'http://localhost:5173';
+const CORS_FRONT = process.env.CORS_FRONT || 'http://localhost:3000';
 const CORS_MC = process.env.CORS_MC || 'https://manychat.com';
-const CORS_BACK = process.env.CORS_BACK || 'http://localhost:3000';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -36,7 +33,6 @@ async function bootstrap() {
   const allowedOrigins = [
     CORS_FRONT.replace(/\/$/, ''),
     CORS_MC.replace(/\/$/, ''),
-    CORS_BACK.replace(/\/$/, ''),
   ];
 
   app.enableCors({
@@ -53,6 +49,8 @@ async function bootstrap() {
     },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
+    allowedHeaders:
+      'Content-Type, Authorization, X-Requested-With, Accept, Origin',
   });
 
   app.useGlobalPipes(
@@ -69,8 +67,8 @@ async function bootstrap() {
   const reflector = app.get(Reflector);
   app.useGlobalGuards(new JwtAuthGuard(reflector), new RolesGuard(reflector));
 
-  const configService = app.get(ConfigService);
-  app.useGlobalInterceptors(new TimeoutInterceptor(configService));
+  // const configService = app.get(ConfigService);
+  // app.useGlobalInterceptors(new TimeoutInterceptor(configService));
 
   app.useGlobalFilters(new HttpExceptionFilter());
 
