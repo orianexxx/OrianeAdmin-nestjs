@@ -1,6 +1,8 @@
 import { Module, Global } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { join } from 'path';
+import * as fs from 'fs';
 import { DatabaseService } from './database.service';
 import { OrianeUser } from 'src/entities/oriane-user.entity';
 import { InstaProfile } from 'src/entities/insta-profiles.entity';
@@ -40,6 +42,19 @@ import { AiResult } from 'src/entities/ai-results.entity';
           AiResult,
         ],
         synchronize: false,
+        ssl:
+          configService.get<string>('NODE_ENV') === 'production'
+            ? {
+                rejectUnauthorized: true,
+                ca: fs
+                  .readFileSync(
+                    join(__dirname, '../../certs/aws-rds-global.pem'),
+                  )
+                  .toString(),
+              }
+            : {
+                rejectUnauthorized: false,
+              },
       }),
     }),
   ],
