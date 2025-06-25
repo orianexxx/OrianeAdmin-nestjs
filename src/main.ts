@@ -37,15 +37,10 @@ async function bootstrap() {
 
   app.enableCors({
     origin: (origin, callback) => {
-      if (!origin) {
+      if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-      if (allowedOrigins.includes(origin.replace(/\/$/, ''))) {
-        callback(null, true);
-      } else {
-        logger.warn(`CORS policy blocked origin: ${origin}`);
-        callback(new Error(`CORS policy does not allow origin: ${origin}`));
-      }
+      callback(new Error(`CORS policy does not allow origin: ${origin}`));
     },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,

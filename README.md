@@ -28,11 +28,29 @@
 
 ## Project setup
 
+Use docker compose to run the project.
+
+1. Build the project
+
+```bash
+docker compose build --no-cache nest-app
+```
+
+2. Run the project
+
+```bash
+$ docker compose up -d
+```
+
+### Run the project
+
 ```bash
 $ npm install
 ```
 
-## Compile and run the project
+## Use Bun instead for dev:
+
+### Compile and run the project
 
 ```bash
 # development
