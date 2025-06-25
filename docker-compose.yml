@@ -6,7 +6,8 @@ services:
     ports:
       - '51000:51000'
     environment:
-      CLIP_URL: http://clip-service:51000
+      # Hide GPUs so CLIP-as-Service runs on CPU only to avoid CUDA OOM
+      CUDA_VISIBLE_DEVICES: ''
 
   nest-app:
     build: .

@@ -28,7 +28,7 @@
 
 ## Project setup
 
-Use docker compose to run the project.
+Use docker compose to run the project to run jina clip python service.
 
 1. Build the project
 
@@ -36,44 +36,50 @@ Use docker compose to run the project.
 docker compose build --no-cache nest-app
 ```
 
-2. Run the project
+2. Run the backend:
+
+```bash
+$ docker compose up
+```
+
+- Or run in background:
 
 ```bash
 $ docker compose up -d
 ```
 
-### Run the project
+3. Navigate to http://localhost:3000/api/docs to see the swagger UI.
+
+## Use Bun instead for hot-reload dev:
 
 ```bash
-$ npm install
+$ bun install
 ```
-
-## Use Bun instead for dev:
 
 ### Compile and run the project
 
 ```bash
 # development
-$ npm run start
+$ bun run start
 
 # watch mode
-$ npm run start:dev
+$ bun run start:dev
 
 # production mode
-$ npm run start:prod
+$ bun run start:prod
 ```
 
 ## Run tests
 
 ```bash
 # unit tests
-$ npm run test
+$ bun run test
 
 # e2e tests
-$ npm run test:e2e
+$ bun run test:e2e
 
 # test coverage
-$ npm run test:cov
+$ bun run test:cov
 ```
 
 ## Deployment
@@ -83,7 +89,7 @@ When you're ready to deploy your NestJS application to production, there are som
 If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
 
 ```bash
-$ npm install -g mau
+$ bun install -g mau
 $ mau deploy
 ```
 
