@@ -5,17 +5,20 @@ services:
     restart: unless-stopped
     ports:
       - '51000:51000'
+    environment:
+      CLIP_URL: http://clip-service:51000
 
   nest-app:
     build: .
     container_name: oriane-admin-api-v1-dev
+    env_file:
+      - .env
     depends_on:
       - clip-service
     restart: unless-stopped
     ports:
       - '3000:3000'
+    volumes:
+      - ./certs/aws-rds-global.pem:/usr/src/app/certs/aws-rds-global.pem:ro
     environment:
-      CIP_URL: http://clip-service:51000
-      # Qdrant endpoint
-      QDRANT_URL: http://qdrant.admin.oriane.xyz:6333
-      NODE_ENV: production
+      CLIP_URL: http://clip-service:51000

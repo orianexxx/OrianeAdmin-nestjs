@@ -29,3 +29,19 @@ export class SearchByVideoDto {
   @Min(1)
   topK?: number = 10;
 }
+
+export class AddImageDto {
+  @IsString()
+  imageId: string;
+
+  @IsString()
+  imageUrl: string;
+}
+
+export class AddVideoDto {
+  @IsString()
+  videoId: string;
+
+  @IsString()
+  videoUrl: string;
+}
