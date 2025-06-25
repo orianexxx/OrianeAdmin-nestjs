@@ -1,12 +1,11 @@
+// src/qdrant/qdrant.module.ts
 import { Module } from '@nestjs/common';
-import { AwsModule } from '../../aws/aws.module';
-import { OpenSearchController } from './qdrant.controller';
-import { OpenSearchService } from './qdrant.service';
+import { QdrantService } from './qdrant.service';
+import { QdrantController } from './qdrant.controller';
 
 @Module({
-  imports: [AwsModule],
-  controllers: [OpenSearchController],
-  providers: [OpenSearchService],
-  exports: [OpenSearchService],
+  controllers: [QdrantController],
+  providers: [QdrantService],
+  exports: [QdrantService],
 })
-export class OpenSearchModule {}
+export class QdrantModule {}
