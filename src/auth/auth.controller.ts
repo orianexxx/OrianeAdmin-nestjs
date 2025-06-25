@@ -19,7 +19,8 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ConfirmForgotPasswordDto } from './dto/confirm-forgot-password.dto';
 // import { RegisterDto } from './dto/register.dto';
 // import { ConfirmRegistrationDto } from './dto/confirm-registration.dto';
-import { Public } from 'src/decorators/public.decorator';
+import { Public } from '../decorators/public.decorator';
+
 @ApiTags('Authentication')
 @Controller('auth')
 export class AuthController {

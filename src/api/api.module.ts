@@ -8,8 +8,9 @@ import { ContentModule } from './content/content.module';
 import { ExtractionModule } from './extraction/extraction.module';
 import { HandlesModule } from './handles/handles.module';
 import { HikerApiClientModule } from './hiker-api-client/hiker-api-client.module';
-import { OpenSearchModule } from './opensearch/opensearch.module';
 import { InstagramProfileModule } from './users/instagram/insta-profiles.module';
+import { OpenSearchModule } from './opensearch/opensearch.module';
+import { QdrantModule } from './qdrant/qdrant.module';
 
 @Module({
   imports: [
@@ -22,8 +23,9 @@ import { InstagramProfileModule } from './users/instagram/insta-profiles.module'
     ExtractionModule,
     HandlesModule,
     HikerApiClientModule,
-    OpenSearchModule,
     InstagramProfileModule,
+    OpenSearchModule,
+    QdrantModule,
   ],
   controllers: [],
   providers: [],

@@ -1,4 +1,3 @@
-// src/qdrant/qdrant.dto.ts
 import { IsString, IsOptional, IsInt, Min } from 'class-validator';
 
 export class SearchByTextDto {

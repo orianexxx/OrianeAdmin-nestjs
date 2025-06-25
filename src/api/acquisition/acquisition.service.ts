@@ -13,10 +13,10 @@ import {
   MoreThanOrEqual,
   FindOptionsWhere,
 } from 'typeorm';
-import { SQS_CONTENT_SERVICE } from 'src/aws/aws.module';
 import { OrianeUser } from '../../entities/oriane-user.entity';
 import { GlobalEvent } from '../../entities/global-events.entity';
-import { AwsSqsService } from 'src/aws/aws.sqs.service';
+import { AwsSqsService } from '../../aws/aws.sqs.service';
+import { SQS_CONTENT_SERVICE } from '../../aws/aws.module';
 
 @Injectable()
 export class AcquisitionService {

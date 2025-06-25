@@ -1,4 +1,3 @@
-// src/qdrant/qdrant.controller.ts
 import { Controller, Post, Get, Param, Body, Query } from '@nestjs/common';
 import { QdrantService } from './qdrant.service';
 import {

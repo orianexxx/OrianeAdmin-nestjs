@@ -1,4 +1,3 @@
-// src/qdrant/qdrant.service.ts
 import {
   Injectable,
   OnModuleInit,

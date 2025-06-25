@@ -1,23 +1,35 @@
-# Use the official Bun image
-FROM oven/bun:latest
+# ── 1) deps: install all deps ────────────────────────────────────────────────
+FROM oven/bun:1 AS deps
+WORKDIR /usr/src/app
 
-# Set working directory
-WORKDIR /app
+# copy manifest & lockfile
+COPY package.json bun.lockb ./
 
-# Copy only package files for dependency installation
-COPY bun.lockb package.json tsconfig.json tsconfig.build.json ./
+# install everything (dev + prod)
+RUN bun install --frozen-lockfile
 
-# Install dependencies (including dev dependencies for building)
-RUN bun install
+# ── 2) build: compile Nest (TS → JS) ────────────────────────────────────────
+FROM deps AS build
+WORKDIR /usr/src/app
 
-# Copy the entire source code
+# copy source & build
 COPY . .
-
-# Build the application
 RUN bun run build
 
-# Expose the application port
+# ── 3) release: runtime image ───────────────────────────────────────────────
+FROM oven/bun:1 AS release
+WORKDIR /usr/src/app
+
+# install only prod deps
+COPY package.json bun.lockb ./
+RUN bun install --production --frozen-lockfile
+
+# copy the compiled output
+COPY --from=build /usr/src/app/dist ./dist
+
+# set env & expose port
+ENV NODE_ENV=production
 EXPOSE 3000
 
-# Set the start command
+# start the NestJS server (assumes "start:prod" in package.json)
 CMD ["bun", "run", "start:prod"]

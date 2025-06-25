@@ -118,8 +118,6 @@ export class AwsOsService implements OnModuleInit {
   // k-NN helpers for your video_frames & videos indices
   // ————————————————————————————————————————————————————————————————
 
-  // src/aws/aws.os.service.ts
-
   async searchSimilarFrames(
     vector: number[],
     k = 10,
