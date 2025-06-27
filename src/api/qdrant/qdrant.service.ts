@@ -9,7 +9,8 @@ import { QdrantClient } from '@qdrant/js-client-rest';
 
 @Injectable()
 export class QdrantService {
-  private readonly clipUrl = process.env.CIP_URL || 'http://clip-service:51000';
+  private readonly clipUrl =
+    process.env.CLIP_URL || 'http://clip-service:51000';
   private readonly COLLECTION = 'video_frames';
   private readonly qdrant = new QdrantClient({
     url: process.env.QDRANT_URL || 'http://qdrant.admin.oriane.xyz:6333',
@@ -18,12 +19,20 @@ export class QdrantService {
   /** Text → 512-dim vector via CLIP-as-Service */
   async embedText(text: string): Promise<number[]> {
     try {
-      const { data } = await axios.post(`${this.clipUrl}/encode/text`, {
-        data: text,
+      const { data } = await axios.post(`${this.clipUrl}/post`, {
+        data: [{ text }],
+        execEndpoint: '/',
       });
-      return data.embedding as number[];
-    } catch (err) {
-      throw new InternalServerErrorException('Text embedding failed', err);
+      return data.data[0].embedding as number[];
+    } catch (err: any) {
+      console.error(
+        'embedText error:',
+        err.response?.data || err.message || err,
+      );
+      // Include underlying message for debugging
+      throw new InternalServerErrorException(
+        `Text embedding failed: ${err.response?.data?.error || err.message}`,
+      );
     }
   }
 
@@ -36,28 +45,19 @@ export class QdrantService {
         contentType: 'image/jpeg',
       });
 
-      const { data } = await axios.post(`${this.clipUrl}/encode/image`, form, {
-        headers: form.getHeaders(),
+      const { data } = await axios.post(`${this.clipUrl}/post`, {
+        data: [{ image: buffer }],
+        execEndpoint: '/',
       });
-      return data.embedding as number[];
-    } catch (err) {
-      throw new InternalServerErrorException('Image embedding failed', err);
-    }
-  }
-
-  /** Insert an image point into Qdrant */
-  async addImage(
-    buffer: Buffer,
-    metadata: Record<string, any>,
-  ): Promise<{ id: string }> {
-    const vector = await this.embedImage(buffer);
-    try {
-      await this.qdrant.upsert(this.COLLECTION, {
-        points: [{ id: metadata.id, vector, payload: metadata }],
-      });
-      return { id: metadata.id };
-    } catch (err) {
-      throw new InternalServerErrorException('Failed to upsert image', err);
+      return data.data[0].embedding as number[];
+    } catch (err: any) {
+      console.error(
+        'embedImage error:',
+        err.response?.data || err.message || err,
+      );
+      throw new InternalServerErrorException(
+        `Image embedding failed: ${err.response?.data?.error || err.message}`,
+      );
     }
   }
 
@@ -79,8 +79,26 @@ export class QdrantService {
         id: String(pt.id),
         similarity: Number(((1 - pt.score) * 100).toFixed(2)),
       }));
-    } catch (err) {
-      throw new InternalServerErrorException('Vector search failed', err);
+    } catch (err: any) {
+      console.error('searchByVector error:', err);
+      throw new InternalServerErrorException('Vector search failed');
+    }
+  }
+
+  /** Insert an image point into Qdrant */
+  async addImage(
+    buffer: Buffer,
+    metadata: Record<string, any>,
+  ): Promise<{ id: string }> {
+    const vector = await this.embedImage(buffer);
+    try {
+      await this.qdrant.upsert(this.COLLECTION, {
+        points: [{ id: metadata.id, vector, payload: metadata }],
+      });
+      return { id: metadata.id };
+    } catch (err: any) {
+      console.error('addImage error:', err);
+      throw new InternalServerErrorException('Failed to upsert image');
     }
   }
 
@@ -92,9 +110,10 @@ export class QdrantService {
       });
       if (!pt) throw new NotFoundException(`Point ${id} not found`);
       return { vector: pt.vector as number[] };
-    } catch (err) {
+    } catch (err: any) {
       if (err instanceof NotFoundException) throw err;
-      throw new InternalServerErrorException('Retrieve point failed', err);
+      console.error('getPoint error:', err);
+      throw new InternalServerErrorException('Retrieve point failed');
     }
   }
 }

@@ -1,13 +1,29 @@
 services:
   clip-service:
-    image: jinaai/clip-as-service:latest
     container_name: clip-service
-    restart: unless-stopped
+    image: jinaai/clip-server:0.8.2 # or :latest, :0.8.1, :0.8.0-onnx …
+
+    # Completely replace the default entry-point
+    entrypoint: ['python', '-m', 'clip_server']
+
+    # Pass the flags that make it speak HTTP
+    command:
+      - --protocol
+      - http
+      - --host
+      - 0.0.0.0
+      - --port
+      - '51000'
+      - --device
+      - cpu # keep it on CPU
+      - --model
+      - ViT-B-32::openai # 512-dim; matches your existing vectors
+
+    environment:
+      CUDA_VISIBLE_DEVICES: '' # hides any GPUs but works on GPU hosts too
     ports:
       - '51000:51000'
-    environment:
-      # Hide GPUs so CLIP-as-Service runs on CPU only to avoid CUDA OOM
-      CUDA_VISIBLE_DEVICES: ''
+    restart: unless-stopped
 
   nest-app:
     build: .
@@ -15,11 +31,11 @@ services:
     env_file:
       - .env
     depends_on:
-      - clip-service
-    restart: unless-stopped
+      clip-service:
+        condition: service_healthy
+    environment:
+      - CLIP_URL=http://clip-service:51000
     ports:
       - '3000:3000'
     volumes:
       - ./certs/aws-rds-global.pem:/usr/src/app/certs/aws-rds-global.pem:ro
-    environment:
-      CLIP_URL: http://clip-service:51000
