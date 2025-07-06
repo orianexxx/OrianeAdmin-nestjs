@@ -21,7 +21,8 @@ export const AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID || '';
 export const AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY || '';
 export const AWS_SQS_QUEUE_URL = process.env.AWS_SQS_QUEUE_URL || '';
 export const BASE_PATH = process.env.BASE_PATH || '/';
-const CORS_FRONT = process.env.CORS_FRONT || 'http://localhost:3000';
+const CORS_FRONT = process.env.CORS_FRONT || 'http://localhost:5173';
+const CORS_SWAGGER = process.env.CORS_SWAGGER || 'http://localhost:3000';
 const CORS_MC = process.env.CORS_MC || 'https://manychat.com';
 
 async function bootstrap() {
@@ -33,6 +34,7 @@ async function bootstrap() {
   const allowedOrigins = [
     CORS_FRONT.replace(/\/$/, ''),
     CORS_MC.replace(/\/$/, ''),
+    CORS_SWAGGER.replace(/\/$/, ''),
   ];
 
   app.enableCors({

@@ -31,7 +31,7 @@ export class AcquisitionService {
     @Inject(SQS_CONTENT_SERVICE) private readonly awsSqsService: AwsSqsService,
   ) {}
 
-  async runAcquisition(debug = true): Promise<{
+  async runAcquisition(debug = false): Promise<{
     total: number;
     dispatched: number;
     errors: number;
