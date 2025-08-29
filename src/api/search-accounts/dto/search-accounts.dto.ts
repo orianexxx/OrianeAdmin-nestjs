@@ -57,14 +57,14 @@ export class BulkSearchAccountsDto {
 
   @ApiProperty({
     description: 'Minimum follower count filter',
-    example: 1000,
-    default: 1000,
+    example: 100,
+    default: 100,
   })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)
-  minFollowers?: number = 1000;
+  minFollowers?: number = 100;
 
   @ApiProperty({
     description: 'Maximum days since last post',
@@ -79,12 +79,12 @@ export class BulkSearchAccountsDto {
 
   @ApiProperty({
     description: 'Whether to filter out private accounts',
-    example: true,
-    default: true,
+    example: false,
+    default: false,
   })
   @IsOptional()
   @IsBoolean()
-  excludePrivateAccounts?: boolean = true;
+  excludePrivateAccounts?: boolean = false;
 
   @ApiProperty({
     description:

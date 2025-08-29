@@ -75,7 +75,7 @@ export class SearchAccountsService {
   ): Promise<BulkSearchResponse> {
     const startTime = Date.now();
     this.logger.log(
-      `Starting bulk search for ${dto.keywords.length} keywords (checkLastPostDate: ${dto.checkLastPostDate})`,
+      `Starting bulk search for ${dto.keywords.length} keywords (checkLastPostDate: ${dto.checkLastPostDate}, excludePrivateAccounts: ${dto.excludePrivateAccounts}, minFollowers: ${dto.minFollowers})`,
     );
 
     const results: FilteredAccountResult[] = [];
@@ -93,6 +93,9 @@ export class SearchAccountsService {
           count: dto.countPerKeyword,
         });
 
+        this.logger.log(
+          `Found ${searchResults.length} accounts for keyword: ${keyword}`,
+        );
         totalAccountsFound += searchResults.length;
 
         for (const result of searchResults) {
@@ -138,6 +141,13 @@ export class SearchAccountsService {
             }
           }
         }
+
+        const keywordPassed = results.filter(
+          (r) => r.keyword === keyword && r.passedFilters,
+        ).length;
+        this.logger.log(
+          `Keyword "${keyword}": ${searchResults.length} found, ${keywordPassed} passed filters`,
+        );
 
         // Add small delay to avoid rate limiting
         await this.sleep(200);
@@ -206,9 +216,9 @@ export class SearchAccountsService {
     }
 
     // Filter 2: Minimum followers
-    if (user.follower_count < (filters.minFollowers || 1000)) {
+    if (user.follower_count < (filters.minFollowers || 100)) {
       rejectionReasons.push(
-        `Less than ${filters.minFollowers || 1000} followers`,
+        `Less than ${filters.minFollowers || 100} followers`,
       );
     }
 
@@ -259,6 +269,13 @@ export class SearchAccountsService {
     if (rejectionReasons.length > 0) {
       filteredResult.passedFilters = false;
       filteredResult.rejectionReason = rejectionReasons.join(', ');
+    }
+
+    // Debug logging for filtering issues (removed condition that referenced unavailable variable)
+    if (!filteredResult.passedFilters) {
+      this.logger.debug(
+        `Account rejected: ${user.username} - ${filteredResult.rejectionReason}`,
+      );
     }
 
     return filteredResult;
