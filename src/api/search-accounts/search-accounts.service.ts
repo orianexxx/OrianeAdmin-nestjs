@@ -102,6 +102,13 @@ export class SearchAccountsService {
             dto,
           );
 
+          // Debug logging for first result to check field population
+          if (results.length === 0) {
+            this.logger.debug(
+              `First result sample - Username: ${filteredResult.username}, Followers: ${filteredResult.followerCount}, Media: ${filteredResult.mediaCount}, Bio: ${filteredResult.biography?.substring(0, 50)}...`,
+            );
+          }
+
           results.push(filteredResult);
 
           if (filteredResult.passedFilters) {
@@ -143,24 +150,30 @@ export class SearchAccountsService {
       }
     }
 
+    const filteredResults = results.filter((r) => r.passedFilters);
+    const displayLimit = 100;
+
     const response: BulkSearchResponse = {
       totalKeywordsSearched: dto.keywords.length,
       totalAccountsFound,
       totalAccountsFiltered,
       accountsAddedToWatchlist,
       accountsWithUpdatedTags,
-      results,
+      results: filteredResults,
+      displayedResults: filteredResults.slice(0, displayLimit),
+      totalResults: filteredResults.length,
     };
 
     if (dto.returnAsCsv) {
-      response.csvData = this.generateCsv(
-        results.filter((r) => r.passedFilters),
-      );
+      response.csvData = this.generateCsv(filteredResults);
     }
 
     const duration = Date.now() - startTime;
     this.logger.log(
       `Bulk search completed in ${duration}ms. Found: ${totalAccountsFound}, Filtered: ${totalAccountsFiltered}, Added: ${accountsAddedToWatchlist}, Updated tags: ${accountsWithUpdatedTags}`,
+    );
+    this.logger.debug(
+      `Filter summary - Total results: ${results.length}, Passed filters: ${filteredResults.length}, Display limit: ${displayLimit}`,
     );
 
     return response;
@@ -193,9 +206,9 @@ export class SearchAccountsService {
     }
 
     // Filter 2: Minimum followers
-    if (user.follower_count < (filters.minFollowers || 10000)) {
+    if (user.follower_count < (filters.minFollowers || 1000)) {
       rejectionReasons.push(
-        `Less than ${filters.minFollowers || 10000} followers`,
+        `Less than ${filters.minFollowers || 1000} followers`,
       );
     }
 

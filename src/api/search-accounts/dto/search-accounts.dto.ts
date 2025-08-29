@@ -57,14 +57,14 @@ export class BulkSearchAccountsDto {
 
   @ApiProperty({
     description: 'Minimum follower count filter',
-    example: 10000,
-    default: 10000,
+    example: 1000,
+    default: 1000,
   })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)
-  minFollowers?: number = 10000;
+  minFollowers?: number = 1000;
 
   @ApiProperty({
     description: 'Maximum days since last post',
@@ -147,4 +147,6 @@ export interface BulkSearchResponse {
   accountsWithUpdatedTags: number;
   csvData?: string;
   results: FilteredAccountResult[];
+  displayedResults?: FilteredAccountResult[]; // Limited results for JSON response
+  totalResults: number; // Total results available
 }

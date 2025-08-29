@@ -97,10 +97,17 @@ export class SearchAccountsController {
 
     const results = await this.searchAccountsService.bulkSearchAccounts(dto);
 
+    // For JSON response, use displayedResults to limit the data sent
+    const responseData = {
+      ...results,
+      results: results.displayedResults || results.results.slice(0, 100),
+    };
+    delete responseData.displayedResults; // Remove from response
+
     return {
       success: true,
-      data: results,
-      message: `Processed ${results.totalKeywordsSearched} keywords, found ${results.totalAccountsFound} accounts, ${results.totalAccountsFiltered} passed filters, ${results.accountsAddedToWatchlist} added to watchlist, ${results.accountsWithUpdatedTags} had tags updated`,
+      data: responseData,
+      message: `Processed ${results.totalKeywordsSearched} keywords, found ${results.totalAccountsFound} accounts, ${results.totalAccountsFiltered} passed filters (showing first ${responseData.results.length} of ${results.totalResults} total), ${results.accountsAddedToWatchlist} added to watchlist, ${results.accountsWithUpdatedTags} had tags updated`,
     };
   }
 
