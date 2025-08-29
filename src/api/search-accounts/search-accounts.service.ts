@@ -111,7 +111,7 @@ export class SearchAccountsService {
               `Result #${results.length + 1} - Username: ${filteredResult.username}, Followers: ${filteredResult.followerCount}, Media: ${filteredResult.mediaCount}, Bio: "${filteredResult.biography?.substring(0, 50) || 'EMPTY'}", PassedFilters: ${filteredResult.passedFilters}`,
             );
             this.logger.log(
-              `Raw user data: ${JSON.stringify(result.user, null, 2)}`,
+              `Raw API fields - follower_count: ${result.user.follower_count}, media_count: ${result.user.media_count}, biography: "${result.user.biography}"`,
             );
           }
 
@@ -160,7 +160,20 @@ export class SearchAccountsService {
     };
 
     if (dto.returnAsCsv) {
-      response.csvData = this.generateCsv(filteredResults);
+      try {
+        this.logger.log(
+          `Attempting CSV generation for ${filteredResults.length} filtered results`,
+        );
+        response.csvData = this.generateCsv(filteredResults);
+        this.logger.log('CSV generation completed successfully');
+      } catch (error) {
+        this.logger.error(
+          `CSV generation failed: ${error.message}`,
+          error.stack,
+        );
+        // Don't throw, just log and continue without CSV data
+        response.csvData = undefined;
+      }
     }
 
     const duration = Date.now() - startTime;
@@ -323,24 +336,56 @@ export class SearchAccountsService {
   }
 
   private generateCsv(accounts: FilteredAccountResult[]): string {
-    const csvData = accounts.map((account) => ({
-      username: account.username,
-      full_name: account.fullName,
-      follower_count: account.followerCount,
-      is_verified: account.isVerified,
-      media_count: account.mediaCount,
-      biography: account.biography?.replace(/\n/g, ' ') || '',
-      last_post_date: account.lastPostDate
-        ? account.lastPostDate.toISOString().split('T')[0]
-        : '',
-      keyword: account.keyword,
-    }));
+    try {
+      this.logger.log(`Generating CSV for ${accounts.length} accounts`);
 
-    return Papa.unparse(csvData, {
-      header: true,
-      delimiter: ',',
-      quotes: true,
-    });
+      if (!accounts || accounts.length === 0) {
+        this.logger.warn('No accounts to generate CSV for');
+        return Papa.unparse([], {
+          header: true,
+          delimiter: ',',
+          quotes: true,
+        });
+      }
+
+      const csvData = accounts.map((account, index) => {
+        // Debug log for first few accounts
+        if (index < 3) {
+          this.logger.log(
+            `CSV Account #${index + 1}: ${account.username}, followers: ${account.followerCount}, media: ${account.mediaCount}`,
+          );
+        }
+
+        return {
+          username: account.username || '',
+          full_name: account.fullName || '',
+          follower_count: account.followerCount || 0,
+          is_verified: account.isVerified || false,
+          media_count: account.mediaCount || 0,
+          biography:
+            account.biography?.replace(/\n/g, ' ')?.replace(/\r/g, '') || '',
+          last_post_date: account.lastPostDate
+            ? account.lastPostDate.toISOString().split('T')[0]
+            : '',
+          keyword: account.keyword || '',
+        };
+      });
+
+      const csv = Papa.unparse(csvData, {
+        header: true,
+        delimiter: ',',
+        quotes: true,
+        skipEmptyLines: false,
+      });
+
+      this.logger.log(
+        `CSV generated successfully, ${csv.split('\n').length - 1} rows`,
+      );
+      return csv;
+    } catch (error) {
+      this.logger.error(`Error generating CSV: ${error.message}`, error.stack);
+      throw new Error(`Failed to generate CSV: ${error.message}`);
+    }
   }
 
   private sleep(ms: number): Promise<void> {
