@@ -24,10 +24,10 @@ import {
   BulkSearchResponse,
 } from './dto/search-accounts.dto';
 
-@ApiTags('Search Instagram Accounts')
+@ApiTags('Search For Accounts')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
-@Controller('instagram-accounts')
+@Controller('search-accounts/instagram/')
 export class SearchAccountsController {
   private readonly logger = new Logger(SearchAccountsController.name);
 
