@@ -134,6 +134,15 @@ export class OrianeUser {
   })
   lastFetched: Date | null;
 
+  @Column({
+    name: 'tags',
+    type: 'text',
+    array: true,
+    nullable: true,
+    default: '{}',
+  })
+  tags: string[] | null;
+
   @OneToMany(() => InstaProfile, (instaProfile) => instaProfile.orianeUser)
   instaProfiles: InstaProfile[];
 }

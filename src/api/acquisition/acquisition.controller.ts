@@ -31,6 +31,23 @@ export class AcquisitionController {
     return this.acquisitionService.runAcquisition();
   }
 
+  @Post('run-acquisition-debug')
+  @ApiOperation({ summary: 'Trigger acquisition process with debug logging' })
+  @ApiResponse({
+    status: 200,
+    description: 'Acquisition process finished with debug info.',
+  })
+  @ApiResponse({
+    status: 500,
+    description: 'Internal server error during acquisition.',
+  })
+  async runAcquisitionDebug() {
+    this.logger.log(
+      'Received request to run main acquisition process (debug mode).',
+    );
+    return this.acquisitionService.runAcquisition(true);
+  }
+
   @Post('run-acquisition/:username')
   @ApiOperation({
     summary: 'Trigger acquisition process for a specific username',
@@ -76,5 +93,19 @@ export class AcquisitionController {
   async getLastAcquisitionTimestamp() {
     this.logger.log('Received request for last acquisition timestamp.');
     return await this.acquisitionService.getLastAcquisitionTimestamp();
+  }
+
+  @Get('message-format')
+  @ApiOperation({
+    summary:
+      'Get the current SQS message format used by the acquisition service',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Message format documentation and example.',
+  })
+  async getMessageFormat() {
+    this.logger.log('Received request for SQS message format.');
+    return this.acquisitionService.getMessageFormat();
   }
 }

@@ -404,6 +404,20 @@ export class HikerApiClientService {
     }
   }
 
+  async searchAccountsV2(query: string, count: number = 100): Promise<any> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(
+          `${this.baseUrl}/v2/search/accounts`,
+          this.getRequestConfig({ query, count }),
+        ),
+      );
+      return response.data;
+    } catch (error) {
+      return this.handleApiError(error as AxiosError, 'searchAccountsV2');
+    }
+  }
+
   async getMediaInfoByCode(code: string): Promise<any> {
     try {
       const response = await firstValueFrom(

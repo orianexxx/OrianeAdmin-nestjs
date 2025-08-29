@@ -7,12 +7,7 @@ import {
   Inject,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import {
-  Repository,
-  Brackets,
-  MoreThanOrEqual,
-  FindOptionsWhere,
-} from 'typeorm';
+import { Repository, Brackets } from 'typeorm';
 import { SQS_CONTENT_SERVICE } from 'src/aws/aws.module';
 import { OrianeUser } from '../../entities/oriane-user.entity';
 import { GlobalEvent } from '../../entities/global-events.entity';
@@ -21,7 +16,7 @@ import { AwsSqsService } from 'src/aws/aws.sqs.service';
 @Injectable()
 export class AcquisitionService {
   private readonly logger = new Logger(AcquisitionService.name);
-  private readonly GLOBAL_EVENT_ID = 0;
+  private readonly GLOBAL_EVENT_ID = 1;
 
   constructor(
     @InjectRepository(OrianeUser)
@@ -38,6 +33,9 @@ export class AcquisitionService {
     success: boolean;
     message: string;
   }> {
+    const startTime = new Date();
+    this.logger.log(`Starting acquisition run at ${startTime.toISOString()}`);
+    if (debug) this.logger.debug('Debug mode enabled for acquisition run');
     const limit = 1000;
     let dispatchedUsernames = 0;
     let errorCount = 0;
@@ -51,9 +49,22 @@ export class AcquisitionService {
 
     const baseQueryConditions = (qb: any) => {
       qb.where('user.isWatched = :isWatched', { isWatched: true })
-        .andWhere('user.isDeactivated = :isDeactivated', {
-          isDeactivated: false,
-        })
+        .andWhere(
+          new Brackets((subQb) => {
+            subQb
+              .where('user.isDeactivated = :isDeactivated', {
+                isDeactivated: false,
+              })
+              .orWhere('user.isDeactivated IS NULL');
+          }),
+        )
+        .andWhere(
+          new Brackets((subQb) => {
+            subQb
+              .where('user.stateError = :stateError', { stateError: false })
+              .orWhere('user.stateError IS NULL');
+          }),
+        )
         .andWhere(
           new Brackets((subQb) => {
             subQb
@@ -61,7 +72,6 @@ export class AcquisitionService {
               .orWhere('user.lastFetched < :today', { today });
           }),
         );
-      //  .andWhere('user.stateError = :stateError', { stateError: false })
     };
 
     let totalUsers = 0;
@@ -135,12 +145,16 @@ export class AcquisitionService {
 
       for (const user of usersToDispatch) {
         if (!user.username) continue;
+
+        const messagePayload = this.createContentUpdateMessage(user.username);
+
         if (debug)
           this.logger.debug(
             `Acquisition run: Sending SQS message for ${user.username}`,
+            JSON.stringify(messagePayload, null, 2),
           );
         try {
-          await this.awsSqsService.sendMessage({ username: user.username });
+          await this.awsSqsService.sendMessage(messagePayload);
           dispatchedUsernames++;
           if (debug)
             this.logger.debug(
@@ -158,15 +172,22 @@ export class AcquisitionService {
 
     await this.updateLastAcquisitionTimestamp();
 
+    const endTime = new Date();
+    const duration = endTime.getTime() - startTime.getTime();
     const success = totalUsers > 0 && dispatchedUsernames > 0;
+
+    const resultMessage = success
+      ? `Successfully dispatched ${dispatchedUsernames} out of ${totalUsers} users for content update. Duration: ${duration}ms`
+      : `Dispatched ${dispatchedUsernames} out of ${totalUsers} users. Errors: ${errorCount}. Duration: ${duration}ms. Check logs.`;
+
+    this.logger.log(`Acquisition run completed: ${resultMessage}`);
+
     return {
       total: totalUsers,
       dispatched: dispatchedUsernames,
       errors: errorCount,
       success,
-      message: success
-        ? `Successfully dispatched ${dispatchedUsernames} out of ${totalUsers} users for content update.`
-        : `Dispatched ${dispatchedUsernames} out of ${totalUsers} users. Errors: ${errorCount}. Check logs.`,
+      message: resultMessage,
     };
   }
 
@@ -180,10 +201,17 @@ export class AcquisitionService {
         throw new NotFoundException(`User not found: ${username}`);
       }
 
-      await this.awsSqsService.sendMessage({ username });
+      const messagePayload = this.createContentUpdateMessage(username);
 
       this.logger.log(
-        `Content update SQS message triggered for user ${username}`,
+        `Sending SQS message for user ${username}:`,
+        JSON.stringify(messagePayload, null, 2),
+      );
+
+      await this.awsSqsService.sendMessage(messagePayload);
+
+      this.logger.log(
+        `Content update SQS message successfully sent for user ${username}`,
       );
       return {
         success: true,
@@ -209,22 +237,41 @@ export class AcquisitionService {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
 
-    const commonConditions: FindOptionsWhere<OrianeUser> = {
-      isWatched: true,
-      isDeactivated: false,
-      stateError: false,
+    // Use query builder for complex nullable boolean conditions
+    const baseConditions = (qb: any) => {
+      qb.where('user.isWatched = :isWatched', { isWatched: true })
+        .andWhere(
+          new Brackets((subQb) => {
+            subQb
+              .where('user.isDeactivated = :isDeactivated', {
+                isDeactivated: false,
+              })
+              .orWhere('user.isDeactivated IS NULL');
+          }),
+        )
+        .andWhere(
+          new Brackets((subQb) => {
+            subQb
+              .where('user.stateError = :stateError', { stateError: false })
+              .orWhere('user.stateError IS NULL');
+          }),
+        );
     };
 
     try {
-      const total = await this.orianeUserRepository.count({
-        where: commonConditions,
+      // Use query builder for consistent conditions with runAcquisition
+      const totalQuery = this.orianeUserRepository.createQueryBuilder('user');
+      baseConditions(totalQuery);
+      const total = await totalQuery.getCount();
+
+      const fetchedTodayQuery =
+        this.orianeUserRepository.createQueryBuilder('user');
+      baseConditions(fetchedTodayQuery);
+      fetchedTodayQuery.andWhere('user.lastFetched >= :todayStart', {
+        todayStart,
       });
-      const fetchedToday = await this.orianeUserRepository.count({
-        where: {
-          ...commonConditions,
-          lastFetched: MoreThanOrEqual(todayStart),
-        },
-      });
+      const fetchedToday = await fetchedTodayQuery.getCount();
+
       const progress =
         total > 0 ? parseFloat(((fetchedToday / total) * 100).toFixed(2)) : 0;
       return { total, fetched: fetchedToday, progress };
@@ -276,6 +323,8 @@ export class AcquisitionService {
         globalEvent = this.globalEventRepository.create({
           id: this.GLOBAL_EVENT_ID,
           lastAcquisitionAt: now,
+          lastProfileCollectorAt: now,
+          lastExtractionAt: now,
         });
       } else {
         globalEvent.lastAcquisitionAt = now;
@@ -294,5 +343,36 @@ export class AcquisitionService {
         'Failed to update last global acquisition timestamp.',
       );
     }
+  }
+
+  /**
+   * Creates the message payload for content update SQS messages
+   * @param username The username to process
+   * @returns Message payload object
+   */
+  private createContentUpdateMessage(username: string) {
+    return {
+      username: username,
+      timestamp: new Date().toISOString(),
+      source: 'acquisition-service',
+      action: 'content-update',
+    };
+  }
+
+  /**
+   * Get the current message format for documentation/debugging
+   * @returns Example message structure
+   */
+  getMessageFormat() {
+    return {
+      description: 'SQS message format for content updates',
+      example: this.createContentUpdateMessage('example_username'),
+      fields: {
+        username: 'string - Instagram username to process',
+        timestamp: 'string - ISO timestamp when message was created',
+        source: 'string - Service that created the message',
+        action: 'string - Type of action to perform',
+      },
+    };
   }
 }

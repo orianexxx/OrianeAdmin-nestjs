@@ -9,6 +9,7 @@ import { ExtractionModule } from './extraction/extraction.module';
 import { HandlesModule } from './handles/handles.module';
 import { HikerApiClientModule } from './hiker-api-client/hiker-api-client.module';
 import { OpenSearchModule } from './opensearch/opensearch.module';
+import { SearchAccountsModule } from './search-accounts/search-accounts.module';
 import { InstagramProfileModule } from './users/instagram/insta-profiles.module';
 
 @Module({
@@ -23,6 +24,7 @@ import { InstagramProfileModule } from './users/instagram/insta-profiles.module'
     HandlesModule,
     HikerApiClientModule,
     OpenSearchModule,
+    SearchAccountsModule,
     InstagramProfileModule,
   ],
   controllers: [],
