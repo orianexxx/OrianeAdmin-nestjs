@@ -41,7 +41,7 @@ export class AcquisitionService {
     let errorCount = 0;
 
     const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    today.setUTCHours(0, 0, 0, 0);
     if (debug)
       this.logger.debug(
         `Acquisition run: Cutoff date = ${today.toISOString()}`,
@@ -235,7 +235,7 @@ export class AcquisitionService {
     progress: number;
   }> {
     const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    todayStart.setUTCHours(0, 0, 0, 0);
 
     // Use query builder for complex nullable boolean conditions
     const baseConditions = (qb: any) => {
