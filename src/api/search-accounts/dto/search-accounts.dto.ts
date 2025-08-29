@@ -7,6 +7,7 @@ import {
   IsBoolean,
   Min,
   Max,
+  ArrayMaxSize,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -33,12 +34,13 @@ export class SearchAccountsByKeywordDto {
 
 export class BulkSearchAccountsDto {
   @ApiProperty({
-    description: 'Array of keywords to search for',
+    description: 'Array of keywords to search for (max 5 to prevent timeouts)',
     example: ['fashion', 'food', 'tennis', 'meme', 'news'],
     type: [String],
   })
   @IsArray()
   @IsString({ each: true })
+  @ArrayMaxSize(5)
   keywords: string[];
 
   @ApiProperty({
@@ -83,6 +85,16 @@ export class BulkSearchAccountsDto {
   @IsOptional()
   @IsBoolean()
   excludePrivateAccounts?: boolean = true;
+
+  @ApiProperty({
+    description:
+      'Whether to check last post date (slower but more accurate filtering)',
+    example: false,
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  checkLastPostDate?: boolean = false;
 
   @ApiProperty({
     description: 'Whether to return results as CSV',

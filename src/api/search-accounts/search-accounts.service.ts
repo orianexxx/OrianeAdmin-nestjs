@@ -76,7 +76,10 @@ export class SearchAccountsService {
   async bulkSearchAccounts(
     dto: BulkSearchAccountsDto,
   ): Promise<BulkSearchResponse> {
-    this.logger.log(`Starting bulk search for ${dto.keywords.length} keywords`);
+    const startTime = Date.now();
+    this.logger.log(
+      `Starting bulk search for ${dto.keywords.length} keywords (checkLastPostDate: ${dto.checkLastPostDate})`,
+    );
 
     const results: FilteredAccountResult[] = [];
     let totalAccountsFound = 0;
@@ -133,7 +136,7 @@ export class SearchAccountsService {
         }
 
         // Add small delay to avoid rate limiting
-        await this.sleep(1000);
+        await this.sleep(200);
       } catch (error) {
         this.logger.error(
           `Error processing keyword ${keyword}: ${error.message}`,
@@ -158,8 +161,9 @@ export class SearchAccountsService {
       );
     }
 
+    const duration = Date.now() - startTime;
     this.logger.log(
-      `Bulk search completed. Found: ${totalAccountsFound}, Filtered: ${totalAccountsFiltered}, Added: ${accountsAddedToWatchlist}, Updated tags: ${accountsWithUpdatedTags}`,
+      `Bulk search completed in ${duration}ms. Found: ${totalAccountsFound}, Filtered: ${totalAccountsFiltered}, Added: ${accountsAddedToWatchlist}, Updated tags: ${accountsWithUpdatedTags}`,
     );
 
     return response;
@@ -198,43 +202,48 @@ export class SearchAccountsService {
       );
     }
 
-    // Filter 3: Has posted in the last 30 days
-    // We need to get additional profile info to check last post date
-    try {
-      const profileInfo = await this.hikerApiService.getUserByUsername(
-        user.username,
-      );
-
-      if (profileInfo && profileInfo.user) {
-        // Try to get recent media to check last post date
-        const recentMedia = await this.hikerApiService.getUserMedias(
-          profileInfo.user.pk,
-          undefined,
+    // Filter 3: Has posted in the last 30 days (optional - expensive operation)
+    if (filters.checkLastPostDate) {
+      try {
+        const profileInfo = await this.hikerApiService.getUserByUsername(
+          user.username,
         );
 
-        if (recentMedia && recentMedia.items && recentMedia.items.length > 0) {
-          const lastPost = recentMedia.items[0];
-          const lastPostDate = new Date(lastPost.taken_at * 1000); // Convert Unix timestamp
-          const daysSinceLastPost = Math.floor(
-            (Date.now() - lastPostDate.getTime()) / (1000 * 60 * 60 * 24),
+        if (profileInfo && profileInfo.user) {
+          // Try to get recent media to check last post date
+          const recentMedia = await this.hikerApiService.getUserMedias(
+            profileInfo.user.pk,
+            undefined,
           );
 
-          filteredResult.lastPostDate = lastPostDate;
-
-          if (daysSinceLastPost > (filters.maxDaysSinceLastPost || 30)) {
-            rejectionReasons.push(
-              `Last post was ${daysSinceLastPost} days ago`,
+          if (
+            recentMedia &&
+            recentMedia.items &&
+            recentMedia.items.length > 0
+          ) {
+            const lastPost = recentMedia.items[0];
+            const lastPostDate = new Date(lastPost.taken_at * 1000); // Convert Unix timestamp
+            const daysSinceLastPost = Math.floor(
+              (Date.now() - lastPostDate.getTime()) / (1000 * 60 * 60 * 24),
             );
+
+            filteredResult.lastPostDate = lastPostDate;
+
+            if (daysSinceLastPost > (filters.maxDaysSinceLastPost || 30)) {
+              rejectionReasons.push(
+                `Last post was ${daysSinceLastPost} days ago`,
+              );
+            }
+          } else {
+            rejectionReasons.push('No recent posts found');
           }
-        } else {
-          rejectionReasons.push('No recent posts found');
         }
+      } catch (error) {
+        this.logger.warn(
+          `Could not fetch additional profile info for ${user.username}: ${error.message}`,
+        );
+        rejectionReasons.push('Could not verify recent activity');
       }
-    } catch (error) {
-      this.logger.warn(
-        `Could not fetch additional profile info for ${user.username}: ${error.message}`,
-      );
-      rejectionReasons.push('Could not verify recent activity');
     }
 
     if (rejectionReasons.length > 0) {
