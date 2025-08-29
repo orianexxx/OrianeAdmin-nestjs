@@ -8,7 +8,6 @@ import { Repository } from 'typeorm';
 import * as Papa from 'papaparse';
 import { HikerApiClientService } from '../hiker-api-client/hiker-api-client.service';
 import { OrianeUser } from '../../entities/oriane-user.entity';
-import { InstaProfile } from '../../entities/insta-profiles.entity';
 import {
   BulkSearchAccountsDto,
   SearchAccountsByKeywordDto,
@@ -25,8 +24,6 @@ export class SearchAccountsService {
     private readonly hikerApiService: HikerApiClientService,
     @InjectRepository(OrianeUser)
     private readonly orianeUserRepository: Repository<OrianeUser>,
-    @InjectRepository(InstaProfile)
-    private readonly instaProfileRepository: Repository<InstaProfile>,
   ) {}
 
   async searchAccountsByKeyword(
@@ -313,40 +310,5 @@ export class SearchAccountsService {
 
   private sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
-  async getKeywordSuggestions(): Promise<string[]> {
-    // Return some common keyword suggestions
-    return [
-      'fashion',
-      'food',
-      'tennis',
-      'meme',
-      'news',
-      'travel',
-      'fitness',
-      'beauty',
-      'music',
-      'art',
-      'photography',
-      'lifestyle',
-      'tech',
-      'gaming',
-      'sports',
-      'cooking',
-      'diy',
-      'comedy',
-      'dance',
-      'pets',
-      'nature',
-      'cars',
-      'books',
-      'movies',
-      'health',
-      'business',
-      'education',
-      'science',
-      'history',
-    ];
   }
 }
