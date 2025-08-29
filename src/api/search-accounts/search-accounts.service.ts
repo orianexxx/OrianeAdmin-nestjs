@@ -81,8 +81,8 @@ export class SearchAccountsService {
     const results: FilteredAccountResult[] = [];
     let totalAccountsFound = 0;
     let totalAccountsFiltered = 0;
-    let accountsAddedToWatchlist = 0;
-    let accountsWithUpdatedTags = 0;
+    const accountsAddedToWatchlist = 0;
+    const accountsWithUpdatedTags = 0;
 
     for (const keyword of dto.keywords) {
       try {
@@ -105,10 +105,13 @@ export class SearchAccountsService {
             dto,
           );
 
-          // Debug logging for first result to check field population
-          if (results.length === 0) {
-            this.logger.debug(
-              `First result sample - Username: ${filteredResult.username}, Followers: ${filteredResult.followerCount}, Media: ${filteredResult.mediaCount}, Bio: ${filteredResult.biography?.substring(0, 50)}...`,
+          // Debug logging for first few results to check field population
+          if (results.length < 3) {
+            this.logger.log(
+              `Result #${results.length + 1} - Username: ${filteredResult.username}, Followers: ${filteredResult.followerCount}, Media: ${filteredResult.mediaCount}, Bio: "${filteredResult.biography?.substring(0, 50) || 'EMPTY'}", PassedFilters: ${filteredResult.passedFilters}`,
+            );
+            this.logger.log(
+              `Raw user data: ${JSON.stringify(result.user, null, 2)}`,
             );
           }
 
@@ -117,28 +120,10 @@ export class SearchAccountsService {
           if (filteredResult.passedFilters) {
             totalAccountsFiltered++;
 
-            // Check if handle already exists and update tags accordingly
-            const existingUser = await this.orianeUserRepository.findOne({
-              where: { username: filteredResult.username },
-            });
-
-            if (existingUser) {
-              // Handle already exists - check and update tags
-              const currentTags = existingUser.tags || [];
-              if (!currentTags.includes(keyword)) {
-                currentTags.push(keyword);
-                existingUser.tags = currentTags;
-                await this.orianeUserRepository.save(existingUser);
-                accountsWithUpdatedTags++;
-                this.logger.log(
-                  `Added tag "${keyword}" to existing user: ${filteredResult.username}`,
-                );
-              }
-            } else {
-              // Add new handle to watchlist
-              await this.addToWatchlist(filteredResult, keyword);
-              accountsAddedToWatchlist++;
-            }
+            // Skip database operations to isolate the filtering issue
+            this.logger.log(
+              `Account passed all filters: ${filteredResult.username}`,
+            );
           }
         }
 
@@ -210,15 +195,31 @@ export class SearchAccountsService {
     // Apply filters
     const rejectionReasons: string[] = [];
 
+    // Log filter settings for debugging (only once per bulk operation)
+    if (
+      filteredResult.username === 'mjewelryy' ||
+      filteredResult.username.includes('fashion')
+    ) {
+      this.logger.log(
+        `🔍 FILTER SETTINGS FOR ${filteredResult.username}: excludePrivateAccounts=${filters.excludePrivateAccounts}, minFollowers=${filters.minFollowers}, checkLastPostDate=${filters.checkLastPostDate}`,
+      );
+    }
+
     // Filter 1: Not private
     if (filters.excludePrivateAccounts && user.is_private) {
       rejectionReasons.push('Private account');
     }
 
     // Filter 2: Minimum followers
-    if (user.follower_count < (filters.minFollowers || 100)) {
+    const minFollowers = filters.minFollowers || 100;
+    const userFollowerCount = user.follower_count || 0;
+    this.logger.debug(
+      `Checking followers: ${userFollowerCount} vs min ${minFollowers}`,
+    );
+
+    if (userFollowerCount < minFollowers) {
       rejectionReasons.push(
-        `Less than ${filters.minFollowers || 100} followers`,
+        `Less than ${minFollowers} followers (has ${userFollowerCount})`,
       );
     }
 
@@ -271,10 +272,14 @@ export class SearchAccountsService {
       filteredResult.rejectionReason = rejectionReasons.join(', ');
     }
 
-    // Debug logging for filtering issues (removed condition that referenced unavailable variable)
+    // Log all rejections to debug filtering issues
     if (!filteredResult.passedFilters) {
-      this.logger.debug(
-        `Account rejected: ${user.username} - ${filteredResult.rejectionReason}`,
+      this.logger.log(
+        `❌ REJECTED: ${user.username} (${user.follower_count} followers, private: ${user.is_private}) - ${filteredResult.rejectionReason}`,
+      );
+    } else {
+      this.logger.log(
+        `✅ PASSED: ${user.username} (${user.follower_count} followers, private: ${user.is_private})`,
       );
     }
 
