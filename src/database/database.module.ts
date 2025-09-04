@@ -15,6 +15,7 @@ import { AiJob } from 'src/entities/ai-jobs.entity';
 import { AiJobsRun } from 'src/entities/ai-jobs-run.entity';
 import { AiResult } from 'src/entities/ai-results.entity';
 
+
 @Global()
 @Module({
   imports: [
