@@ -6,6 +6,8 @@ import {
   Logger,
   UseGuards,
   Res,
+  Param,
+  Get,
 } from '@nestjs/common';
 import { Response } from 'express';
 import {
@@ -18,10 +20,10 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../guards/jwt-auth.guard';
 import { SearchAccountsService } from './search-accounts.service';
+
 import {
   SearchAccountsByKeywordDto,
-  BulkSearchAccountsDto,
-  BulkSearchResponse,
+
 } from './dto/search-accounts.dto';
 
 @ApiTags('Search For Accounts')
@@ -31,7 +33,11 @@ import {
 export class SearchAccountsController {
   private readonly logger = new Logger(SearchAccountsController.name);
 
-  constructor(private readonly searchAccountsService: SearchAccountsService) {}
+  constructor(
+    private readonly searchAccountsService: SearchAccountsService,
+  ) {}
+
+
 
   @Post('search-keyword')
   @ApiOperation({
@@ -68,93 +74,9 @@ export class SearchAccountsController {
     };
   }
 
-  @Post('bulk-search')
-  @ApiOperation({
-    summary: 'Bulk search accounts with filtering and watchlist integration',
-    description:
-      'Search multiple keywords, apply filters (>10K followers, not private, posted in last 30 days), and automatically add qualifying accounts to watchlist with tags',
-  })
-  @ApiResponse({
-    status: HttpStatus.OK,
-    description: 'Successfully completed bulk search and filtering',
-  })
-  @ApiResponse({
-    status: HttpStatus.BAD_REQUEST,
-    description: 'Invalid keywords or filter parameters',
-  })
-  @ApiResponse({
-    status: HttpStatus.INTERNAL_SERVER_ERROR,
-    description: 'Failed to complete bulk search',
-  })
-  async bulkSearchAccounts(@Body() dto: BulkSearchAccountsDto): Promise<{
-    success: boolean;
-    data: BulkSearchResponse;
-    message: string;
-  }> {
-    this.logger.log(
-      `Received bulk search request for ${dto.keywords.length} keywords`,
-    );
 
-    const results = await this.searchAccountsService.bulkSearchAccounts(dto);
 
-    // For JSON response, use displayedResults to limit the data sent
-    const responseData = {
-      ...results,
-      results: results.displayedResults || results.results.slice(0, 100),
-    };
-    delete responseData.displayedResults; // Remove from response
 
-    return {
-      success: true,
-      data: responseData,
-      message: `Processed ${results.totalKeywordsSearched} keywords, found ${results.totalAccountsFound} accounts, ${results.totalAccountsFiltered} passed filters (showing first ${responseData.results.length} of ${results.totalResults} total), ${results.accountsAddedToWatchlist} added to watchlist, ${results.accountsWithUpdatedTags} had tags updated`,
-    };
-  }
 
-  @Post('bulk-search-csv')
-  @ApiOperation({
-    summary: 'Bulk search accounts and download results as CSV',
-    description:
-      'Same as bulk search but returns the results as a downloadable CSV file',
-  })
-  @ApiConsumes('application/json')
-  @ApiProduces('text/csv')
-  @ApiResponse({
-    status: HttpStatus.OK,
-    description: 'CSV file with filtered accounts',
-    headers: {
-      'Content-Type': { description: 'text/csv' },
-      'Content-Disposition': {
-        description: 'attachment; filename=filtered-accounts.csv',
-      },
-    },
-  })
-  async bulkSearchAccountsCsv(
-    @Body() dto: BulkSearchAccountsDto,
-    @Res() res: Response,
-  ): Promise<void> {
-    this.logger.log(
-      `Received bulk search CSV request for ${dto.keywords.length} keywords`,
-    );
 
-    // Force CSV generation
-    dto.returnAsCsv = true;
-
-    const results = await this.searchAccountsService.bulkSearchAccounts(dto);
-
-    if (!results.csvData) {
-      res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
-        success: false,
-        message: 'Failed to generate CSV data',
-      });
-      return;
-    }
-
-    const timestamp = new Date().toISOString().split('T')[0];
-    const filename = `filtered-accounts-${timestamp}.csv`;
-
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename=${filename}`);
-    res.status(HttpStatus.OK).send(results.csvData);
-  }
 }
