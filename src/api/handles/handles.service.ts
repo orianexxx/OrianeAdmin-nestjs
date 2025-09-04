@@ -164,7 +164,6 @@ export class HandlesService {
 
   private async addWatchedHandleInternal(
     username: string,
-    tags?: string[],
   ): Promise<OrianeUser> {
     const payload: Partial<OrianeUser> = {
       username,
@@ -181,7 +180,6 @@ export class HandlesService {
       nextCheckAt: this.getNextMonthStart(),
       createdAt: new Date(),
       firstFetched: null,
-      tags: tags || null,
     };
     const newUser = this.orianeUserRepository.create(payload);
     return this.orianeUserRepository.save(newUser);
@@ -254,7 +252,6 @@ export class HandlesService {
 
   async addWatchedHandle(
     username: string,
-    tags?: string[],
   ): Promise<{ message: string; data: OrianeUser }> {
     if (!username) {
       throw new BadRequestException('Username is required.');
@@ -269,12 +266,12 @@ export class HandlesService {
       );
     }
 
-    const savedUser = await this.addWatchedHandleInternal(username, tags);
+    const savedUser = await this.addWatchedHandleInternal(username);
     this.logger.log(
-      `Watched user '${username}' added${tags ? ` with tags: ${tags.join(', ')}` : ''}. Profile collection will be scheduled.`,
+      `Watched user '${username}' added. Profile collection will be scheduled.`,
     );
     return {
-      message: `Watched user '${username}' has been successfully added${tags ? ` with tags: ${tags.join(', ')}` : ''}. Profile collection will be scheduled.`,
+      message: `Watched user '${username}' has been successfully added. Profile collection will be scheduled.`,
       data: savedUser,
     };
   }
