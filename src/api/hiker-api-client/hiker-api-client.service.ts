@@ -3,6 +3,7 @@ import { HttpService } from '@nestjs/axios';
 import { AxiosError, AxiosRequestConfig } from 'axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
+
 export interface HikerUserProfile {
   user: {
     public_email: any;
