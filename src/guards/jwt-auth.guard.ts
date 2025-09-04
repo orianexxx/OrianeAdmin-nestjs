@@ -16,15 +16,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       context.getClass(),
     ]);
 
-    this.logger.debug(`Route isPublic: ${isPublic}`);
     if (isPublic) {
       return true;
     }
 
-    this.logger.debug('Route is not public, proceeding to JWT validation');
     try {
       const canProceed = (await super.canActivate(context)) as boolean;
-      this.logger.debug(`JWT validation result: ${canProceed}`);
       return canProceed;
     } catch (error: any) {
       this.logger.warn(`JWT validation failed: ${error.message}`);
