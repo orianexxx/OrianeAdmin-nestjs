@@ -5,16 +5,24 @@ import {
   CognitoUserAttribute,
   CognitoUserPool,
 } from 'amazon-cognito-identity-js';
-import * as AWS from 'aws-sdk';
+import { 
+  CognitoIdentityProviderClient, 
+  GlobalSignOutCommand, 
+  InitiateAuthCommand 
+} from '@aws-sdk/client-cognito-identity-provider';
 
 @Injectable()
 export class AwsCognitoService {
   private userPool: CognitoUserPool;
+  private cognitoClient: CognitoIdentityProviderClient;
 
   constructor() {
     this.userPool = new CognitoUserPool({
       UserPoolId: process.env.COGNITO_USER_POOL_ID,
       ClientId: process.env.COGNITO_CLIENT_ID,
+    });
+    this.cognitoClient = new CognitoIdentityProviderClient({
+      region: process.env.AWS_REGION || 'us-east-1',
     });
   }
 
@@ -72,12 +80,10 @@ export class AwsCognitoService {
   }
 
   async logoutUser(accessToken: string): Promise<void> {
-    const client = new AWS.CognitoIdentityServiceProvider();
-    await client
-      .globalSignOut({
-        AccessToken: accessToken,
-      })
-      .promise();
+    const command = new GlobalSignOutCommand({
+      AccessToken: accessToken,
+    });
+    await this.cognitoClient.send(command);
   }
 
   async forgotPassword(email: string): Promise<any> {
@@ -101,16 +107,14 @@ export class AwsCognitoService {
   }
 
   async refreshToken(refreshToken: string): Promise<any> {
-    const client = new AWS.CognitoIdentityServiceProvider();
-    const response = await client
-      .initiateAuth({
-        AuthFlow: 'REFRESH_TOKEN_AUTH',
-        ClientId: process.env.COGNITO_CLIENT_ID,
-        AuthParameters: {
-          REFRESH_TOKEN: refreshToken,
-        },
-      })
-      .promise();
+    const command = new InitiateAuthCommand({
+      AuthFlow: 'REFRESH_TOKEN_AUTH',
+      ClientId: process.env.COGNITO_CLIENT_ID,
+      AuthParameters: {
+        REFRESH_TOKEN: refreshToken,
+      },
+    });
+    const response = await this.cognitoClient.send(command);
 
     return {
       accessToken: response.AuthenticationResult.AccessToken,

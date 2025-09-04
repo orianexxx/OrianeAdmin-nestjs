@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Client as OpenSearchClient } from '@opensearch-project/opensearch';
 import { AwsSigv4Signer } from '@opensearch-project/opensearch/aws';
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
-import * as AWS from 'aws-sdk';
+import { STSClient, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 
 @Injectable()
 export class AwsOsService implements OnModuleInit {
@@ -22,8 +22,9 @@ export class AwsOsService implements OnModuleInit {
     if (!endpoint) throw new Error('Missing AWS_OPENSEARCH_URL');
 
     // log who we are
-    const sts = new AWS.STS();
-    const id = await sts.getCallerIdentity().promise();
+    const sts = new STSClient({ region });
+    const command = new GetCallerIdentityCommand({});
+    const id = await sts.send(command);
     this.logger.log(`🔑 Calls signed as: ${JSON.stringify(id)}`);
 
     // *** KEY CHANGE: specify service: 'aoss' ***
