@@ -153,7 +153,7 @@ export class SearchAccountsService {
         throw new InternalServerErrorException(
           'Database connection timeout. Please try again.',
         );
-              } else if (error.message === 'SQS send timeout') {
+      } else if (error.message === 'SQS send timeout') {
         throw new InternalServerErrorException(
           'SQS queue connection timeout. Please try again.',
         );
@@ -191,13 +191,13 @@ export class SearchAccountsService {
       };
     }
 
-    // Test SQS connection 
+    // Test SQS connection
     try {
       const start = Date.now();
       // Test SQS by sending a small health check message
-      await this.searchSqsService.sendMessage({ 
-        type: 'healthCheck', 
-        timestamp: new Date().toISOString() 
+      await this.searchSqsService.sendMessage({
+        type: 'healthCheck',
+        timestamp: new Date().toISOString(),
       });
       results.redis.connected = true; // Keep same structure for now
       results.redis.responseTime = Date.now() - start;

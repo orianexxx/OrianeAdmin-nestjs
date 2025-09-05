@@ -1,6 +1,5 @@
-import { Processor, Process } from '@nestjs/bull';
-import { Logger } from '@nestjs/common';
-import { Job } from 'bull';
+import { Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { HikerApiClientService } from '../hiker-api-client/hiker-api-client.service';
@@ -22,7 +21,7 @@ export interface BulkSearchJobData {
   requireBusiness: boolean;
 }
 
-@Processor('searchAccountsQueue')
+@Injectable()
 export class SearchAccountsJobProcessor {
   private readonly logger = new Logger(SearchAccountsJobProcessor.name);
   private readonly DAYS_THRESHOLD = 30;
@@ -35,19 +34,34 @@ export class SearchAccountsJobProcessor {
     private readonly hikerApiService: HikerApiClientService,
   ) {}
 
-  @Process('bulkSearchAccounts')
-  async handleBulkSearch(job: Job<BulkSearchJobData>): Promise<void> {
-    const {
-      jobId,
-      keywords,
-      resultsPerKeyword,
-      minFollowerCount,
-      maxFollowerCount,
-      includePrivateAccounts,
-      minMediaCount,
-      requireVerified,
-      requireBusiness,
-    } = job.data;
+  @Cron(CronExpression.EVERY_30_SECONDS)
+  async processPendingJobs(): Promise<void> {
+    // Find pending jobs in database
+    const pendingJobs = await this.searchJobRepository.find({
+      where: { status: SearchAccountJobStatus.PENDING },
+      order: { createdAt: 'ASC' },
+      take: 1, // Process one job at a time
+    });
+
+    if (pendingJobs.length === 0) {
+      return; // No pending jobs
+    }
+
+    const searchJob = pendingJobs[0];
+    this.logger.log(
+      `Processing job ${searchJob.id} with ${searchJob.keywords.length} keywords`,
+    );
+
+    // Extract job parameters from database record
+    const jobId = searchJob.id;
+    const keywords = searchJob.keywords;
+    const resultsPerKeyword = 100; // Default value
+    const minFollowerCount = 10000; // These could be stored in job record if needed
+    const maxFollowerCount = null;
+    const includePrivateAccounts = false;
+    const minMediaCount = 1;
+    const requireVerified = false;
+    const requireBusiness = false;
     this.logger.log(
       `Starting bulk search job ${jobId} with ${keywords.length} keywords`,
     );
@@ -164,7 +178,7 @@ export class SearchAccountsJobProcessor {
         );
 
         // Update job progress for Bull UI
-        job.progress((processedKeywords / keywords.length) * 100);
+        // Progress tracking through database status updates
 
         // Small delay to avoid overwhelming the API
         await this.sleep(1000);
