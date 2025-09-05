@@ -110,6 +110,11 @@ export class SearchAccountsService {
         keywords: dto.keywords,
         resultsPerKeyword: dto.resultsPerKeyword || 100,
         minFollowerCount: dto.minFollowerCount || 10000,
+        maxFollowerCount: dto.maxFollowerCount,
+        includePrivateAccounts: dto.includePrivateAccounts || false,
+        minMediaCount: dto.minMediaCount || 1,
+        requireVerified: dto.requireVerified || false,
+        requireBusiness: dto.requireBusiness || false,
       };
 
       await this.searchQueue.add('bulkSearchAccounts', jobData, {

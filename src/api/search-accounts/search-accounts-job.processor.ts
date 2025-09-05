@@ -15,6 +15,11 @@ export interface BulkSearchJobData {
   keywords: string[];
   resultsPerKeyword: number;
   minFollowerCount: number;
+  maxFollowerCount?: number;
+  includePrivateAccounts: boolean;
+  minMediaCount: number;
+  requireVerified: boolean;
+  requireBusiness: boolean;
 }
 
 @Processor('searchAccountsQueue')
@@ -32,7 +37,17 @@ export class SearchAccountsJobProcessor {
 
   @Process('bulkSearchAccounts')
   async handleBulkSearch(job: Job<BulkSearchJobData>): Promise<void> {
-    const { jobId, keywords, resultsPerKeyword, minFollowerCount } = job.data;
+    const { 
+      jobId, 
+      keywords, 
+      resultsPerKeyword, 
+      minFollowerCount,
+      maxFollowerCount,
+      includePrivateAccounts,
+      minMediaCount,
+      requireVerified,
+      requireBusiness
+    } = job.data;
     this.logger.log(
       `Starting bulk search job ${jobId} with ${keywords.length} keywords`,
     );
@@ -102,11 +117,18 @@ export class SearchAccountsJobProcessor {
               accountResult.isBusiness = profileUser.is_business || false;
               accountResult.category = profileUser.category || '';
 
-              // Apply filters with detailed profile data
-              const filterResult = await this.applyFilters(
-                profileUser,
-                minFollowerCount,
-              );
+                              // Apply filters with detailed profile data
+                const filterResult = await this.applyFilters(
+                  profileUser,
+                  {
+                    minFollowerCount,
+                    maxFollowerCount,
+                    includePrivateAccounts,
+                    minMediaCount,
+                    requireVerified,
+                    requireBusiness,
+                  },
+                );
               accountResult.passedFilter = filterResult.passed;
               accountResult.filterReason = filterResult.reason;
 
@@ -174,10 +196,26 @@ export class SearchAccountsJobProcessor {
 
   private async applyFilters(
     user: any,
-    minFollowerCount: number,
+    filters: {
+      minFollowerCount: number;
+      maxFollowerCount?: number;
+      includePrivateAccounts: boolean;
+      minMediaCount: number;
+      requireVerified: boolean;
+      requireBusiness: boolean;
+    },
   ): Promise<{ passed: boolean; reason?: string }> {
-    // Filter 1: Not private
-    if (user.is_private) {
+    const { 
+      minFollowerCount, 
+      maxFollowerCount, 
+      includePrivateAccounts, 
+      minMediaCount, 
+      requireVerified, 
+      requireBusiness 
+    } = filters;
+
+    // Filter 1: Private account check
+    if (user.is_private && !includePrivateAccounts) {
       return { passed: false, reason: 'Account is private' };
     }
 
@@ -190,18 +228,32 @@ export class SearchAccountsJobProcessor {
       };
     }
 
-    // Filter 3: Has posted in the last 30 days
-    // Note: We need to check if user has recent activity
-    // For now, we'll check if they have media_count > 0 and assume recent activity
-    // In a real implementation, you might want to fetch recent media via Hiker API
-    const mediaCount = user.media_count || 0;
-    if (mediaCount === 0) {
-      return { passed: false, reason: 'No media posts found' };
+    // Filter 3: Maximum follower count (if specified)
+    if (maxFollowerCount && followerCount > maxFollowerCount) {
+      return {
+        passed: false,
+        reason: `Follower count ${followerCount} above maximum ${maxFollowerCount}`,
+      };
     }
 
-    // TODO: Implement actual "last 30 days" check by fetching recent media
-    // This would require additional Hiker API calls which might be expensive
-    // For now, we assume accounts with media have recent activity
+    // Filter 4: Minimum media count (proxy for recent activity)
+    const mediaCount = user.media_count || 0;
+    if (mediaCount < minMediaCount) {
+      return {
+        passed: false,
+        reason: `Media count ${mediaCount} below minimum ${minMediaCount}`,
+      };
+    }
+
+    // Filter 5: Verified account requirement
+    if (requireVerified && !user.is_verified) {
+      return { passed: false, reason: 'Account is not verified' };
+    }
+
+    // Filter 6: Business account requirement
+    if (requireBusiness && !user.is_business) {
+      return { passed: false, reason: 'Account is not a business account' };
+    }
 
     return { passed: true };
   }

@@ -49,6 +49,59 @@ export class BulkSearchAccountsDto {
   @IsNumber()
   @Min(0)
   minFollowerCount?: number = 10000;
+
+  @ApiProperty({
+    description: 'Maximum follower count filter (optional upper limit)',
+    example: 10000000,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  maxFollowerCount?: number;
+
+  @ApiProperty({
+    description: 'Include private accounts in results',
+    example: false,
+    default: false,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Boolean)
+  includePrivateAccounts?: boolean = false;
+
+  @ApiProperty({
+    description: 'Minimum media count (proxy for recent activity)',
+    example: 1,
+    default: 1,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  minMediaCount?: number = 1;
+
+  @ApiProperty({
+    description: 'Only include verified accounts',
+    example: false,
+    default: false,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Boolean)
+  requireVerified?: boolean = false;
+
+  @ApiProperty({
+    description: 'Only include business accounts',
+    example: false,
+    default: false,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Boolean)
+  requireBusiness?: boolean = false;
 }
 
 export class BulkSearchResponseDto {
