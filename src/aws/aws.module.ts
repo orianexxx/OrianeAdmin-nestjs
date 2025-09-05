@@ -11,6 +11,7 @@ export const SQS_INSTAGRAM_HANDLES_SERVICE = 'SQS_INSTAGRAM_HANDLES_SERVICE';
 export const SQS_INSTAGRAM_ACQUISITION_SERVICE =
   'SQS_INSTAGRAM_ACQUISITION_SERVICE';
 export const SQS_INSTAGRAM_CONTENT_SERVICE = 'SQS_INSTAGRAM_CONTENT_SERVICE';
+export const SQS_SEARCH_ACCOUNTS_SERVICE = 'SQS_SEARCH_ACCOUNTS_SERVICE';
 
 const getSqsUrl = (configService: ConfigService, envVar: string) => {
   const queue = configService.get<string>(envVar);
@@ -84,6 +85,16 @@ const getSqsUrl = (configService: ConfigService, envVar: string) => {
       },
       inject: [ConfigService],
     },
+    {
+      provide: SQS_SEARCH_ACCOUNTS_SERVICE,
+      useFactory: async (configService: ConfigService) => {
+        const queueUrl = getSqsUrl(configService, 'ORN_SQS_SEARCH_ACCOUNTS');
+        const service = new AwsSqsService(configService, queueUrl);
+        await service.onModuleInit();
+        return service;
+      },
+      inject: [ConfigService],
+    },
     AwsS3Service,
     AwsOsService,
     AwsCognitoService,
@@ -94,6 +105,7 @@ const getSqsUrl = (configService: ConfigService, envVar: string) => {
     SQS_INSTAGRAM_ACQUISITION_SERVICE,
     SQS_INSTAGRAM_CONTENT_SERVICE,
     SQS_INSTAGRAM_HANDLES_SERVICE,
+    SQS_SEARCH_ACCOUNTS_SERVICE,
     AwsS3Service,
     AwsOsService,
     AwsCognitoService,

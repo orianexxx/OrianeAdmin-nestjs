@@ -6,8 +6,9 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-// import { InjectQueue } from '@nestjs/bull';
-// import { Queue } from 'bull';
+import { Inject } from '@nestjs/common';
+import { AwsSqsService } from '../../aws/aws.sqs.service';
+import { SQS_SEARCH_ACCOUNTS_SERVICE } from '../../aws/aws.module';
 import { HikerApiClientService } from '../hiker-api-client/hiker-api-client.service';
 import { OrianeUser } from '../../entities/oriane-user.entity';
 import {
@@ -21,7 +22,7 @@ import {
   BulkSearchResponseDto,
   SearchJobStatusDto,
 } from './dto/bulk-search-accounts.dto';
-// import { BulkSearchJobData } from './search-accounts-job.processor';
+import { BulkSearchJobData } from './search-accounts-job.processor';
 
 @Injectable()
 export class SearchAccountsService {
@@ -35,8 +36,8 @@ export class SearchAccountsService {
     private readonly searchJobRepository: Repository<SearchAccountJob>,
     @InjectRepository(SearchAccountResult)
     private readonly searchResultRepository: Repository<SearchAccountResult>,
-    // @InjectQueue('searchAccountsQueue')
-    // private readonly searchQueue: Queue,
+    @Inject(SQS_SEARCH_ACCOUNTS_SERVICE)
+    private readonly searchSqsService: AwsSqsService,
   ) {}
 
   async searchAccountsByKeyword(
@@ -111,38 +112,25 @@ export class SearchAccountsService {
       ])) as SearchAccountJob;
 
       // Add job to queue
-      // const jobData: BulkSearchJobData = {
-      //   jobId: savedJob.id,
-      //   keywords: dto.keywords,
-      //   resultsPerKeyword: dto.resultsPerKeyword || 100,
-      //   minFollowerCount: dto.minFollowers || 10000,
-      //   maxFollowerCount: dto.maxFollowers,
-      //   includePrivateAccounts: dto.includePrivateAccounts || false,
-      //   minMediaCount: dto.minPostsInLastMonth || 1,
-      //   requireVerified: dto.requireVerified || false,
-      //   requireBusiness: dto.requireBusiness || false,
-      // };
+      const jobData: BulkSearchJobData = {
+        jobId: savedJob.id,
+        keywords: dto.keywords,
+        resultsPerKeyword: dto.resultsPerKeyword || 100,
+        minFollowerCount: dto.minFollowers || 10000,
+        maxFollowerCount: dto.maxFollowers,
+        includePrivateAccounts: dto.includePrivateAccounts || false,
+        minMediaCount: dto.minPostsInLastMonth || 1,
+        requireVerified: dto.requireVerified || false,
+        requireBusiness: dto.requireBusiness || false,
+      };
 
-      // Temporarily disabled - Redis/Queue not available in App Runner
-      throw new InternalServerErrorException(
-        'Bulk search temporarily disabled - queue system unavailable',
-      );
-
-      // this.logger.log(`Adding job to queue...`);
-      // await Promise.race([
-      //   this.searchQueue.add('bulkSearchAccounts', jobData, {
-      //     removeOnComplete: 10, // Keep last 10 completed jobs
-      //     removeOnFail: 50, // Keep last 50 failed jobs
-      //     attempts: 3,
-      //     backoff: {
-      //       type: 'exponential',
-      //       delay: 5000,
-      //     },
-      //   }),
-      //   new Promise((_, reject) =>
-      //     setTimeout(() => reject(new Error('Queue add timeout')), 10000),
-      //   ),
-      // ]);
+      this.logger.log(`Sending job to SQS queue...`);
+      await Promise.race([
+        this.searchSqsService.sendMessage(jobData),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('SQS send timeout')), 10000),
+        ),
+      ]);
 
       // Calculate estimated time (roughly 2 seconds per keyword + processing time)
       const estimatedTimeMinutes = Math.ceil((dto.keywords.length * 2) / 60);
@@ -165,9 +153,9 @@ export class SearchAccountsService {
         throw new InternalServerErrorException(
           'Database connection timeout. Please try again.',
         );
-      } else if (error.message === 'Queue add timeout') {
+              } else if (error.message === 'SQS send timeout') {
         throw new InternalServerErrorException(
-          'Redis queue connection timeout. Please try again.',
+          'SQS queue connection timeout. Please try again.',
         );
       }
 
@@ -203,19 +191,19 @@ export class SearchAccountsService {
       };
     }
 
-    // Test Redis/Queue connection
+    // Test SQS connection 
     try {
       const start = Date.now();
-      // await this.searchQueue.add(
-      //   'healthCheck',
-      //   { test: true },
-      //   { removeOnComplete: 1 },
-      // );
-      results.redis.connected = true;
+      // Test SQS by sending a small health check message
+      await this.searchSqsService.sendMessage({ 
+        type: 'healthCheck', 
+        timestamp: new Date().toISOString() 
+      });
+      results.redis.connected = true; // Keep same structure for now
       results.redis.responseTime = Date.now() - start;
-      this.logger.log(`Redis connection OK (${results.redis.responseTime}ms)`);
+      this.logger.log(`SQS connection OK (${results.redis.responseTime}ms)`);
     } catch (error) {
-      this.logger.error(`Redis connection failed: ${error.message}`);
+      this.logger.error(`SQS connection failed: ${error.message}`);
       results.redis = {
         connected: false,
         responseTime: 0,
