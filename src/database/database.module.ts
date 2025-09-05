@@ -14,6 +14,8 @@ import { AiWarning } from 'src/entities/ai-warnings.entity';
 import { AiJob } from 'src/entities/ai-jobs.entity';
 import { AiJobsRun } from 'src/entities/ai-jobs-run.entity';
 import { AiResult } from 'src/entities/ai-results.entity';
+import { SearchAccountJob } from 'src/entities/search-account-job.entity';
+import { SearchAccountResult } from 'src/entities/search-account-result.entity';
 
 
 @Global()
@@ -41,6 +43,8 @@ import { AiResult } from 'src/entities/ai-results.entity';
           AiJob,
           AiJobsRun,
           AiResult,
+          SearchAccountJob,
+          SearchAccountResult,
         ],
         synchronize: false,
         ssl:
