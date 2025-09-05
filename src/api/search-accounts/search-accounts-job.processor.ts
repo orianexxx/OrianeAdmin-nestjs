@@ -37,16 +37,16 @@ export class SearchAccountsJobProcessor {
 
   @Process('bulkSearchAccounts')
   async handleBulkSearch(job: Job<BulkSearchJobData>): Promise<void> {
-    const { 
-      jobId, 
-      keywords, 
-      resultsPerKeyword, 
+    const {
+      jobId,
+      keywords,
+      resultsPerKeyword,
       minFollowerCount,
       maxFollowerCount,
       includePrivateAccounts,
       minMediaCount,
       requireVerified,
-      requireBusiness
+      requireBusiness,
     } = job.data;
     this.logger.log(
       `Starting bulk search job ${jobId} with ${keywords.length} keywords`,
@@ -117,18 +117,15 @@ export class SearchAccountsJobProcessor {
               accountResult.isBusiness = profileUser.is_business || false;
               accountResult.category = profileUser.category || '';
 
-                              // Apply filters with detailed profile data
-                const filterResult = await this.applyFilters(
-                  profileUser,
-                  {
-                    minFollowerCount,
-                    maxFollowerCount,
-                    includePrivateAccounts,
-                    minMediaCount,
-                    requireVerified,
-                    requireBusiness,
-                  },
-                );
+              // Apply filters with detailed profile data
+              const filterResult = await this.applyFilters(profileUser, {
+                minFollowerCount,
+                maxFollowerCount,
+                includePrivateAccounts,
+                minMediaCount,
+                requireVerified,
+                requireBusiness,
+              });
               accountResult.passedFilter = filterResult.passed;
               accountResult.filterReason = filterResult.reason;
 
@@ -140,8 +137,8 @@ export class SearchAccountsJobProcessor {
                 totalFilteredAccounts++;
               }
 
-              // Small delay to avoid overwhelming the API
-              await this.sleep(500);
+              // Small delay to avoid overwhelming the API (increased for 2 API calls per account)
+              await this.sleep(1000);
             } catch (error) {
               this.logger.error(
                 `Error processing user ${user.username}: ${error.message}`,
@@ -205,13 +202,13 @@ export class SearchAccountsJobProcessor {
       requireBusiness: boolean;
     },
   ): Promise<{ passed: boolean; reason?: string }> {
-    const { 
-      minFollowerCount, 
-      maxFollowerCount, 
-      includePrivateAccounts, 
-      minMediaCount, 
-      requireVerified, 
-      requireBusiness 
+    const {
+      minFollowerCount,
+      maxFollowerCount,
+      includePrivateAccounts,
+      minMediaCount,
+      requireVerified,
+      requireBusiness,
     } = filters;
 
     // Filter 1: Private account check
@@ -236,13 +233,26 @@ export class SearchAccountsJobProcessor {
       };
     }
 
-    // Filter 4: Minimum media count (proxy for recent activity)
-    const mediaCount = user.media_count || 0;
-    if (mediaCount < minMediaCount) {
-      return {
-        passed: false,
-        reason: `Media count ${mediaCount} below minimum ${minMediaCount}`,
-      };
+    // Filter 4: Recent activity check (posts in last 30 days)
+    if (minMediaCount > 0) {
+      try {
+        const recentMediaCount = await this.getRecentMediaCount(user.pk);
+        if (recentMediaCount < minMediaCount) {
+          return {
+            passed: false,
+            reason: `Only ${recentMediaCount} posts in last 30 days, below minimum ${minMediaCount}`,
+          };
+        }
+      } catch (error) {
+        // If we can't fetch media, fall back to total media count
+        const totalMediaCount = user.media_count || 0;
+        if (totalMediaCount < minMediaCount) {
+          return {
+            passed: false,
+            reason: `Could not verify recent activity, total media count ${totalMediaCount} below minimum ${minMediaCount}`,
+          };
+        }
+      }
     }
 
     // Filter 5: Verified account requirement
@@ -256,6 +266,30 @@ export class SearchAccountsJobProcessor {
     }
 
     return { passed: true };
+  }
+
+  private async getRecentMediaCount(userId: string): Promise<number> {
+    try {
+      // Get user's recent media
+      const mediaResponse = await this.hikerApiService.getUserMedias(userId);
+      
+      if (!mediaResponse?.items || !Array.isArray(mediaResponse.items)) {
+        return 0;
+      }
+
+      const thirtyDaysAgo = Date.now() - (30 * 24 * 60 * 60 * 1000); // 30 days in milliseconds
+      
+      // Count media posted in the last 30 days
+      const recentMedia = mediaResponse.items.filter((media: any) => {
+        const mediaTimestamp = media.taken_at ? media.taken_at * 1000 : 0; // Convert to milliseconds
+        return mediaTimestamp >= thirtyDaysAgo;
+      });
+
+      return recentMedia.length;
+    } catch (error) {
+      this.logger.warn(`Could not fetch recent media for user ${userId}: ${error.message}`);
+      throw error; // Let the caller handle fallback
+    }
   }
 
   private async updateJobStatus(

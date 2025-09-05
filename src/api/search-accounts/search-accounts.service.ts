@@ -109,10 +109,10 @@ export class SearchAccountsService {
         jobId: savedJob.id,
         keywords: dto.keywords,
         resultsPerKeyword: dto.resultsPerKeyword || 100,
-        minFollowerCount: dto.minFollowerCount || 10000,
-        maxFollowerCount: dto.maxFollowerCount,
+        minFollowerCount: dto.minFollowers || 10000,
+        maxFollowerCount: dto.maxFollowers,
         includePrivateAccounts: dto.includePrivateAccounts || false,
-        minMediaCount: dto.minMediaCount || 1,
+        minMediaCount: dto.minPostsInLastMonth || 1,
         requireVerified: dto.requireVerified || false,
         requireBusiness: dto.requireBusiness || false,
       };
