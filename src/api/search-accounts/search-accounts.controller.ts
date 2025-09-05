@@ -102,6 +102,21 @@ export class SearchAccountsController {
     return result;
   }
 
+  @Get('health')
+  @ApiOperation({
+    summary: 'Health check for search accounts service',
+    description:
+      'Checks database and Redis queue connectivity for debugging production issues',
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Health check results',
+  })
+  async healthCheck() {
+    this.logger.log('Performing health check...');
+    return await this.searchAccountsService.healthCheck();
+  }
+
   @Get('job/:searchAccountsId/status')
   @ApiOperation({
     summary: 'Get bulk search job status',

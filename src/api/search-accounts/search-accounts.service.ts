@@ -93,7 +93,7 @@ export class SearchAccountsService {
     this.logger.log(`Starting bulk search for ${dto.keywords.length} keywords`);
 
     try {
-      // Create job record in database
+      // Create job record in database with timeout protection
       const searchJob = new SearchAccountJob();
       searchJob.keywords = dto.keywords;
       searchJob.totalKeywords = dto.keywords.length;
@@ -102,7 +102,13 @@ export class SearchAccountsService {
       searchJob.totalFoundAccounts = 0;
       searchJob.filteredAccounts = 0;
 
-      const savedJob = await this.searchJobRepository.save(searchJob);
+      this.logger.log(`Saving job to database...`);
+      const savedJob = (await Promise.race([
+        this.searchJobRepository.save(searchJob),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Database save timeout')), 10000),
+        ),
+      ])) as SearchAccountJob;
 
       // Add job to queue
       const jobData: BulkSearchJobData = {
@@ -117,15 +123,21 @@ export class SearchAccountsService {
         requireBusiness: dto.requireBusiness || false,
       };
 
-      await this.searchQueue.add('bulkSearchAccounts', jobData, {
-        removeOnComplete: 10, // Keep last 10 completed jobs
-        removeOnFail: 50, // Keep last 50 failed jobs
-        attempts: 3,
-        backoff: {
-          type: 'exponential',
-          delay: 5000,
-        },
-      });
+      this.logger.log(`Adding job to queue...`);
+      await Promise.race([
+        this.searchQueue.add('bulkSearchAccounts', jobData, {
+          removeOnComplete: 10, // Keep last 10 completed jobs
+          removeOnFail: 50, // Keep last 50 failed jobs
+          attempts: 3,
+          backoff: {
+            type: 'exponential',
+            delay: 5000,
+          },
+        }),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Queue add timeout')), 10000),
+        ),
+      ]);
 
       // Calculate estimated time (roughly 2 seconds per keyword + processing time)
       const estimatedTimeMinutes = Math.ceil((dto.keywords.length * 2) / 60);
@@ -138,9 +150,63 @@ export class SearchAccountsService {
         message: 'Bulk search job started successfully',
       };
     } catch (error) {
-      this.logger.error(`Error starting bulk search: ${error.message}`);
-      throw new InternalServerErrorException('Failed to start bulk search job');
+      this.logger.error(
+        `Error starting bulk search: ${error.message}`,
+        error.stack,
+      );
+
+      // Provide more specific error messages
+      if (error.message === 'Database save timeout') {
+        throw new InternalServerErrorException(
+          'Database connection timeout. Please try again.',
+        );
+      } else if (error.message === 'Queue add timeout') {
+        throw new InternalServerErrorException(
+          'Redis queue connection timeout. Please try again.',
+        );
+      }
+
+      throw new InternalServerErrorException(
+        `Failed to start bulk search job: ${error.message}`,
+      );
     }
+  }
+
+  async healthCheck() {
+    const results: any = {
+      timestamp: new Date().toISOString(),
+      database: { connected: false, responseTime: 0 },
+      redis: { connected: false, responseTime: 0 },
+      overall: 'unhealthy'
+    };
+
+    // Test database connection
+    try {
+      const start = Date.now();
+      await this.searchJobRepository.query('SELECT 1');
+      results.database.connected = true;
+      results.database.responseTime = Date.now() - start;
+      this.logger.log(`Database connection OK (${results.database.responseTime}ms)`);
+    } catch (error) {
+      this.logger.error(`Database connection failed: ${error.message}`);
+      results.database = { connected: false, responseTime: 0, error: error.message };
+    }
+
+    // Test Redis/Queue connection
+    try {
+      const start = Date.now();
+      await this.searchQueue.add('healthCheck', { test: true }, { removeOnComplete: 1 });
+      results.redis.connected = true;
+      results.redis.responseTime = Date.now() - start;
+      this.logger.log(`Redis connection OK (${results.redis.responseTime}ms)`);
+    } catch (error) {
+      this.logger.error(`Redis connection failed: ${error.message}`);
+      results.redis = { connected: false, responseTime: 0, error: error.message };
+    }
+
+    results.overall = results.database.connected && results.redis.connected ? 'healthy' : 'unhealthy';
+    
+    return results;
   }
 
   async getJobStatus(searchAccountsId: string): Promise<SearchJobStatusDto> {
