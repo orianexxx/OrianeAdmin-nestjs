@@ -7,9 +7,9 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { HikerApiClientService } from 'src/api/hiker-api-client/hiker-api-client.service';
-import { InstaProfile } from 'src/entities/insta-profiles.entity';
-import { OrianeUser } from 'src/entities/oriane-user.entity';
+import { HikerApiClientService } from '../../../api/hiker-api-client/hiker-api-client.service';
+import { InstaProfile } from '../../../entities/insta-profiles.entity';
+import { OrianeUser } from '../../../entities/oriane-user.entity';
 
 @Injectable()
 export class ProfileCollectorService {

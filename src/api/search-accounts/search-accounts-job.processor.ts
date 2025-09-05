@@ -243,7 +243,7 @@ export class SearchAccountsJobProcessor {
             reason: `Only ${recentMediaCount} posts in last 30 days, below minimum ${minMediaCount}`,
           };
         }
-      } catch (error) {
+      } catch {
         // If we can't fetch media, fall back to total media count
         const totalMediaCount = user.media_count || 0;
         if (totalMediaCount < minMediaCount) {
@@ -272,13 +272,13 @@ export class SearchAccountsJobProcessor {
     try {
       // Get user's recent media
       const mediaResponse = await this.hikerApiService.getUserMedias(userId);
-      
+
       if (!mediaResponse?.items || !Array.isArray(mediaResponse.items)) {
         return 0;
       }
 
-      const thirtyDaysAgo = Date.now() - (30 * 24 * 60 * 60 * 1000); // 30 days in milliseconds
-      
+      const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000; // 30 days in milliseconds
+
       // Count media posted in the last 30 days
       const recentMedia = mediaResponse.items.filter((media: any) => {
         const mediaTimestamp = media.taken_at ? media.taken_at * 1000 : 0; // Convert to milliseconds
@@ -287,7 +287,9 @@ export class SearchAccountsJobProcessor {
 
       return recentMedia.length;
     } catch (error) {
-      this.logger.warn(`Could not fetch recent media for user ${userId}: ${error.message}`);
+      this.logger.warn(
+        `Could not fetch recent media for user ${userId}: ${error.message}`,
+      );
       throw error; // Let the caller handle fallback
     }
   }

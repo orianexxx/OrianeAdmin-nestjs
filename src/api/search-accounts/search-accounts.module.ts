@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { BullModule } from '@nestjs/bull';
+// import { BullModule } from '@nestjs/bull';
 import { SearchAccountsController } from './search-accounts.controller';
 import { SearchAccountsService } from './search-accounts.service';
 import { SearchAccountsJobProcessor } from './search-accounts-job.processor';
@@ -18,9 +18,9 @@ import { HikerApiClientModule } from '../hiker-api-client/hiker-api-client.modul
       SearchAccountJob,
       SearchAccountResult,
     ]),
-    BullModule.registerQueue({
-      name: 'searchAccountsQueue',
-    }),
+    // BullModule.registerQueue({
+    //   name: 'searchAccountsQueue',
+    // }),
     HikerApiClientModule,
   ],
   controllers: [SearchAccountsController],

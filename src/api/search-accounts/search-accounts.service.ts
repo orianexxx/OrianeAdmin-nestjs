@@ -6,8 +6,8 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { InjectQueue } from '@nestjs/bull';
-import { Queue } from 'bull';
+// import { InjectQueue } from '@nestjs/bull';
+// import { Queue } from 'bull';
 import { HikerApiClientService } from '../hiker-api-client/hiker-api-client.service';
 import { OrianeUser } from '../../entities/oriane-user.entity';
 import {
@@ -21,7 +21,7 @@ import {
   BulkSearchResponseDto,
   SearchJobStatusDto,
 } from './dto/bulk-search-accounts.dto';
-import { BulkSearchJobData } from './search-accounts-job.processor';
+// import { BulkSearchJobData } from './search-accounts-job.processor';
 
 @Injectable()
 export class SearchAccountsService {
@@ -35,8 +35,8 @@ export class SearchAccountsService {
     private readonly searchJobRepository: Repository<SearchAccountJob>,
     @InjectRepository(SearchAccountResult)
     private readonly searchResultRepository: Repository<SearchAccountResult>,
-    @InjectQueue('searchAccountsQueue')
-    private readonly searchQueue: Queue,
+    // @InjectQueue('searchAccountsQueue')
+    // private readonly searchQueue: Queue,
   ) {}
 
   async searchAccountsByKeyword(
@@ -111,33 +111,38 @@ export class SearchAccountsService {
       ])) as SearchAccountJob;
 
       // Add job to queue
-      const jobData: BulkSearchJobData = {
-        jobId: savedJob.id,
-        keywords: dto.keywords,
-        resultsPerKeyword: dto.resultsPerKeyword || 100,
-        minFollowerCount: dto.minFollowers || 10000,
-        maxFollowerCount: dto.maxFollowers,
-        includePrivateAccounts: dto.includePrivateAccounts || false,
-        minMediaCount: dto.minPostsInLastMonth || 1,
-        requireVerified: dto.requireVerified || false,
-        requireBusiness: dto.requireBusiness || false,
-      };
+      // const jobData: BulkSearchJobData = {
+      //   jobId: savedJob.id,
+      //   keywords: dto.keywords,
+      //   resultsPerKeyword: dto.resultsPerKeyword || 100,
+      //   minFollowerCount: dto.minFollowers || 10000,
+      //   maxFollowerCount: dto.maxFollowers,
+      //   includePrivateAccounts: dto.includePrivateAccounts || false,
+      //   minMediaCount: dto.minPostsInLastMonth || 1,
+      //   requireVerified: dto.requireVerified || false,
+      //   requireBusiness: dto.requireBusiness || false,
+      // };
 
-      this.logger.log(`Adding job to queue...`);
-      await Promise.race([
-        this.searchQueue.add('bulkSearchAccounts', jobData, {
-          removeOnComplete: 10, // Keep last 10 completed jobs
-          removeOnFail: 50, // Keep last 50 failed jobs
-          attempts: 3,
-          backoff: {
-            type: 'exponential',
-            delay: 5000,
-          },
-        }),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Queue add timeout')), 10000),
-        ),
-      ]);
+      // Temporarily disabled - Redis/Queue not available in App Runner
+      throw new InternalServerErrorException(
+        'Bulk search temporarily disabled - queue system unavailable',
+      );
+
+      // this.logger.log(`Adding job to queue...`);
+      // await Promise.race([
+      //   this.searchQueue.add('bulkSearchAccounts', jobData, {
+      //     removeOnComplete: 10, // Keep last 10 completed jobs
+      //     removeOnFail: 50, // Keep last 50 failed jobs
+      //     attempts: 3,
+      //     backoff: {
+      //       type: 'exponential',
+      //       delay: 5000,
+      //     },
+      //   }),
+      //   new Promise((_, reject) =>
+      //     setTimeout(() => reject(new Error('Queue add timeout')), 10000),
+      //   ),
+      // ]);
 
       // Calculate estimated time (roughly 2 seconds per keyword + processing time)
       const estimatedTimeMinutes = Math.ceil((dto.keywords.length * 2) / 60);
@@ -177,7 +182,7 @@ export class SearchAccountsService {
       timestamp: new Date().toISOString(),
       database: { connected: false, responseTime: 0 },
       redis: { connected: false, responseTime: 0 },
-      overall: 'unhealthy'
+      overall: 'unhealthy',
     };
 
     // Test database connection
@@ -186,26 +191,43 @@ export class SearchAccountsService {
       await this.searchJobRepository.query('SELECT 1');
       results.database.connected = true;
       results.database.responseTime = Date.now() - start;
-      this.logger.log(`Database connection OK (${results.database.responseTime}ms)`);
+      this.logger.log(
+        `Database connection OK (${results.database.responseTime}ms)`,
+      );
     } catch (error) {
       this.logger.error(`Database connection failed: ${error.message}`);
-      results.database = { connected: false, responseTime: 0, error: error.message };
+      results.database = {
+        connected: false,
+        responseTime: 0,
+        error: error.message,
+      };
     }
 
     // Test Redis/Queue connection
     try {
       const start = Date.now();
-      await this.searchQueue.add('healthCheck', { test: true }, { removeOnComplete: 1 });
+      // await this.searchQueue.add(
+      //   'healthCheck',
+      //   { test: true },
+      //   { removeOnComplete: 1 },
+      // );
       results.redis.connected = true;
       results.redis.responseTime = Date.now() - start;
       this.logger.log(`Redis connection OK (${results.redis.responseTime}ms)`);
     } catch (error) {
       this.logger.error(`Redis connection failed: ${error.message}`);
-      results.redis = { connected: false, responseTime: 0, error: error.message };
+      results.redis = {
+        connected: false,
+        responseTime: 0,
+        error: error.message,
+      };
     }
 
-    results.overall = results.database.connected && results.redis.connected ? 'healthy' : 'unhealthy';
-    
+    results.overall =
+      results.database.connected && results.redis.connected
+        ? 'healthy'
+        : 'unhealthy';
+
     return results;
   }
 

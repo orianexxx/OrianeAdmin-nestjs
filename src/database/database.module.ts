@@ -1,22 +1,21 @@
+import * as fs from 'fs';
+import { join } from 'path';
 import { Module, Global } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { join } from 'path';
-import * as fs from 'fs';
 import { DatabaseService } from './database.service';
-import { OrianeUser } from 'src/entities/oriane-user.entity';
-import { InstaProfile } from 'src/entities/insta-profiles.entity';
-import { InstaContent } from 'src/entities/content.entity';
-import { GlobalEvent } from 'src/entities/global-events.entity';
-import { ExtractionError } from 'src/entities/extraction-errors.entity';
-import { AiError } from 'src/entities/ai-errors.entity';
-import { AiWarning } from 'src/entities/ai-warnings.entity';
-import { AiJob } from 'src/entities/ai-jobs.entity';
-import { AiJobsRun } from 'src/entities/ai-jobs-run.entity';
-import { AiResult } from 'src/entities/ai-results.entity';
-import { SearchAccountJob } from 'src/entities/search-account-job.entity';
-import { SearchAccountResult } from 'src/entities/search-account-result.entity';
-
+import { OrianeUser } from '../entities/oriane-user.entity';
+import { InstaProfile } from '../entities/insta-profiles.entity';
+import { InstaContent } from '../entities/content.entity';
+import { GlobalEvent } from '../entities/global-events.entity';
+import { ExtractionError } from '../entities/extraction-errors.entity';
+import { AiError } from '../entities/ai-errors.entity';
+import { AiWarning } from '../entities/ai-warnings.entity';
+import { AiJob } from '../entities/ai-jobs.entity';
+import { AiJobsRun } from '../entities/ai-jobs-run.entity';
+import { AiResult } from '../entities/ai-results.entity';
+import { SearchAccountJob } from '../entities/search-account-job.entity';
+import { SearchAccountResult } from '../entities/search-account-result.entity';
 
 @Global()
 @Module({

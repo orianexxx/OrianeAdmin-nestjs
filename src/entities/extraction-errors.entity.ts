@@ -29,9 +29,9 @@ export class ExtractionError {
   @Column({ type: 'text', name: 'error', nullable: false })
   error: string;
 
-  @ManyToOne(() => InstaContent, (instaContent) => instaContent.errors, {
+  @ManyToOne('InstaContent', 'errors', {
     nullable: false,
   })
   @JoinColumn({ name: 'code', referencedColumnName: 'code' })
-  relatedContent: InstaContent;
+  relatedContent: any;
 }

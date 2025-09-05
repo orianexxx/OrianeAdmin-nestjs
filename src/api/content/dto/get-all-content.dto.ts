@@ -1,5 +1,5 @@
 import { IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
-import { InstaContent } from 'src/entities/content.entity';
+import { InstaContent } from '../../../entities/content.entity';
 
 export class GetAllContentDto {
   @IsEnum(['monitored', 'watched'])
