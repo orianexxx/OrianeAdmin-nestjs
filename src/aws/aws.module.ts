@@ -7,6 +7,21 @@ import { AwsCognitoService } from './aws.cognito.service';
 
 export const SQS_CONTENT_SERVICE = 'SQS_CONTENT_SERVICE';
 export const SQS_SSCD_MODEL_SERVICE = 'SQS_SSCD_MODEL_SERVICE';
+export const SQS_INSTAGRAM_HANDLES_SERVICE = 'SQS_INSTAGRAM_HANDLES_SERVICE';
+export const SQS_INSTAGRAM_ACQUISITION_SERVICE =
+  'SQS_INSTAGRAM_ACQUISITION_SERVICE';
+export const SQS_INSTAGRAM_CONTENT_SERVICE = 'SQS_INSTAGRAM_CONTENT_SERVICE';
+
+const getSqsUrl = (configService: ConfigService, envVar: string) => {
+  const queue = configService.get<string>(envVar);
+  if (!queue) throw new Error(`Missing ${envVar}`);
+  const region = configService.get<string>('AWS_REGION');
+  if (!region) throw new Error('Missing AWS_REGION');
+  const account = configService.get<string>('AWS_ACCOUNT');
+  if (!account) throw new Error('Missing AWS_ACCOUNT');
+  const queueUrl = `https://sqs.${region}.amazonaws.com/${account}/${queue}`;
+  return queueUrl;
+};
 
 @Module({
   imports: [ConfigModule],
@@ -36,6 +51,39 @@ export const SQS_SSCD_MODEL_SERVICE = 'SQS_SSCD_MODEL_SERVICE';
       },
       inject: [ConfigService],
     },
+    {
+      provide: SQS_INSTAGRAM_HANDLES_SERVICE,
+      useFactory: async (configService: ConfigService) => {
+        const queueUrl = getSqsUrl(configService, 'ORN_SQS_INSTAGRAM_HANDLES');
+        const service = new AwsSqsService(configService, queueUrl);
+        await service.onModuleInit();
+        return service;
+      },
+      inject: [ConfigService],
+    },
+    {
+      provide: SQS_INSTAGRAM_ACQUISITION_SERVICE,
+      useFactory: async (configService: ConfigService) => {
+        const queueUrl = getSqsUrl(
+          configService,
+          'ORN_SQS_INSTAGRAM_ACQUISITION',
+        );
+        const service = new AwsSqsService(configService, queueUrl);
+        await service.onModuleInit();
+        return service;
+      },
+      inject: [ConfigService],
+    },
+    {
+      provide: SQS_INSTAGRAM_CONTENT_SERVICE,
+      useFactory: async (configService: ConfigService) => {
+        const queueUrl = getSqsUrl(configService, 'ORN_SQS_INSTAGRAM_CONTENT');
+        const service = new AwsSqsService(configService, queueUrl);
+        await service.onModuleInit();
+        return service;
+      },
+      inject: [ConfigService],
+    },
     AwsS3Service,
     AwsOsService,
     AwsCognitoService,
@@ -43,6 +91,9 @@ export const SQS_SSCD_MODEL_SERVICE = 'SQS_SSCD_MODEL_SERVICE';
   exports: [
     SQS_CONTENT_SERVICE,
     SQS_SSCD_MODEL_SERVICE,
+    SQS_INSTAGRAM_ACQUISITION_SERVICE,
+    SQS_INSTAGRAM_CONTENT_SERVICE,
+    SQS_INSTAGRAM_HANDLES_SERVICE,
     AwsS3Service,
     AwsOsService,
     AwsCognitoService,

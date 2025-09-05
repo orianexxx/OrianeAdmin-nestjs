@@ -1,14 +1,14 @@
 import { NestFactory, Reflector } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
-import { AppModule } from './app.module';
-import { proxyInstagram } from './proxy';
 import * as dotenv from 'dotenv';
 import * as crypto from 'crypto';
 import * as express from 'express';
 import { HttpExceptionFilter } from './filters/http-exception.filter';
 import { RolesGuard } from './guards/roles.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { AppModule } from './app.module';
+import { proxyInstagram } from './proxy';
 
 dotenv.config();
 
