@@ -59,7 +59,7 @@ export class SearchAccountsJobProcessor {
     const minFollowerCount = 10000; // These could be stored in job record if needed
     const maxFollowerCount = null;
     const includePrivateAccounts = false;
-    const minMediaCount = 1;
+    const minMediaCount = 0; // Disabled - too strict for most accounts
     const requireVerified = false;
     const requireBusiness = false;
     this.logger.log(
