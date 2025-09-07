@@ -17,11 +17,11 @@ export class BulkSearchAccountsDto {
     description: 'Array of keywords to search for accounts',
     example: ['fashion', 'food', 'tennis', 'meme', 'news'],
     minItems: 1,
-    maxItems: 1000,
+    maxItems: 10000,
   })
   @IsArray()
   @ArrayMinSize(1)
-  @ArrayMaxSize(1000)
+  @ArrayMaxSize(10000)
   @IsString({ each: true })
   keywords: string[];
 

@@ -97,68 +97,83 @@ export class SearchAccountsJobProcessor {
 
           totalFoundAccounts += searchResults.users.length;
 
-          // Process and filter each account
-          for (const user of searchResults.users) {
-            try {
-              // Get detailed profile data for accurate follower counts
-              const detailedProfile =
-                await this.hikerApiService.getUserByUsername(user.username);
+          // Process accounts in batches for better performance
+          const batchSize = 5; // Process 5 accounts concurrently
+          const users = searchResults.users;
+          
+          for (let i = 0; i < users.length; i += batchSize) {
+            const batch = users.slice(i, i + batchSize);
+            
+            // Process batch concurrently
+            const batchPromises = batch.map(async (user) => {
+              try {
+                // Get detailed profile data for accurate follower counts
+                const detailedProfile =
+                  await this.hikerApiService.getUserByUsername(user.username);
 
-              if (!detailedProfile?.user) {
-                this.logger.warn(
-                  `Could not fetch profile for user: ${user.username}`,
+                if (!detailedProfile?.user) {
+                  this.logger.warn(
+                    `Could not fetch profile for user: ${user.username}`,
+                  );
+                  return { success: false, filtered: false };
+                }
+
+                const profileUser = detailedProfile.user;
+
+                const accountResult = new SearchAccountResult();
+                accountResult.jobId = jobId;
+                accountResult.keyword = keyword;
+                accountResult.username = profileUser.username;
+                accountResult.userPk = profileUser.pk;
+                accountResult.fullName = profileUser.full_name || '';
+                accountResult.isPrivate = profileUser.is_private;
+                accountResult.profilePicUrl = profileUser.profile_pic_url;
+                accountResult.isVerified = profileUser.is_verified;
+                accountResult.mediaCount = profileUser.media_count || 0;
+                accountResult.followerCount = profileUser.follower_count || 0;
+                accountResult.followingCount = profileUser.following_count || 0;
+                accountResult.biography = profileUser.biography || '';
+                accountResult.externalUrl = profileUser.external_url || '';
+                accountResult.accountType = profileUser.account_type || '';
+                accountResult.isBusiness = profileUser.is_business || false;
+                accountResult.category = profileUser.category || '';
+
+                // Apply filters with detailed profile data
+                const filterResult = await this.applyFilters(profileUser, {
+                  minFollowerCount,
+                  maxFollowerCount,
+                  includePrivateAccounts,
+                  minMediaCount,
+                  requireVerified,
+                  requireBusiness,
+                });
+                accountResult.passedFilter = filterResult.passed;
+                accountResult.filterReason = filterResult.reason;
+
+                // Save the result
+                await this.searchResultRepository.save(accountResult);
+
+                return { success: true, filtered: filterResult.passed };
+              } catch (error) {
+                this.logger.error(
+                  `Error processing user ${user.username}: ${error.message}`,
                 );
-                continue;
+                return { success: false, filtered: false };
               }
+            });
 
-              const profileUser = detailedProfile.user;
-
-              const accountResult = new SearchAccountResult();
-              accountResult.jobId = jobId;
-              accountResult.keyword = keyword;
-              accountResult.username = profileUser.username;
-              accountResult.userPk = profileUser.pk;
-              accountResult.fullName = profileUser.full_name || '';
-              accountResult.isPrivate = profileUser.is_private;
-              accountResult.profilePicUrl = profileUser.profile_pic_url;
-              accountResult.isVerified = profileUser.is_verified;
-              accountResult.mediaCount = profileUser.media_count || 0;
-              accountResult.followerCount = profileUser.follower_count || 0;
-              accountResult.followingCount = profileUser.following_count || 0;
-              accountResult.biography = profileUser.biography || '';
-              accountResult.externalUrl = profileUser.external_url || '';
-              accountResult.accountType = profileUser.account_type || '';
-              accountResult.isBusiness = profileUser.is_business || false;
-              accountResult.category = profileUser.category || '';
-
-              // Apply filters with detailed profile data
-              const filterResult = await this.applyFilters(profileUser, {
-                minFollowerCount,
-                maxFollowerCount,
-                includePrivateAccounts,
-                minMediaCount,
-                requireVerified,
-                requireBusiness,
-              });
-              accountResult.passedFilter = filterResult.passed;
-              accountResult.filterReason = filterResult.reason;
-
-              // Save the result
-              await this.searchResultRepository.save(accountResult);
-
-              // Count filtered accounts
-              if (filterResult.passed) {
+            // Wait for batch to complete
+            const batchResults = await Promise.all(batchPromises);
+            
+            // Count successful and filtered results
+            batchResults.forEach(result => {
+              if (result.success && result.filtered) {
                 totalFilteredAccounts++;
               }
+            });
 
-              // Small delay to avoid overwhelming the API (increased for 2 API calls per account)
-              await this.sleep(1000);
-            } catch (error) {
-              this.logger.error(
-                `Error processing user ${user.username}: ${error.message}`,
-              );
-              // Continue with next user instead of failing entire job
-            }
+            // Small delay between batches to avoid overwhelming the API
+            await this.sleep(200);
           }
         } catch (error) {
           this.logger.error(
@@ -180,8 +195,8 @@ export class SearchAccountsJobProcessor {
         // Update job progress for Bull UI
         // Progress tracking through database status updates
 
-        // Small delay to avoid overwhelming the API
-        await this.sleep(1000);
+        // Small delay between keywords (was 1000ms = 6+ minutes total)
+        await this.sleep(200);
       }
 
       // Mark job as completed (no CSV file URL needed since we generate on-demand)
