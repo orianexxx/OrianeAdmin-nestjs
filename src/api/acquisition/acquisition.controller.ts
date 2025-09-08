@@ -108,4 +108,28 @@ export class AcquisitionController {
     this.logger.log('Received request for SQS message format.');
     return this.acquisitionService.getMessageFormat();
   }
+
+  @Post('run-acquisition/update-video/:videoCode')
+  @ApiOperation({
+    summary: 'Trigger video content update for a specific video code',
+  })
+  @ApiParam({
+    name: 'videoCode',
+    description: 'The video code to process for content update',
+    type: String,
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Video content update triggered successfully.',
+  })
+  @ApiResponse({
+    status: 500,
+    description: 'Internal server error.',
+  })
+  async runVideoContentUpdate(@Param('videoCode') videoCode: string) {
+    this.logger.log(
+      `Received request to run video content update for code: ${videoCode}`,
+    );
+    return await this.acquisitionService.runVideoContentUpdate(videoCode);
+  }
 }

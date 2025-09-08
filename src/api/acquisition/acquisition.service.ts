@@ -8,7 +8,10 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Brackets } from 'typeorm';
-import { SQS_CONTENT_SERVICE } from '../../aws/aws.module';
+import {
+  SQS_CONTENT_SERVICE,
+  SQS_INSTAGRAM_CONTENT_SERVICE,
+} from '../../aws/aws.module';
 import { OrianeUser } from '../../entities/oriane-user.entity';
 import { GlobalEvent } from '../../entities/global-events.entity';
 import { AwsSqsService } from '../../aws/aws.sqs.service';
@@ -23,7 +26,10 @@ export class AcquisitionService {
     private readonly orianeUserRepository: Repository<OrianeUser>,
     @InjectRepository(GlobalEvent)
     private readonly globalEventRepository: Repository<GlobalEvent>,
-    @Inject(SQS_CONTENT_SERVICE) private readonly awsSqsService: AwsSqsService,
+    @Inject(SQS_CONTENT_SERVICE)
+    private readonly awsSqsAcquisitionService: AwsSqsService,
+    @Inject(SQS_INSTAGRAM_CONTENT_SERVICE)
+    private readonly awsSqsContentService: AwsSqsService,
   ) {}
 
   async runAcquisition(debug = false): Promise<{
@@ -146,7 +152,7 @@ export class AcquisitionService {
       for (const user of usersToDispatch) {
         if (!user.username) continue;
 
-        const messagePayload = this.createContentUpdateMessage(user.username);
+        const messagePayload = { username: user.username };
 
         if (debug)
           this.logger.debug(
@@ -154,7 +160,7 @@ export class AcquisitionService {
             JSON.stringify(messagePayload, null, 2),
           );
         try {
-          await this.awsSqsService.sendMessage(messagePayload);
+          await this.awsSqsAcquisitionService.sendMessage(messagePayload);
           dispatchedUsernames++;
           if (debug)
             this.logger.debug(
@@ -201,14 +207,14 @@ export class AcquisitionService {
         throw new NotFoundException(`User not found: ${username}`);
       }
 
-      const messagePayload = this.createContentUpdateMessage(username);
+      const messagePayload = { username };
 
       this.logger.log(
         `Sending SQS message for user ${username}:`,
         JSON.stringify(messagePayload, null, 2),
       );
 
-      await this.awsSqsService.sendMessage(messagePayload);
+      await this.awsSqsAcquisitionService.sendMessage(messagePayload);
 
       this.logger.log(
         `Content update SQS message successfully sent for user ${username}`,
@@ -374,5 +380,38 @@ export class AcquisitionService {
         action: 'string - Type of action to perform',
       },
     };
+  }
+
+  async runVideoContentUpdate(videoCode: string): Promise<{
+    success: boolean;
+    message: string;
+  }> {
+    try {
+      const messagePayload = { code: videoCode };
+
+      this.logger.log(
+        `Sending SQS message for video code ${videoCode}:`,
+        JSON.stringify(messagePayload, null, 2),
+      );
+
+      await this.awsSqsContentService.sendMessage(messagePayload);
+
+      this.logger.log(
+        `Video content update SQS message successfully sent for code ${videoCode}`,
+      );
+      return {
+        success: true,
+        message: `Video content update triggered for code ${videoCode}`,
+      };
+    } catch (error: any) {
+      this.logger.error(
+        `Error running video content update for code ${videoCode}: ${error.message}`,
+        error.stack,
+      );
+      if (error instanceof HttpException) throw error;
+      throw new InternalServerErrorException(
+        `Failed to run video content update for ${videoCode}`,
+      );
+    }
   }
 }

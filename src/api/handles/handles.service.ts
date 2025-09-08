@@ -5,6 +5,7 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
+  Inject,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, In, Not, IsNull, Repository } from 'typeorm';
@@ -18,6 +19,8 @@ import { InstaProfile } from '../../entities/insta-profiles.entity';
 import { InstaContent } from '../../entities/content.entity';
 import { applyTypeOrmFilters } from '../../utils/typeorm-filters.util';
 import { type ApiFilter } from '../../utils/api';
+import { AwsSqsService } from '../../aws/aws.sqs.service';
+import { SQS_INSTAGRAM_HANDLES_SERVICE } from '../../aws/aws.module';
 
 @Injectable()
 export class HandlesService {
@@ -30,6 +33,8 @@ export class HandlesService {
     private readonly instaProfileRepository: Repository<InstaProfile>,
     @InjectRepository(InstaContent)
     private readonly instaContentRepository: Repository<InstaContent>,
+    @Inject(SQS_INSTAGRAM_HANDLES_SERVICE)
+    private readonly sqsHandlesService: AwsSqsService,
   ) {}
 
   private getNextMonthStart(): Date {
@@ -90,12 +95,12 @@ export class HandlesService {
           }
 
           setImmediate(() => {
-            this.processUsernamesInBackground(usernames);
+            this.processUsernamesViaSqs(usernames);
           });
 
           resolve({
             success: true,
-            message: `CSV received with ${usernames.length} usernames. Processing started in background.`,
+            message: `CSV received with ${usernames.length} usernames. Messages sent to SQS for processing.`,
           });
         },
         error: (err: any) => {
@@ -114,52 +119,47 @@ export class HandlesService {
     });
   }
 
-  async processUsernamesInBackground(usernames: string[]): Promise<void> {
+  async processUsernamesViaSqs(usernames: string[]): Promise<void> {
     this.logger.log(
-      `Starting background processing for ${usernames.length} usernames.`,
+      `Sending ${usernames.length} usernames to SQS for processing.`,
     );
-    let successCount = 0;
-    let errorCount = 0;
 
-    for (const username of usernames) {
-      if (!username || typeof username !== 'string' || username.trim() === '') {
-        this.logger.warn(`Skipping invalid username entry: '${username}'`);
-        errorCount++;
-        continue;
-      }
-      try {
-        const trimmedUsername = username.trim();
-        const existingUser = await this.orianeUserRepository.findOneBy({
-          username: trimmedUsername,
-        });
-        if (existingUser) {
-          if (!existingUser.isWatched) {
-            existingUser.isWatched = true;
-            // TODO: Potentially update other fields like nextCheckAt for consistency
-            await this.orianeUserRepository.save(existingUser);
-            this.logger.log(
-              `Username ${trimmedUsername} already existed, marked as watched.`,
-            );
-          } else {
-            this.logger.log(
-              `Username ${trimmedUsername} already exists and is watched. Skipping.`,
-            );
-          }
-        } else {
-          await this.addWatchedHandleInternal(trimmedUsername);
-        }
-        successCount++;
-      } catch (error: any) {
-        errorCount++;
-        this.logger.error(
-          `Error background processing username '${username.trim()}' from CSV: ${error.message || error}`,
-          error.stack,
-        );
-      }
+    // Filter out invalid usernames
+    const validUsernames = usernames
+      .filter(
+        (username) =>
+          username && typeof username === 'string' && username.trim() !== '',
+      )
+      .map((username) => username.trim());
+
+    if (validUsernames.length === 0) {
+      this.logger.warn('No valid usernames to process');
+      return;
     }
-    this.logger.log(
-      `Finished background processing all usernames from CSV. Success: ${successCount}, Errors: ${errorCount}.`,
-    );
+
+    try {
+      // Send all usernames in a single message for better performance
+      const messagePayload = {
+        usernames: validUsernames,
+      };
+
+      this.logger.log(
+        `Sending SQS message with ${validUsernames.length} usernames:`,
+        JSON.stringify(messagePayload, null, 2),
+      );
+
+      await this.sqsHandlesService.sendMessage(messagePayload);
+
+      this.logger.log(
+        `Successfully sent ${validUsernames.length} usernames to SQS handles queue`,
+      );
+    } catch (error: any) {
+      this.logger.error(
+        `Error sending usernames to SQS: ${error.message || error}`,
+        error.stack,
+      );
+      throw error;
+    }
   }
 
   private async addWatchedHandleInternal(
@@ -252,28 +252,39 @@ export class HandlesService {
 
   async addWatchedHandle(
     username: string,
-  ): Promise<{ message: string; data: OrianeUser }> {
+  ): Promise<{ message: string; data?: any }> {
     if (!username) {
       throw new BadRequestException('Username is required.');
     }
-    const existingUser = await this.orianeUserRepository.findOneBy({
-      username,
-    });
-    if (existingUser) {
-      this.logger.warn(`Username '${username}' already exists.`);
-      throw new ConflictException(
-        `The username '${username}' already exists in the database.`,
+
+    try {
+      const messagePayload = {
+        usernames: [username.trim()],
+      };
+
+      this.logger.log(
+        `Sending SQS message for single username ${username}:`,
+        JSON.stringify(messagePayload, null, 2),
+      );
+
+      await this.sqsHandlesService.sendMessage(messagePayload);
+
+      this.logger.log(
+        `Username ${username} successfully sent to SQS handles queue`,
+      );
+
+      return {
+        message: `Username '${username}' has been sent for processing. Handle will be added if valid.`,
+      };
+    } catch (error: any) {
+      this.logger.error(
+        `Error sending username '${username}' to SQS: ${error.message || error}`,
+        error.stack,
+      );
+      throw new InternalServerErrorException(
+        `Failed to process username '${username}'`,
       );
     }
-
-    const savedUser = await this.addWatchedHandleInternal(username);
-    this.logger.log(
-      `Watched user '${username}' added. Profile collection will be scheduled.`,
-    );
-    return {
-      message: `Watched user '${username}' has been successfully added. Profile collection will be scheduled.`,
-      data: savedUser,
-    };
   }
 
   async updateHandle(

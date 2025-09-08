@@ -30,11 +30,10 @@ const getSqsUrl = (configService: ConfigService, envVar: string) => {
     {
       provide: SQS_CONTENT_SERVICE,
       useFactory: async (configService: ConfigService) => {
-        const queueUrl = configService.get<string>(
-          'AWS_SQS_INSTA_CONTENT_COLLECTOR_URL',
+        const queueUrl = getSqsUrl(
+          configService,
+          'ORN_SQS_INSTAGRAM_ACQUISITION',
         );
-        if (!queueUrl)
-          throw new Error('Missing AWS_SQS_INSTA_CONTENT_COLLECTOR_URL');
         const service = new AwsSqsService(configService, queueUrl);
         await service.onModuleInit();
         return service;
