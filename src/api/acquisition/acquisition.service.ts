@@ -32,7 +32,10 @@ export class AcquisitionService {
     private readonly awsSqsContentService: AwsSqsService,
   ) {}
 
-  async runAcquisition(debug = false): Promise<{
+  async runAcquisition(
+    debug = false,
+    batchSize = 10, // AWS SQS maximum batch size
+  ): Promise<{
     total: number;
     dispatched: number;
     errors: number;
@@ -42,7 +45,7 @@ export class AcquisitionService {
     const startTime = new Date();
     this.logger.log(`Starting acquisition run at ${startTime.toISOString()}`);
     if (debug) this.logger.debug('Debug mode enabled for acquisition run');
-    const limit = 1000;
+    const limit = 5000; // Increased page size for better performance
     let dispatchedUsernames = 0;
     let errorCount = 0;
 
@@ -149,30 +152,49 @@ export class AcquisitionService {
           `Acquisition run: Got ${usersToDispatch.length} users for this page.`,
         );
 
-      for (const user of usersToDispatch) {
-        if (!user.username) continue;
+      // Prepare batch messages
+      const messages = usersToDispatch
+        .filter((user) => user.username)
+        .map((user) => ({ username: user.username }));
 
-        const messagePayload = { username: user.username };
+      if (messages.length === 0) {
+        if (debug) this.logger.debug('No valid usernames in this batch');
+        continue;
+      }
 
-        if (debug)
+      if (debug)
+        this.logger.debug(
+          `Acquisition run: Sending batch of ${messages.length} messages to SQS`,
+        );
+
+      try {
+        const batchResult =
+          await this.awsSqsAcquisitionService.sendMessageBatch(
+            messages,
+            batchSize,
+          );
+
+        dispatchedUsernames += batchResult.success;
+        errorCount += batchResult.errors;
+
+        if (debug) {
           this.logger.debug(
-            `Acquisition run: Sending SQS message for ${user.username}`,
-            JSON.stringify(messagePayload, null, 2),
+            `Acquisition run: Batch sent - ${batchResult.success} successful, ${batchResult.errors} failed`,
           );
-        try {
-          await this.awsSqsAcquisitionService.sendMessage(messagePayload);
-          dispatchedUsernames++;
-          if (debug)
-            this.logger.debug(
-              `Acquisition run: Successfully sent ${user.username}`,
-            );
-        } catch (sqsErr: any) {
-          this.logger.error(
-            `Acquisition run: Failed to send SQS message for ${user.username}: ${sqsErr.message || sqsErr}`,
-            sqsErr.stack,
-          );
-          errorCount++;
         }
+
+        // Log failed messages if any
+        if (batchResult.failedMessages.length > 0) {
+          this.logger.warn(
+            `Acquisition run: ${batchResult.failedMessages.length} messages failed to send`,
+          );
+        }
+      } catch (sqsErr: any) {
+        this.logger.error(
+          `Acquisition run: Failed to send batch SQS messages: ${sqsErr.message || sqsErr}`,
+          sqsErr.stack,
+        );
+        errorCount += messages.length;
       }
     }
 
@@ -413,5 +435,164 @@ export class AcquisitionService {
         `Failed to run video content update for ${videoCode}`,
       );
     }
+  }
+
+  /**
+   * Ultra-fast acquisition run that processes all users in memory and sends in large batches
+   * This method is optimized for maximum speed by reducing database round trips
+   */
+  async runAcquisitionFast(
+    debug = false,
+    batchSize = 10, // AWS SQS maximum batch size
+  ): Promise<{
+    total: number;
+    dispatched: number;
+    errors: number;
+    success: boolean;
+    message: string;
+  }> {
+    const startTime = new Date();
+    this.logger.log(
+      `Starting FAST acquisition run at ${startTime.toISOString()}`,
+    );
+    if (debug) this.logger.debug('Debug mode enabled for fast acquisition run');
+
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    if (debug)
+      this.logger.debug(
+        `Fast acquisition run: Cutoff date = ${today.toISOString()}`,
+      );
+
+    const baseQueryConditions = (qb: any) => {
+      qb.where('user.isWatched = :isWatched', { isWatched: true })
+        .andWhere(
+          new Brackets((subQb) => {
+            subQb
+              .where('user.isDeactivated = :isDeactivated', {
+                isDeactivated: false,
+              })
+              .orWhere('user.isDeactivated IS NULL');
+          }),
+        )
+        .andWhere(
+          new Brackets((subQb) => {
+            subQb
+              .where('user.stateError = :stateError', { stateError: false })
+              .orWhere('user.stateError IS NULL');
+          }),
+        )
+        .andWhere(
+          new Brackets((subQb) => {
+            subQb
+              .where('user.lastFetched IS NULL')
+              .orWhere('user.lastFetched < :today', { today });
+          }),
+        );
+    };
+
+    let totalUsers = 0;
+    let allUsernames: string[] = [];
+
+    try {
+      // Get all usernames in one query (be careful with memory for very large datasets)
+      const queryBuilder = this.orianeUserRepository.createQueryBuilder('user');
+      baseQueryConditions(queryBuilder);
+
+      const users = await queryBuilder
+        .select(['user.username'])
+        .orderBy('user.username', 'ASC')
+        .getMany();
+
+      allUsernames = users
+        .filter((user) => user.username)
+        .map((user) => user.username!);
+      totalUsers = allUsernames.length;
+
+      if (debug)
+        this.logger.debug(
+          `Fast acquisition run: Total users to process = ${totalUsers}`,
+        );
+    } catch (fetchErr: any) {
+      this.logger.error(
+        `Fast acquisition run: Fetch failed: ${fetchErr.message}`,
+        fetchErr.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to fetch watched users for fast acquisition.',
+      );
+    }
+
+    if (totalUsers === 0) {
+      this.logger.log('Fast acquisition run: No users to process.');
+      await this.updateLastAcquisitionTimestamp();
+      return {
+        total: 0,
+        dispatched: 0,
+        errors: 0,
+        success: true,
+        message: 'No users needed processing for this fast acquisition run.',
+      };
+    }
+
+    // Prepare all messages at once
+    const messages = allUsernames.map((username) => ({ username }));
+
+    if (debug)
+      this.logger.debug(
+        `Fast acquisition run: Sending ${messages.length} messages in batches of ${batchSize}`,
+      );
+
+    let dispatchedUsernames = 0;
+    let errorCount = 0;
+
+    try {
+      const batchResult = await this.awsSqsAcquisitionService.sendMessageBatch(
+        messages,
+        batchSize,
+      );
+
+      dispatchedUsernames = batchResult.success;
+      errorCount = batchResult.errors;
+
+      if (debug) {
+        this.logger.debug(
+          `Fast acquisition run: Batch send completed - ${batchResult.success} successful, ${batchResult.errors} failed`,
+        );
+      }
+
+      // Log failed messages if any
+      if (batchResult.failedMessages.length > 0) {
+        this.logger.warn(
+          `Fast acquisition run: ${batchResult.failedMessages.length} messages failed to send`,
+        );
+      }
+    } catch (sqsErr: any) {
+      this.logger.error(
+        `Fast acquisition run: Failed to send batch SQS messages: ${sqsErr.message || sqsErr}`,
+        sqsErr.stack,
+      );
+      errorCount = messages.length;
+    }
+
+    await this.updateLastAcquisitionTimestamp();
+
+    const endTime = new Date();
+    const duration = endTime.getTime() - startTime.getTime();
+    const success = totalUsers > 0 && dispatchedUsernames > 0;
+
+    const resultMessage = success
+      ? `FAST: Successfully dispatched ${dispatchedUsernames} out of ${totalUsers} users for content update. Duration: ${duration}ms`
+      : `FAST: Dispatched ${dispatchedUsernames} out of ${totalUsers} users. Errors: ${errorCount}. Duration: ${duration}ms. Check logs.`;
+
+    this.logger.log(`Fast acquisition run completed: ${resultMessage}`);
+
+    return {
+      total: totalUsers,
+      dispatched: dispatchedUsernames,
+      errors: errorCount,
+      success,
+      message: resultMessage,
+    };
   }
 }
