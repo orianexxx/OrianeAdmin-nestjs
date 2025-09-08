@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   SQSClient,
   SendMessageCommand,
+  SendMessageBatchCommand,
   ReceiveMessageCommand,
   DeleteMessageCommand,
 } from '@aws-sdk/client-sqs';
@@ -86,5 +87,85 @@ export class AwsSqsService implements OnModuleInit {
       console.error('Error deleting message from SQS:', error);
       throw error;
     }
+  }
+
+  /**
+   * Send multiple messages to SQS in batches
+   * @param messages Array of message bodies to send
+   * @param batchSize Maximum number of messages per batch (default: 10, max: 10 - AWS SQS limit)
+   * @returns Promise with success and error counts
+   */
+  async sendMessageBatch(
+    messages: any[],
+    batchSize: number = 10, // AWS SQS maximum batch size
+  ): Promise<{ success: number; errors: number; failedMessages: any[] }> {
+    if (messages.length === 0) {
+      return { success: 0, errors: 0, failedMessages: [] };
+    }
+
+    // SQS batch limit is 10 messages per batch
+    const maxBatchSize = Math.min(batchSize, 10);
+    const batches: any[][] = [];
+    
+    // Split messages into batches
+    for (let i = 0; i < messages.length; i += maxBatchSize) {
+      batches.push(messages.slice(i, i + maxBatchSize));
+    }
+
+    let totalSuccess = 0;
+    let totalErrors = 0;
+    const failedMessages: any[] = [];
+
+    this.logger.log(`Sending ${messages.length} messages in ${batches.length} batches`);
+
+    // Process each batch
+    for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+      const batch = batches[batchIndex];
+      
+      try {
+        const entries = batch.map((message, index) => ({
+          Id: `${batchIndex}-${index}`,
+          MessageBody: JSON.stringify(message),
+        }));
+
+        const command = new SendMessageBatchCommand({
+          QueueUrl: this.queueUrl,
+          Entries: entries,
+        });
+
+        const response = await this.sqsClient.send(command);
+        
+        // Count successful messages
+        const successful = response.Successful?.length || 0;
+        const failed = response.Failed?.length || 0;
+        
+        totalSuccess += successful;
+        totalErrors += failed;
+
+        // Log failed messages for debugging
+        if (failed > 0 && response.Failed) {
+          this.logger.warn(`Batch ${batchIndex} had ${failed} failed messages:`, response.Failed);
+          response.Failed.forEach((failedEntry) => {
+            const originalIndex = parseInt(failedEntry.Id?.split('-')[1] || '0');
+            failedMessages.push(batch[originalIndex]);
+          });
+        }
+
+        this.logger.debug(`Batch ${batchIndex + 1}/${batches.length}: ${successful} sent, ${failed} failed`);
+
+      } catch (error) {
+        this.logger.error(`Error sending batch ${batchIndex}:`, error);
+        totalErrors += batch.length;
+        failedMessages.push(...batch);
+      }
+    }
+
+    this.logger.log(`Batch send completed: ${totalSuccess} successful, ${totalErrors} failed`);
+    
+    return {
+      success: totalSuccess,
+      errors: totalErrors,
+      failedMessages,
+    };
   }
 }
