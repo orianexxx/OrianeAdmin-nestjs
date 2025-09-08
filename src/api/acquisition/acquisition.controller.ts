@@ -24,7 +24,8 @@ export class AcquisitionController {
   @ApiQuery({
     name: 'batchSize',
     required: false,
-    description: 'Number of messages per SQS batch (default: 10, max: 10 - AWS SQS limit)',
+    description:
+      'Number of messages per SQS batch (default: 10, max: 10 - AWS SQS limit)',
     type: Number,
   })
   @ApiResponse({
@@ -51,7 +52,8 @@ export class AcquisitionController {
   @ApiQuery({
     name: 'batchSize',
     required: false,
-    description: 'Number of messages per SQS batch (default: 10, max: 10 - AWS SQS limit)',
+    description:
+      'Number of messages per SQS batch (default: 10, max: 10 - AWS SQS limit)',
     type: Number,
   })
   @ApiResponse({
@@ -91,48 +93,6 @@ export class AcquisitionController {
     return await this.acquisitionService.runAcquisitionByUsername(username);
   }
 
-  @Get('progress')
-  @ApiOperation({
-    summary: 'Get the current progress of the acquisition process',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Current acquisition progress statistics.',
-  })
-  @ApiResponse({ status: 500, description: 'Internal server error.' })
-  async getAcquisitionProgress() {
-    this.logger.log('Received request to get acquisition progress.');
-    return await this.acquisitionService.getAcquisitionProgress();
-  }
-
-  @Get('last-acquisition-timestamp')
-  @ApiOperation({
-    summary: 'Get the timestamp of the last completed acquisition run',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Timestamp of the last acquisition or null.',
-  })
-  @ApiResponse({ status: 500, description: 'Internal server error.' })
-  async getLastAcquisitionTimestamp() {
-    this.logger.log('Received request for last acquisition timestamp.');
-    return await this.acquisitionService.getLastAcquisitionTimestamp();
-  }
-
-  @Get('message-format')
-  @ApiOperation({
-    summary:
-      'Get the current SQS message format used by the acquisition service',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Message format documentation and example.',
-  })
-  async getMessageFormat() {
-    this.logger.log('Received request for SQS message format.');
-    return this.acquisitionService.getMessageFormat();
-  }
-
   @Post('run-acquisition-fast')
   @ApiOperation({
     summary:
@@ -143,7 +103,8 @@ export class AcquisitionController {
   @ApiQuery({
     name: 'batchSize',
     required: false,
-    description: 'Number of messages per SQS batch (default: 10, max: 10 - AWS SQS limit)',
+    description:
+      'Number of messages per SQS batch (default: 10, max: 10 - AWS SQS limit)',
     type: Number,
   })
   @ApiResponse({
@@ -174,7 +135,8 @@ export class AcquisitionController {
   @ApiQuery({
     name: 'batchSize',
     required: false,
-    description: 'Number of messages per SQS batch (default: 10, max: 10 - AWS SQS limit)',
+    description:
+      'Number of messages per SQS batch (default: 10, max: 10 - AWS SQS limit)',
     type: Number,
   })
   @ApiResponse({
@@ -217,5 +179,47 @@ export class AcquisitionController {
       `Received request to run video content update for code: ${videoCode}`,
     );
     return await this.acquisitionService.runVideoContentUpdate(videoCode);
+  }
+
+  @Get('progress')
+  @ApiOperation({
+    summary: 'Get the current progress of the acquisition process',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Current acquisition progress statistics.',
+  })
+  @ApiResponse({ status: 500, description: 'Internal server error.' })
+  async getAcquisitionProgress() {
+    this.logger.log('Received request to get acquisition progress.');
+    return await this.acquisitionService.getAcquisitionProgress();
+  }
+
+  @Get('last-acquisition-timestamp')
+  @ApiOperation({
+    summary: 'Get the timestamp of the last completed acquisition run',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Timestamp of the last acquisition or null.',
+  })
+  @ApiResponse({ status: 500, description: 'Internal server error.' })
+  async getLastAcquisitionTimestamp() {
+    this.logger.log('Received request for last acquisition timestamp.');
+    return await this.acquisitionService.getLastAcquisitionTimestamp();
+  }
+
+  @Get('message-format')
+  @ApiOperation({
+    summary:
+      'Get the current SQS message format used by the acquisition service',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Message format documentation and example.',
+  })
+  async getMessageFormat() {
+    this.logger.log('Received request for SQS message format.');
+    return this.acquisitionService.getMessageFormat();
   }
 }
