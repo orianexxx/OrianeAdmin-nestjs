@@ -30,11 +30,12 @@ export class AddUserDto {
 
   @ApiProperty({
     example: 'production',
-    description: 'Environment for the user',
+    description: 'Environment for the user (optional)',
+    required: false,
   })
   @IsString()
-  @IsNotEmpty()
-  environment: string;
+  @IsOptional()
+  environment?: string;
 }
 
 export class AddWatchedHandleDto {
@@ -104,12 +105,11 @@ export class ActivateHandleDto {
 export class GetHandlesQueryDto {
   @ApiProperty({
     required: false,
-    default: 'dev',
-    description: 'Environment filter',
+    description: 'Environment filter (optional - if not provided, searches all environments)',
   })
   @IsOptional()
   @IsString()
-  environment?: string = 'dev';
+  environment?: string;
 
   @ApiProperty({
     required: false,
