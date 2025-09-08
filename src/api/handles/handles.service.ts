@@ -174,7 +174,7 @@ export class HandlesService {
       stateError: false,
       accountStatus: 'Pending' as AccountStatus,
       errorMessage: null,
-      environment: 'dev', // TODO: Consider making environment configurable or passed in
+      environment: 'default', // Default environment for watched handles
       lastChecked: null,
       lastCursor: null,
       nextCheckAt: this.getNextMonthStart(),
@@ -188,10 +188,10 @@ export class HandlesService {
   async addUser(
     username: string,
     priority: string,
-    environment: string,
+    environment?: string,
   ): Promise<{ message: string; data: OrianeUser }> {
     this.logger.log(
-      `Adding handle: ${username}, Priority: ${priority}, Env: ${environment}`,
+      `Adding handle: ${username}, Priority: ${priority}, Env: ${environment || 'default'}`,
     );
     if (!username) {
       throw new BadRequestException('Username is required.');
@@ -222,7 +222,7 @@ export class HandlesService {
       stateError: false,
       accountStatus: 'Pending' as AccountStatus,
       errorMessage: null,
-      environment,
+      environment: environment || 'default',
       lastChecked: null,
       lastCursor: null,
       nextCheckAt: new Date(),
@@ -419,9 +419,12 @@ export class HandlesService {
     const queryBuilder =
       this.orianeUserRepository.createQueryBuilder(entityAlias);
 
-    queryBuilder.where(`${entityAlias}.environment = :environment`, {
-      environment,
-    });
+    // Only filter by environment if it's provided and not empty
+    if (environment && environment.trim() !== '') {
+      queryBuilder.where(`${entityAlias}.environment = :environment`, {
+        environment,
+      });
+    }
 
     if (user_type === 'users') {
       queryBuilder.andWhere(`${entityAlias}.isCreator = :isCreator`, {
@@ -434,9 +437,43 @@ export class HandlesService {
     }
 
     if (search) {
-      queryBuilder.andWhere(`${entityAlias}.username ILIKE :search`, {
-        search: `%${search}%`,
-      });
+      // Search in both oriane_users.username and insta_profiles.username
+      // First, find usernames in insta_profiles that match the search
+      const matchingInstaProfiles = await this.instaProfileRepository
+        .createQueryBuilder('profile')
+        .select('profile.orianeUserId')
+        .where('profile.username ILIKE :search', { search: `%${search}%` })
+        .andWhere('profile.orianeUserId IS NOT NULL')
+        .getRawMany();
+
+      this.logger.log(
+        `Search for "${search}" found ${matchingInstaProfiles.length} matching insta_profiles`,
+      );
+
+      const matchingOrianeUserIds = matchingInstaProfiles.map(
+        (p) => p.profile_orianeUserId,
+      );
+      if (matchingOrianeUserIds.length > 0) {
+        this.logger.log(
+          `Found matching OrianeUser IDs: ${matchingOrianeUserIds.join(', ')}`,
+        );
+        // Search in oriane_users.username OR in oriane_users.id (if found in insta_profiles)
+        queryBuilder.andWhere(
+          `(${entityAlias}.username ILIKE :search OR ${entityAlias}.id IN (:...matchingIds))`,
+          {
+            search: `%${search}%`,
+            matchingIds: matchingOrianeUserIds,
+          },
+        );
+      } else {
+        this.logger.log(
+          `No matching insta_profiles found, searching only in oriane_users.username`,
+        );
+        // Only search in oriane_users.username if no matches in insta_profiles
+        queryBuilder.andWhere(`${entityAlias}.username ILIKE :search`, {
+          search: `%${search}%`,
+        });
+      }
     }
 
     // TODO: Ensure 'applyTypeOrmFilters' is correctly implemented and handles potential SQL injection if filter values are directly interpolated.
