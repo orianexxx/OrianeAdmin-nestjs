@@ -235,7 +235,7 @@ export class HandlesController {
       }
     }
     return this.handlesService.getHandles(
-      queryDto.environment!,
+      queryDto.environment || '',
       queryDto.user_type!,
       queryDto.offset!,
       queryDto.limit!,
