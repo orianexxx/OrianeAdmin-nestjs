@@ -61,7 +61,7 @@ export class HandlesService {
 
     return new Promise((resolve, reject) => {
       Papa.parse<string[]>(fileContent, {
-        header: false,
+        header: true,
         skipEmptyLines: true,
         complete: (results: Papa.ParseResult<string[]>) => {
           this.logger.log(
@@ -76,7 +76,7 @@ export class HandlesService {
             });
           }
           const usernames = results.data
-            .map((row) => row && row[0])
+            .map((row) => row && row['Account'])
             .filter(
               (u) => typeof u === 'string' && u.trim() !== '',
             ) as string[];
@@ -94,14 +94,22 @@ export class HandlesService {
             return;
           }
 
-          setImmediate(() => {
-            this.processUsernamesViaSqs(usernames);
-          });
-
-          resolve({
-            success: true,
-            message: `CSV received with ${usernames.length} usernames. Messages sent to SQS for processing.`,
-          });
+          // Process usernames immediately instead of in background
+          this.logger.log(`Starting processing of ${usernames.length} usernames via SQS`);
+          this.processUsernamesViaSqs(usernames)
+            .then(() => {
+              resolve({
+                success: true,
+                message: `CSV received with ${usernames.length} usernames. Messages sent to SQS for processing.`,
+              });
+            })
+            .catch((error: any) => {
+              this.logger.error(`Error processing usernames via SQS: ${error.message}`, error.stack);
+              resolve({
+                success: false,
+                message: `CSV received but failed to send to SQS: ${error.message}`,
+              });
+            });
         },
         error: (err: any) => {
           // TODO: Resolve Papa.ParseError type signature conflict if possible. Using 'any' as a temporary workaround.
@@ -121,8 +129,9 @@ export class HandlesService {
 
   async processUsernamesViaSqs(usernames: string[]): Promise<void> {
     this.logger.log(
-      `Sending ${usernames.length} usernames to SQS for processing.`,
+      `Starting processUsernamesViaSqs with ${usernames.length} usernames`,
     );
+    this.logger.log(`First 5 usernames: ${usernames.slice(0, 5).join(', ')}`);
 
     // Filter out invalid usernames
     const validUsernames = usernames
@@ -138,6 +147,12 @@ export class HandlesService {
     }
 
     try {
+      // Check if SQS service is available
+      if (!this.sqsHandlesService) {
+        this.logger.error('SQS Handles Service is not available');
+        throw new Error('SQS Handles Service is not available');
+      }
+
       // Send all usernames in a single message for better performance
       const messagePayload = {
         usernames: validUsernames,
@@ -158,8 +173,27 @@ export class HandlesService {
         `Error sending usernames to SQS: ${error.message || error}`,
         error.stack,
       );
+      this.logger.error(`SQS Service available: ${!!this.sqsHandlesService}`);
       throw error;
     }
+  }
+
+  async testSqsConnection(): Promise<void> {
+    this.logger.log('Testing SQS connection...');
+    
+    if (!this.sqsHandlesService) {
+      throw new Error('SQS Handles Service is not available');
+    }
+
+    const testMessage = {
+      test: true,
+      timestamp: new Date().toISOString(),
+      message: 'SQS connection test'
+    };
+
+    this.logger.log('Sending test message to SQS...');
+    await this.sqsHandlesService.sendMessage(testMessage);
+    this.logger.log('Test message sent successfully');
   }
 
   private async addWatchedHandleInternal(
@@ -257,32 +291,38 @@ export class HandlesService {
       throw new BadRequestException('Username is required.');
     }
 
-    try {
-      const messagePayload = {
-        usernames: [username.trim()],
-      };
+    const trimmedUsername = username.trim();
 
-      this.logger.log(
-        `Sending SQS message for single username ${username}:`,
-        JSON.stringify(messagePayload, null, 2),
+    // Check if user already exists
+    const existingUser = await this.orianeUserRepository.findOneBy({
+      username: trimmedUsername,
+    });
+    if (existingUser) {
+      this.logger.warn(`Username '${trimmedUsername}' already exists.`);
+      throw new ConflictException(
+        `The username '${trimmedUsername}' already exists in the database.`,
       );
+    }
 
-      await this.sqsHandlesService.sendMessage(messagePayload);
-
+    try {
+      // Add user directly to database
+      const newUser = await this.addWatchedHandleInternal(trimmedUsername);
+      
       this.logger.log(
-        `Username ${username} successfully sent to SQS handles queue`,
+        `Username '${trimmedUsername}' successfully added to database`,
       );
 
       return {
-        message: `Username '${username}' has been sent for processing. Handle will be added if valid.`,
+        message: `Username '${trimmedUsername}' has been successfully added to the watchlist.`,
+        data: newUser,
       };
     } catch (error: any) {
       this.logger.error(
-        `Error sending username '${username}' to SQS: ${error.message || error}`,
+        `Error adding username '${trimmedUsername}' to database: ${error.message || error}`,
         error.stack,
       );
       throw new InternalServerErrorException(
-        `Failed to process username '${username}'`,
+        `Failed to add username '${trimmedUsername}' to database`,
       );
     }
   }

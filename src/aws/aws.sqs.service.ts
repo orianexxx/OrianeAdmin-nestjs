@@ -47,17 +47,30 @@ export class AwsSqsService implements OnModuleInit {
       },
     });
     this.logger.log('AWS SQS client initialized successfully');
+    this.logger.log(`SQS Queue URL: ${this.queueUrl}`);
+    this.logger.log(`AWS Region: ${region}`);
   }
 
   async sendMessage(messageBody: any): Promise<void> {
+    this.logger.log(
+      `Attempting to send message to SQS queue: ${this.queueUrl}`,
+    );
+    this.logger.log(`Message body: ${JSON.stringify(messageBody, null, 2)}`);
+
     const command = new SendMessageCommand({
       QueueUrl: this.queueUrl,
       MessageBody: JSON.stringify(messageBody),
     });
     try {
-      await this.sqsClient.send(command);
+      const result = await this.sqsClient.send(command);
+      this.logger.log(
+        `Successfully sent message to SQS. MessageId: ${result.MessageId}`,
+      );
     } catch (error) {
+      this.logger.error('Error sending message to SQS:', error);
       console.error('Error sending message to SQS:', error);
+      console.error('SQS Queue URL:', this.queueUrl);
+      console.error('Error details:', JSON.stringify(error, null, 2));
       throw error;
     }
   }
@@ -106,7 +119,7 @@ export class AwsSqsService implements OnModuleInit {
     // SQS batch limit is 10 messages per batch
     const maxBatchSize = Math.min(batchSize, 10);
     const batches: any[][] = [];
-    
+
     // Split messages into batches
     for (let i = 0; i < messages.length; i += maxBatchSize) {
       batches.push(messages.slice(i, i + maxBatchSize));
@@ -116,12 +129,14 @@ export class AwsSqsService implements OnModuleInit {
     let totalErrors = 0;
     const failedMessages: any[] = [];
 
-    this.logger.log(`Sending ${messages.length} messages in ${batches.length} batches`);
+    this.logger.log(
+      `Sending ${messages.length} messages in ${batches.length} batches`,
+    );
 
     // Process each batch
     for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
       const batch = batches[batchIndex];
-      
+
       try {
         const entries = batch.map((message, index) => ({
           Id: `${batchIndex}-${index}`,
@@ -134,25 +149,31 @@ export class AwsSqsService implements OnModuleInit {
         });
 
         const response = await this.sqsClient.send(command);
-        
+
         // Count successful messages
         const successful = response.Successful?.length || 0;
         const failed = response.Failed?.length || 0;
-        
+
         totalSuccess += successful;
         totalErrors += failed;
 
         // Log failed messages for debugging
         if (failed > 0 && response.Failed) {
-          this.logger.warn(`Batch ${batchIndex} had ${failed} failed messages:`, response.Failed);
+          this.logger.warn(
+            `Batch ${batchIndex} had ${failed} failed messages:`,
+            response.Failed,
+          );
           response.Failed.forEach((failedEntry) => {
-            const originalIndex = parseInt(failedEntry.Id?.split('-')[1] || '0');
+            const originalIndex = parseInt(
+              failedEntry.Id?.split('-')[1] || '0',
+            );
             failedMessages.push(batch[originalIndex]);
           });
         }
 
-        this.logger.debug(`Batch ${batchIndex + 1}/${batches.length}: ${successful} sent, ${failed} failed`);
-
+        this.logger.debug(
+          `Batch ${batchIndex + 1}/${batches.length}: ${successful} sent, ${failed} failed`,
+        );
       } catch (error) {
         this.logger.error(`Error sending batch ${batchIndex}:`, error);
         totalErrors += batch.length;
@@ -160,8 +181,10 @@ export class AwsSqsService implements OnModuleInit {
       }
     }
 
-    this.logger.log(`Batch send completed: ${totalSuccess} successful, ${totalErrors} failed`);
-    
+    this.logger.log(
+      `Batch send completed: ${totalSuccess} successful, ${totalErrors} failed`,
+    );
+
     return {
       success: totalSuccess,
       errors: totalErrors,

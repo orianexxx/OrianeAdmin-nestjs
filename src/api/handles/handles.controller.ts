@@ -125,6 +125,19 @@ export class HandlesController {
     return this.handlesService.uploadCSV(file);
   }
 
+  @Post('test-sqs')
+  @ApiOperation({ summary: 'Test SQS connection' })
+  async testSqs(): Promise<{ success: boolean; message: string }> {
+    this.logger.log('Testing SQS connection...');
+    try {
+      await this.handlesService.testSqsConnection();
+      return { success: true, message: 'SQS connection test successful' };
+    } catch (error: any) {
+      this.logger.error('SQS connection test failed:', error);
+      return { success: false, message: `SQS connection test failed: ${error.message}` };
+    }
+  }
+
   @Patch('update')
   @ApiOperation({ summary: 'Update an existing handle' })
   @ApiResponse({
