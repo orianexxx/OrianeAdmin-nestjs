@@ -67,7 +67,7 @@ export class SearchAccountJob {
   @Column({ type: 'varchar', name: 'error_message', nullable: true })
   errorMessage: string;
 
-  @Column({ type: 'jsonb', name: 'job_data', nullable: true })
+  @Column({ type: 'jsonb', name: 'job_data', nullable: true, select: false })
   jobData: any;
 
   @Column({

@@ -104,16 +104,20 @@ export class SearchAccountsService {
       searchJob.filteredAccounts = 0;
 
       // Store job parameters for the processor (if jobData column exists)
+      // Note: We'll try to set jobData but won't fail if the column doesn't exist
+      const jobParams = {
+        resultsPerKeyword: dto.resultsPerKeyword || 100,
+        minFollowerCount: dto.minFollowers || 10000,
+        maxFollowerCount: dto.maxFollowers,
+        includePrivateAccounts: dto.includePrivateAccounts || false,
+        minMediaCount: dto.minPostsInLastMonth || 1,
+        requireVerified: dto.requireVerified || false,
+        requireBusiness: dto.requireBusiness || false,
+      };
+      
+      // Only set jobData if we can (column exists)
       try {
-        (searchJob as any).jobData = {
-          resultsPerKeyword: dto.resultsPerKeyword || 100,
-          minFollowerCount: dto.minFollowers || 10000,
-          maxFollowerCount: dto.maxFollowers,
-          includePrivateAccounts: dto.includePrivateAccounts || false,
-          minMediaCount: dto.minPostsInLastMonth || 1,
-          requireVerified: dto.requireVerified || false,
-          requireBusiness: dto.requireBusiness || false,
-        };
+        (searchJob as any).jobData = jobParams;
       } catch {
         this.logger.warn(
           'jobData column does not exist yet, using default filter values',
@@ -210,16 +214,20 @@ export class SearchAccountsService {
       searchJob.filteredAccounts = 0;
 
       // Store job parameters for the processor (if jobData column exists)
+      // Note: We'll try to set jobData but won't fail if the column doesn't exist
+      const jobParams = {
+        resultsPerKeyword: dto.resultsPerKeyword || 100,
+        minFollowerCount: dto.minFollowers || 10000,
+        maxFollowerCount: dto.maxFollowers,
+        includePrivateAccounts: dto.includePrivateAccounts || false,
+        minMediaCount: dto.minPostsInLastMonth || 1,
+        requireVerified: dto.requireVerified || false,
+        requireBusiness: dto.requireBusiness || false,
+      };
+      
+      // Only set jobData if we can (column exists)
       try {
-        (searchJob as any).jobData = {
-          resultsPerKeyword: dto.resultsPerKeyword || 100,
-          minFollowerCount: dto.minFollowers || 10000,
-          maxFollowerCount: dto.maxFollowers,
-          includePrivateAccounts: dto.includePrivateAccounts || false,
-          minMediaCount: dto.minPostsInLastMonth || 1,
-          requireVerified: dto.requireVerified || false,
-          requireBusiness: dto.requireBusiness || false,
-        };
+        (searchJob as any).jobData = jobParams;
       } catch {
         this.logger.warn(
           'jobData column does not exist yet, using default filter values',

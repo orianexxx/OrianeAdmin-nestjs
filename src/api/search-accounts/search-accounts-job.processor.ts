@@ -37,10 +37,25 @@ export class SearchAccountsJobProcessor {
   @Cron(CronExpression.EVERY_30_SECONDS)
   async processPendingJobs(): Promise<void> {
     // Find pending jobs in database
+    // Note: We don't select jobData here to avoid column errors
     const pendingJobs = await this.searchJobRepository.find({
       where: { status: SearchAccountJobStatus.PENDING },
       order: { createdAt: 'ASC' },
       take: 1, // Process one job at a time
+      select: [
+        'id',
+        'keywords',
+        'totalKeywords',
+        'processedKeywords',
+        'totalFoundAccounts',
+        'filteredAccounts',
+        'status',
+        'createdAt',
+        'startedAt',
+        'completedAt',
+        'csvFileUrl',
+        'errorMessage',
+      ],
     });
 
     if (pendingJobs.length === 0) {
@@ -57,8 +72,18 @@ export class SearchAccountsJobProcessor {
     const keywords = searchJob.keywords;
 
     // Get filter parameters from job data if available, otherwise use defaults
-    // Note: jobData might be undefined if the database column doesn't exist yet
-    const jobData = (searchJob as any).jobData as BulkSearchJobData | undefined;
+    // Try to fetch jobData separately to avoid column errors
+    let jobData: BulkSearchJobData | undefined;
+    try {
+      const jobWithData = await this.searchJobRepository.findOne({
+        where: { id: jobId },
+        select: ['jobData'],
+      });
+      jobData = (jobWithData as any)?.jobData;
+    } catch (error) {
+      this.logger.warn('Could not fetch jobData, using default filter values');
+    }
+    
     const resultsPerKeyword = jobData?.resultsPerKeyword || 100;
     const minFollowerCount = jobData?.minFollowerCount || 10000;
     const maxFollowerCount = jobData?.maxFollowerCount || null;
