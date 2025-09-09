@@ -67,6 +67,9 @@ export class SearchAccountJob {
   @Column({ type: 'varchar', name: 'error_message', nullable: true })
   errorMessage: string;
 
+  @Column({ type: 'jsonb', name: 'job_data', nullable: true })
+  jobData: any;
+
   @Column({
     name: 'started_at',
     type: 'timestamp with time zone',

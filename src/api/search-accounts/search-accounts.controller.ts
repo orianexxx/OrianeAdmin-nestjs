@@ -8,13 +8,19 @@ import {
   Res,
   Param,
   Get,
+  UseInterceptors,
+  UploadedFile,
+  BadRequestException,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import {
   ApiTags,
   ApiOperation,
   ApiResponse,
   ApiBearerAuth,
+  ApiConsumes,
+  ApiBody,
 } from '@nestjs/swagger';
 
 import { JwtAuthGuard } from '../../guards/jwt-auth.guard';
@@ -25,6 +31,7 @@ import {
   BulkSearchAccountsDto,
   BulkSearchResponseDto,
   SearchJobStatusDto,
+  CsvSearchAccountsDto,
 } from './dto/bulk-search-accounts.dto';
 
 @ApiTags('Search For Accounts')
@@ -98,6 +105,95 @@ export class SearchAccountsController {
     );
 
     const result = await this.searchAccountsService.startBulkSearch(dto);
+
+    return result;
+  }
+
+  @Post('csv-search')
+  @ApiOperation({
+    summary: 'Start bulk search from CSV file',
+    description:
+      'Upload a CSV file with keywords in the first column to start an async bulk search job. Can handle millions of keywords unlike the regular bulk search endpoint.',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'CSV file with keywords in the first column',
+        },
+        resultsPerKeyword: {
+          type: 'number',
+          description: 'Number of results per keyword (1-1000)',
+          default: 100,
+        },
+        minFollowers: {
+          type: 'number',
+          description: 'Minimum follower count filter',
+          default: 10000,
+        },
+        maxFollowers: {
+          type: 'number',
+          description: 'Maximum follower count filter',
+        },
+        minPostsInLastMonth: {
+          type: 'number',
+          description: 'Minimum posts in last 30 days',
+          default: 1,
+        },
+        requireVerified: {
+          type: 'boolean',
+          description: 'Only include verified accounts',
+          default: false,
+        },
+        requireBusiness: {
+          type: 'boolean',
+          description: 'Only include business accounts',
+          default: false,
+        },
+        includePrivateAccounts: {
+          type: 'boolean',
+          description: 'Include private accounts',
+          default: false,
+        },
+      },
+      required: ['file'],
+    },
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'CSV search job started successfully',
+    type: BulkSearchResponseDto,
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid CSV file or parameters provided',
+  })
+  @ApiResponse({
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+    description: 'Failed to start CSV search job',
+  })
+  @UseInterceptors(FileInterceptor('file'))
+  async startCsvSearch(
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: CsvSearchAccountsDto,
+  ): Promise<BulkSearchResponseDto> {
+    this.logger.log(
+      `Received CSV search request with file: ${file?.originalname || 'No file'}`,
+    );
+
+    if (!file) {
+      throw new BadRequestException('No CSV file uploaded');
+    }
+
+    if (!file.mimetype.includes('csv') && !file.originalname.endsWith('.csv')) {
+      throw new BadRequestException('File must be a CSV file');
+    }
+
+    const result = await this.searchAccountsService.startCsvSearch(file, dto);
 
     return result;
   }

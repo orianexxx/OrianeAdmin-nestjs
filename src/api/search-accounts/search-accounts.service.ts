@@ -10,7 +10,6 @@ import { Inject } from '@nestjs/common';
 import { AwsSqsService } from '../../aws/aws.sqs.service';
 import { SQS_SEARCH_ACCOUNTS_SERVICE } from '../../aws/aws.module';
 import { HikerApiClientService } from '../hiker-api-client/hiker-api-client.service';
-import { OrianeUser } from '../../entities/oriane-user.entity';
 import {
   SearchAccountJob,
   SearchAccountJobStatus,
@@ -21,8 +20,11 @@ import {
   BulkSearchAccountsDto,
   BulkSearchResponseDto,
   SearchJobStatusDto,
+  CsvSearchAccountsDto,
 } from './dto/bulk-search-accounts.dto';
 import { BulkSearchJobData } from './search-accounts-job.processor';
+import * as csv from 'csv-parser';
+import { Readable } from 'stream';
 
 @Injectable()
 export class SearchAccountsService {
@@ -30,8 +32,6 @@ export class SearchAccountsService {
 
   constructor(
     private readonly hikerApiService: HikerApiClientService,
-    @InjectRepository(OrianeUser)
-    private readonly orianeUserRepository: Repository<OrianeUser>,
     @InjectRepository(SearchAccountJob)
     private readonly searchJobRepository: Repository<SearchAccountJob>,
     @InjectRepository(SearchAccountResult)
@@ -103,6 +103,23 @@ export class SearchAccountsService {
       searchJob.totalFoundAccounts = 0;
       searchJob.filteredAccounts = 0;
 
+      // Store job parameters for the processor (if jobData column exists)
+      try {
+        (searchJob as any).jobData = {
+          resultsPerKeyword: dto.resultsPerKeyword || 100,
+          minFollowerCount: dto.minFollowers || 10000,
+          maxFollowerCount: dto.maxFollowers,
+          includePrivateAccounts: dto.includePrivateAccounts || false,
+          minMediaCount: dto.minPostsInLastMonth || 1,
+          requireVerified: dto.requireVerified || false,
+          requireBusiness: dto.requireBusiness || false,
+        };
+      } catch {
+        this.logger.warn(
+          'jobData column does not exist yet, using default filter values',
+        );
+      }
+
       this.logger.log(`Saving job to database...`);
       const savedJob = (await Promise.race([
         this.searchJobRepository.save(searchJob),
@@ -163,6 +180,151 @@ export class SearchAccountsService {
         `Failed to start bulk search job: ${error.message}`,
       );
     }
+  }
+
+  async startCsvSearch(
+    file: Express.Multer.File,
+    dto: CsvSearchAccountsDto,
+  ): Promise<BulkSearchResponseDto> {
+    this.logger.log(`Starting CSV search with file: ${file.originalname}`);
+
+    try {
+      // Parse CSV and extract keywords from first column
+      const keywords = await this.parseKeywordsFromCsv(file);
+
+      this.logger.log(`Extracted ${keywords.length} keywords from CSV`);
+
+      if (keywords.length === 0) {
+        throw new InternalServerErrorException(
+          'No valid keywords found in CSV file',
+        );
+      }
+
+      // Create job record in database
+      const searchJob = new SearchAccountJob();
+      searchJob.keywords = keywords;
+      searchJob.totalKeywords = keywords.length;
+      searchJob.status = SearchAccountJobStatus.PENDING;
+      searchJob.processedKeywords = 0;
+      searchJob.totalFoundAccounts = 0;
+      searchJob.filteredAccounts = 0;
+
+      // Store job parameters for the processor (if jobData column exists)
+      try {
+        (searchJob as any).jobData = {
+          resultsPerKeyword: dto.resultsPerKeyword || 100,
+          minFollowerCount: dto.minFollowers || 10000,
+          maxFollowerCount: dto.maxFollowers,
+          includePrivateAccounts: dto.includePrivateAccounts || false,
+          minMediaCount: dto.minPostsInLastMonth || 1,
+          requireVerified: dto.requireVerified || false,
+          requireBusiness: dto.requireBusiness || false,
+        };
+      } catch {
+        this.logger.warn(
+          'jobData column does not exist yet, using default filter values',
+        );
+      }
+
+      this.logger.log(`Saving job to database...`);
+      const savedJob = (await Promise.race([
+        this.searchJobRepository.save(searchJob),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Database save timeout')), 10000),
+        ),
+      ])) as SearchAccountJob;
+
+      // Add job to queue
+      const jobData: BulkSearchJobData = {
+        jobId: savedJob.id,
+        keywords: keywords,
+        resultsPerKeyword: dto.resultsPerKeyword || 100,
+        minFollowerCount: dto.minFollowers || 10000,
+        maxFollowerCount: dto.maxFollowers,
+        includePrivateAccounts: dto.includePrivateAccounts || false,
+        minMediaCount: dto.minPostsInLastMonth || 1,
+        requireVerified: dto.requireVerified || false,
+        requireBusiness: dto.requireBusiness || false,
+      };
+
+      this.logger.log(`Sending job to SQS queue...`);
+      await Promise.race([
+        this.searchSqsService.sendMessage(jobData),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('SQS send timeout')), 10000),
+        ),
+      ]);
+
+      // Calculate estimated time (roughly 2 seconds per keyword + processing time)
+      const estimatedTimeMinutes = Math.ceil((keywords.length * 2) / 60);
+
+      return {
+        searchAccountsId: savedJob.id,
+        status: SearchAccountJobStatus.PENDING,
+        totalKeywords: keywords.length,
+        estimatedTimeMinutes,
+        message: 'CSV search job started successfully',
+      };
+    } catch (error) {
+      this.logger.error(
+        `Error starting CSV search: ${error.message}`,
+        error.stack,
+      );
+
+      // Provide more specific error messages
+      if (error.message === 'Database save timeout') {
+        throw new InternalServerErrorException(
+          'Database connection timeout. Please try again.',
+        );
+      } else if (error.message === 'SQS send timeout') {
+        throw new InternalServerErrorException(
+          'SQS queue connection timeout. Please try again.',
+        );
+      }
+
+      throw new InternalServerErrorException(
+        `Failed to start CSV search job: ${error.message}`,
+      );
+    }
+  }
+
+  private async parseKeywordsFromCsv(
+    file: Express.Multer.File,
+  ): Promise<string[]> {
+    return new Promise((resolve, reject) => {
+      const keywords: string[] = [];
+      const stream = Readable.from(file.buffer);
+
+      stream
+        .pipe(csv())
+        .on('data', (row) => {
+          // Get the first column value (header or data)
+          const firstColumnValue = Object.values(row)[0] as string;
+
+          if (firstColumnValue && typeof firstColumnValue === 'string') {
+            const keyword = firstColumnValue.trim();
+
+            // Skip empty keywords and common header names
+            if (
+              keyword &&
+              keyword.toLowerCase() !== 'keyword' &&
+              keyword.toLowerCase() !== 'keywords' &&
+              keyword.toLowerCase() !== 'search_term' &&
+              keyword.toLowerCase() !== 'term'
+            ) {
+              keywords.push(keyword);
+            }
+          }
+        })
+        .on('end', () => {
+          this.logger.log(`Parsed ${keywords.length} keywords from CSV`);
+          resolve(keywords);
+        })
+        .on('error', (error) => {
+          this.logger.error(`Error parsing CSV: ${error.message}`);
+          reject(new InternalServerErrorException('Failed to parse CSV file'));
+        });
+    });
   }
 
   async healthCheck() {

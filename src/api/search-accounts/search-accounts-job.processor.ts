@@ -55,13 +55,17 @@ export class SearchAccountsJobProcessor {
     // Extract job parameters from database record
     const jobId = searchJob.id;
     const keywords = searchJob.keywords;
-    const resultsPerKeyword = 100; // Default value
-    const minFollowerCount = 10000; // These could be stored in job record if needed
-    const maxFollowerCount = null;
-    const includePrivateAccounts = false;
-    const minMediaCount = 0; // Disabled - too strict for most accounts
-    const requireVerified = false;
-    const requireBusiness = false;
+
+    // Get filter parameters from job data if available, otherwise use defaults
+    // Note: jobData might be undefined if the database column doesn't exist yet
+    const jobData = (searchJob as any).jobData as BulkSearchJobData | undefined;
+    const resultsPerKeyword = jobData?.resultsPerKeyword || 100;
+    const minFollowerCount = jobData?.minFollowerCount || 10000;
+    const maxFollowerCount = jobData?.maxFollowerCount || null;
+    const includePrivateAccounts = jobData?.includePrivateAccounts || false;
+    const minMediaCount = jobData?.minMediaCount || 0;
+    const requireVerified = jobData?.requireVerified || false;
+    const requireBusiness = jobData?.requireBusiness || false;
     this.logger.log(
       `Starting bulk search job ${jobId} with ${keywords.length} keywords`,
     );
@@ -100,10 +104,10 @@ export class SearchAccountsJobProcessor {
           // Process accounts in batches for better performance
           const batchSize = 5; // Process 5 accounts concurrently
           const users = searchResults.users;
-          
+
           for (let i = 0; i < users.length; i += batchSize) {
             const batch = users.slice(i, i + batchSize);
-            
+
             // Process batch concurrently
             const batchPromises = batch.map(async (user) => {
               try {
@@ -164,9 +168,9 @@ export class SearchAccountsJobProcessor {
 
             // Wait for batch to complete
             const batchResults = await Promise.all(batchPromises);
-            
+
             // Count successful and filtered results
-            batchResults.forEach(result => {
+            batchResults.forEach((result) => {
               if (result.success && result.filtered) {
                 totalFilteredAccounts++;
               }

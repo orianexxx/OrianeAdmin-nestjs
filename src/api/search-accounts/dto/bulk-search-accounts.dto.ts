@@ -8,6 +8,7 @@ import {
   IsNumber,
   Min,
   Max,
+  IsBoolean,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { SearchAccountJobStatus } from '../../../entities/search-account-job.entity';
@@ -213,6 +214,89 @@ export class SearchJobStatusDto {
     required: false,
   })
   estimatedTimeRemainingMinutes?: number;
+}
+
+export class CsvSearchAccountsDto {
+  @ApiProperty({
+    description: 'Number of results to return per keyword (max 1000)',
+    example: 100,
+    default: 100,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  @Max(1000)
+  resultsPerKeyword?: number = 100;
+
+  @ApiProperty({
+    description: 'Minimum follower count filter',
+    example: 10000,
+    default: 10000,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  minFollowers?: number = 10000;
+
+  @ApiProperty({
+    description: 'Maximum follower count filter (optional upper limit)',
+    example: 100000000,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  maxFollowers?: number;
+
+  @ApiProperty({
+    description: 'Minimum posts in the last 30 days (checks recent activity)',
+    example: 1,
+    default: 1,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  minPostsInLastMonth?: number = 1;
+
+  @ApiProperty({
+    description: 'Only include verified accounts',
+    example: false,
+    default: false,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  requireVerified?: boolean = false;
+
+  @ApiProperty({
+    description: 'Only include business accounts',
+    example: false,
+    default: false,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  requireBusiness?: boolean = false;
+
+  @ApiProperty({
+    description: 'Include private accounts in results',
+    example: false,
+    default: false,
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  includePrivateAccounts?: boolean = false;
 }
 
 export interface FilteredAccountData {
