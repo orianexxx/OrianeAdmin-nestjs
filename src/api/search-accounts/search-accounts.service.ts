@@ -114,7 +114,7 @@ export class SearchAccountsService {
         requireVerified: dto.requireVerified || false,
         requireBusiness: dto.requireBusiness || false,
       };
-      
+
       // Only set jobData if we can (column exists)
       try {
         (searchJob as any).jobData = jobParams;
@@ -224,7 +224,7 @@ export class SearchAccountsService {
         requireVerified: dto.requireVerified || false,
         requireBusiness: dto.requireBusiness || false,
       };
-      
+
       // Only set jobData if we can (column exists)
       try {
         (searchJob as any).jobData = jobParams;

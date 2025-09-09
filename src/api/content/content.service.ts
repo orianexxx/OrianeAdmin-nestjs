@@ -71,7 +71,7 @@ export class ContentService {
     }
 
     const [data, total] = await query
-      .orderBy('content.publish_date', 'DESC')
+      .orderBy('content.created_at', 'DESC')
       .skip(offset)
       .take(limit)
       .getManyAndCount();

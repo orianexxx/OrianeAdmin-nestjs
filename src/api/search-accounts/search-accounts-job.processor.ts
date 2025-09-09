@@ -80,10 +80,10 @@ export class SearchAccountsJobProcessor {
         select: ['jobData'],
       });
       jobData = (jobWithData as any)?.jobData;
-    } catch (error) {
+    } catch {
       this.logger.warn('Could not fetch jobData, using default filter values');
     }
-    
+
     const resultsPerKeyword = jobData?.resultsPerKeyword || 100;
     const minFollowerCount = jobData?.minFollowerCount || 10000;
     const maxFollowerCount = jobData?.maxFollowerCount || null;
